@@ -1,39 +1,68 @@
-# Pending tasks — what Helix lacks (compared with Mattermost / Slack)
+# Pending tasks — what Helix lacks
 
-Written 2026-11-12. Not every item was re-checked against the code, so confirm
-before starting one.
+Started 2026-11-12, last updated 2026-11-14. Not every item was re-checked against
+the code, so confirm before starting one. `[x]` = done, `[ ]` = still to do.
 
-## Sign-in and security
-- [x] Single sign-on with OpenID Connect (Google, Entra, Okta, Auth0…) — done 2026-11-13
+## 1. Before real users (production readiness)
+
+Assessed 2026-11-14: fine for a closed internal pilot behind HTTPS, **not yet** for a
+public or enterprise launch. Do these first, in this order.
+
+- [ ] **Deployment path.** `docs/HANDOVER.md` says Docker, health checks, structured logging and metrics live on `production-hardening`, not `dev`. Confirm what ships; there is no Dockerfile on `dev`.
+- [ ] **Backups with a tested restore.** Nothing is scheduled; only manual dumps exist. Test restoring a database dump *and* the files.
+- [ ] **File storage.** Files are on local disk (`STORAGE_DIR=./.storage`). Write the S3 (or equivalent) adapter in `server/lib/storage.ts`, or document and back up the volume.
+- [ ] **Automated tests and CI.** All tests and the pipeline were deleted on 2026-11-12 on purpose; they are the biggest engineering risk now, because each security fix was only checked by hand once. Start with the security rules (rank checks, upload serving, session tokens, lockout, two-factor, CSP) — the scratch scripts used in the audit are the starting point.
+- [ ] **Independent penetration test.** The 2026-11-13 audit was a self-audit; an outside review will find different things.
+- [ ] **Production configuration checklist.** `TRUSTED_PROXY_HOPS` set to the real number of proxies (the app shows "address not available" in security emails until it is), `ENCRYPTION_SECRET`, https `PUBLIC_URL`, SMTP, Redis, non-default database password. The app refuses unsafe production config at start-up.
+- [ ] Rate limits **fail open** when Redis is down (the app stays up, limits stop). Decide whether sign-in should fail closed instead, and alert on it.
+- [ ] **Key rotation.** `ENCRYPTION_SECRET` protects stored secrets (SSO client secret, integration credentials, two-factor secrets); changing it today breaks them. Add a versioned key / re-encrypt step.
+- [ ] Password rules: only 12 characters minimum today. Consider a check against known leaked passwords.
+- [ ] Malware scanning for uploaded files.
+- [ ] Rate-limit `/api/v1/auth/*` at the proxy as well (a flood of sign-ins can use up hashing capacity).
+- [ ] Re-run `npm audit --omit=dev` before each release (production dependencies: 0 issues on 2026-11-14; 7 moderate remain in ESLint tooling only).
+
+## 2. Sign-in and security
+
+Done:
+- [x] Single sign-on with OpenID Connect (Google, Entra, Okta, Auth0…) — 2026-11-13
+- [x] Security audit and hardening — 2026-11-13 (`docs/security-audit.md`)
+- [x] Two-factor login (authenticator app + recovery codes), requirable per workspace, admin and owner reset — 2026-11-14
+- [x] "Keep me signed in" on the sign-in form — 2026-11-14
+- [x] Scripts need a per-request nonce; `'unsafe-inline'` removed from `script-src` — 2026-11-14
+- [x] Security emails: new device, lockout, two-factor events, password and email changes — 2026-11-14
+- [x] Account lockout after 10 failed sign-ins, with email and audit entry; password reset lifts it — 2026-11-14
+
+To do:
+- [ ] Admin "Unlock account" button, and an alert to administrators on repeated lockouts
 - [ ] Single sign-on: SAML
 - [ ] Directory sign-in: LDAP / Active Directory
 - [ ] Automatic provisioning and removal of people (SCIM)
-- [x] Two-factor login with authenticator-app codes and recovery codes; can be required per workspace — done 2026-11-14
 - [ ] Two-factor: hardware keys / passkeys (WebAuthn)
-- [ ] Two-factor: email the person when a recovery code is used or two-factor is turned off
-- [x] Security audit and hardening — done 2026-11-13 (`docs/security-audit.md`)
-- [ ] Remove `'unsafe-inline'` from `script-src` (needs per-request CSP nonces)
-- [ ] Notify people of repeated failed sign-ins / lock an account after many failures
-- [ ] Automated security regression tests (the audit's attack scripts were run by hand, not kept in the repo)
+- [ ] Remove `'unsafe-inline'` from `style-src` too (needs every `style={…}` attribute replaced by classes or CSS variables; styles cannot run code, so this is low risk)
+- [ ] Sign-in alerts that include an approximate location (needs a GeoIP source)
+- [ ] CAPTCHA after repeated failures (optional)
 
-## Email and push
-- [x] Mail server (SMTP + Mailpit) and password-reset emails — done 2026-11-12
-- [x] Email the invite link when an admin invites someone — done 2026-11-12
-- [x] Email notifications for mentions and direct messages, with an on/off setting — done 2026-11-12
+## 3. Email and push
+Done:
+- [x] Mail server (SMTP + Mailpit) and password-reset emails — 2026-11-12
+- [x] Email the invite link when an admin invites someone — 2026-11-12
+- [x] Email notifications for mentions and direct messages, with an on/off setting — 2026-11-12
+- [x] Saved preferences load from the account on a new browser — 2026-11-13
+
+To do:
 - [ ] Email for thread replies and keywords (only mentions and direct messages are emailed today)
-- [x] Saved preferences load from the account on a new browser — done 2026-11-13
 - [ ] Mobile push notifications
 
-## Apps
+## 4. Apps
 - [ ] Native mobile apps
 - [ ] Native desktop apps (today there is only the responsive web page)
 
-## Calls
+## 5. Calls
 - [ ] Voice and video calls
 - [ ] Huddles
 - [ ] Screen sharing
 
-## Messaging extras
+## 6. Messaging extras
 - [ ] Scheduled messages
 - [ ] Reminders
 - [ ] Custom emoji
@@ -42,24 +71,24 @@ before starting one.
 - [ ] Guest accounts
 - [ ] External shared channels
 
-## Beyond chat
+## 7. Beyond chat
 - [ ] Workflow builder
 - [ ] Task boards and playbooks
 - [ ] App marketplace
 
-## Enterprise
+## 8. Enterprise
 - [ ] Compliance export
 - [ ] Legal hold
-- [ ] Multi-server setup (high availability)
+- [ ] Multi-server setup (high availability; today it is one web process and one gateway, ~650 requests/s measured)
 - [ ] Data-loss-prevention tools
 
-## Quality
-- [ ] Automated tests (all tests were deleted on 2026-11-12)
-- [ ] CI pipeline (removed on 2026-11-12)
+## 9. Other done work
+- [x] Custom sidebar and top bar colours with a colour picker — 2026-11-14
 
 ## Suggested order
-1. Single sign-on
-2. Email and push notifications
-3. Mobile apps
-4. Calls
-5. Workflows
+1. Section 1 — production readiness (deployment path, backups, tests and CI, penetration test)
+2. Admin unlock + lockout alerts, then SAML
+3. Email for thread replies and keywords, then mobile push
+4. Mobile apps
+5. Calls
+6. Workflows and the rest

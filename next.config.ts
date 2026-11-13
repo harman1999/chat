@@ -2,33 +2,11 @@ import type { NextConfig } from "next";
 
 const isProduction = process.env.NODE_ENV === "production";
 
-/**
- * Where the browser may connect to. Everything else — including a script that
- * somehow ran — cannot send data to another origin. The realtime gateway is a
- * separate origin, so it is named; in development the dev server's own socket
- * needs allowing too.
+/*
+ * The page Content-Security-Policy is not here: it needs a fresh nonce per request, so
+ * `src/proxy.ts` sets it (policy text in `src/lib/csp.ts`).
  */
-const socket = process.env.NEXT_PUBLIC_WS_URL ?? "";
-const contentSecurityPolicy = [
-  "default-src 'self'",
-  // Next.js puts small inline scripts in every page; tightening this further
-  // needs per-request nonces. Eval is development only (React's dev tooling).
-  `script-src 'self' 'unsafe-inline'${isProduction ? "" : " 'unsafe-eval'"}`,
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  `connect-src 'self' ${socket}${isProduction ? "" : " ws://localhost:*"}`.trim(),
-  "media-src 'self' blob:",
-  // Nobody may frame the app (clickjacking), and nothing may be embedded in it.
-  "frame-ancestors 'none'",
-  "frame-src 'none'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-].join("; ");
-
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: contentSecurityPolicy },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

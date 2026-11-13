@@ -6,6 +6,7 @@ import { hashPassword } from "@server/lib/password";
 import { PASSWORD_RULE } from "@server/lib/rate-limit";
 import { resetPasswordSchema } from "@server/lib/schemas";
 import { hashSecret } from "@server/lib/secrets";
+import { liftLockout } from "@server/lib/security-mail";
 import { revokeAllSessions } from "@server/lib/session";
 import { passwordResetsRepo } from "@server/repo/passwordResets";
 
@@ -26,6 +27,8 @@ export const POST = handler(async (request: Request) => {
   }
 
   const signedOut = await revokeAllSessions(person.userId);
+  // Having proved control of the inbox, they are no longer locked out.
+  await liftLockout(person.userId);
   await audit({
     actorId: person.userId,
     action: "user.password_reset_by_email",

@@ -106,3 +106,56 @@ export function passwordChangedEmail(input: { to: string; name: string; workspac
     html: layout("Your password was changed", [`Hi ${escapeHtml(input.name)},`, escapeHtml(lead), escapeHtml(warn)]),
   };
 }
+
+/**
+ * A notice about something that happened on someone's account. Plain and short:
+ * what happened, the facts (device, address, time), and what to do if it was not
+ * them. Whoever reads it may be worried, so it never asks them to click a link to
+ * "verify" anything — the one link goes to the normal "Forgot password" page.
+ */
+export function securityNoticeEmail(input: {
+  to: string;
+  name: string;
+  workspaceName: string;
+  subject: string;
+  heading: string;
+  lines: string[];
+  details?: [label: string, value: string][];
+  advice: string;
+  action?: { label: string; url: string };
+}): Mail {
+  const facts = (input.details ?? []).map(([label, value]) => `${label}: ${value}`);
+  const text = [
+    `Hi ${input.name},`,
+    "",
+    ...input.lines,
+    ...(facts.length ? ["", ...facts] : []),
+    "",
+    input.advice,
+    ...(input.action ? ["", `${input.action.label}: ${input.action.url}`] : []),
+    "",
+    `This notice comes from ${input.workspaceName} on Helix. Security notices cannot be turned off.`,
+  ].join("\n");
+
+  const factsHtml = facts.length
+    ? `<span style="display:block;border-left:3px solid #c8ccd6;padding:2px 0 2px 12px;color:#444">${(input.details ?? [])
+        .map(([label, value]) => `${escapeHtml(label)}: <strong>${escapeHtml(value)}</strong>`)
+        .join("<br>")}</span>`
+    : "";
+  return {
+    to: input.to,
+    subject: input.subject,
+    text,
+    html: layout(
+      input.heading,
+      [
+        `Hi ${escapeHtml(input.name)},`,
+        ...input.lines.map(escapeHtml),
+        ...(factsHtml ? [factsHtml] : []),
+        escapeHtml(input.advice),
+        `<span style="color:#666;font-size:13px">${escapeHtml(`This notice comes from ${input.workspaceName} on Helix. Security notices cannot be turned off.`)}</span>`,
+      ],
+      input.action,
+    ),
+  };
+}

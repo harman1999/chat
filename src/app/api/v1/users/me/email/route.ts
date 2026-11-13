@@ -4,6 +4,7 @@ import { audit } from "@server/lib/audit";
 import { verifyPassword } from "@server/lib/password";
 import { PASSWORD_RULE } from "@server/lib/rate-limit";
 import { emailChangeSchema } from "@server/lib/schemas";
+import { notifySecurity } from "@server/lib/security-mail";
 import { requireUserSession } from "@server/lib/session";
 
 /**
@@ -50,5 +51,8 @@ export const PUT = handler(async (request: Request) => {
     target: `${row.email} → ${email}`,
     request,
   });
+  // To the address that is being replaced — whoever just took the password may
+  // not control that inbox, and the real owner is the one to warn.
+  void notifySecurity(user.id, { kind: "email_changed", newEmail: email }, { request, to: row.email });
   return json({ email });
 }, { rateLimit: PASSWORD_RULE });

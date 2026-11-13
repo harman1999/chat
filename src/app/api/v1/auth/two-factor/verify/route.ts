@@ -1,6 +1,7 @@
 import { audit } from "@server/lib/audit";
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { consume, reset, TWO_FACTOR_ACCOUNT_RULE, TWO_FACTOR_IP_RULE } from "@server/lib/rate-limit";
+import { notifySecurity } from "@server/lib/security-mail";
 import { signInAs } from "@server/lib/session";
 import { endChallenge, failChallenge, readChallenge } from "@server/lib/two-factor-challenge";
 import { twoFactorVerifySchema } from "@server/lib/schemas";
@@ -31,6 +32,12 @@ export const POST = handler(async (request: Request) => {
   const kind = await twoFactorRepo.verify(pending.userId, code);
   if (!kind) {
     await failChallenge(challenge);
+    // The password was right and the code is not: this is the one failure that
+    // says someone else has the password. The tenth fills the bucket.
+    if (allowance.remaining === 0) {
+      void notifySecurity(pending.userId, { kind: "two_factor_locked", minutes: 15 }, { request });
+      void audit({ actorId: pending.userId, action: "auth.two_factor_locked", category: "auth", severity: "critical", target: "10 failed codes after a correct password", request });
+    }
     return problem(401, "invalid_code", "That code is not right, or it has already been used.");
   }
 
@@ -43,6 +50,7 @@ export const POST = handler(async (request: Request) => {
 
   const { expiresAt } = await signInAs(user.id, request, undefined, pending.remember);
   const recoveryCodesLeft = await twoFactorRepo.recoveryCodesLeft(user.id);
+  if (kind === "recovery") void notifySecurity(user.id, { kind: "recovery_used", left: recoveryCodesLeft }, { request });
   await audit({
     actorId: user.id,
     action: kind === "recovery" ? "auth.two_factor_recovery_used" : "auth.two_factor_login",

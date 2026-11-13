@@ -2,6 +2,7 @@ import { audit } from "@server/lib/audit";
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { consume, PASSWORD_RULE, reset, TWO_FACTOR_ACCOUNT_RULE } from "@server/lib/rate-limit";
 import { twoFactorConfirmSchema } from "@server/lib/schemas";
+import { notifySecurity } from "@server/lib/security-mail";
 import { requireUserSession } from "@server/lib/session";
 import { passwordIsCorrect } from "@server/lib/two-factor-setup";
 import { twoFactorRepo } from "@server/repo/twoFactor";
@@ -30,5 +31,6 @@ export const POST = handler(async (request: Request) => {
   const recoveryCodes = await twoFactorRepo.regenerateRecoveryCodes(user.id);
   await reset(request, TWO_FACTOR_ACCOUNT_RULE, subject);
   await audit({ actorId: user.id, action: "auth.recovery_codes_regenerated", category: "auth", severity: "warning", target: user.email, request });
+  void notifySecurity(user.id, { kind: "recovery_regenerated" }, { request });
   return json({ recoveryCodes });
 }, { rateLimit: PASSWORD_RULE });

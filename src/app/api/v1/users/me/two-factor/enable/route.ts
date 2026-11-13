@@ -2,6 +2,7 @@ import { audit } from "@server/lib/audit";
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { consume, reset, TWO_FACTOR_ACCOUNT_RULE } from "@server/lib/rate-limit";
 import { twoFactorCodeSchema } from "@server/lib/schemas";
+import { notifySecurity } from "@server/lib/security-mail";
 import { requireUserSession } from "@server/lib/session";
 import { matchingStep } from "@server/lib/totp";
 import { forgetPendingSecret, pendingSecretFor } from "@server/lib/two-factor-setup";
@@ -30,5 +31,6 @@ export const POST = handler(async (request: Request) => {
   await forgetPendingSecret(user.id);
   await reset(request, TWO_FACTOR_ACCOUNT_RULE, subject);
   await audit({ actorId: user.id, action: "auth.two_factor_enabled", category: "auth", severity: "warning", target: user.email, request });
+  void notifySecurity(user.id, { kind: "two_factor_enabled" }, { request });
   return json({ recoveryCodes });
 });

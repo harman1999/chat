@@ -3,6 +3,7 @@ import { handler, noContent, problem } from "@server/lib/http";
 import { requirePermission } from "@server/lib/permissions";
 import { PASSWORD_RULE } from "@server/lib/rate-limit";
 import { assertOutranks, rankOfUser } from "@server/lib/rank";
+import { notifySecurity } from "@server/lib/security-mail";
 import { requireUserSession, revokeAllSessions } from "@server/lib/session";
 import { twoFactorRepo } from "@server/repo/twoFactor";
 
@@ -38,5 +39,6 @@ export const DELETE = handler(async (request: Request, ctx: { params: Promise<{ 
     target: `${id} (${signedOut} sessions ended)`,
     request,
   });
+  void notifySecurity(id, { kind: "two_factor_disabled", byAdmin: true }, { request });
   return noContent();
 }, { rateLimit: PASSWORD_RULE });

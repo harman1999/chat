@@ -223,6 +223,11 @@ export function NotificationSettings() {
             />
           }
         />
+        <SettingRow
+          label="Security emails"
+          description="Sent to you about your account: a sign-in from a new device, repeated failed sign-ins, and changes to your password, email or two-factor. They cannot be turned off, so a warning cannot be silenced by someone who has taken over the account."
+          control={<span className="text-sm font-medium text-fg">Always on</span>}
+        />
       </SettingSection>
     </>
   );

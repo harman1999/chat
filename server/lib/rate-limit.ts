@@ -72,13 +72,41 @@ export async function reset(
   await redis.del(`ratelimit:${rule.name ?? "default"}:${identity}`).catch(() => undefined);
 }
 
-/** Records a spend without rejecting, for paths that only count failures. */
+/**
+ * Whether the bucket still has room, without spending from it. For paths that
+ * count only failures: check first, and `penalise` after one. (Using `consume` for
+ * the check as well would count every failure twice.)
+ */
+export async function peek(
+  request: Request | undefined,
+  rule: RateLimitRule,
+  subject?: string,
+): Promise<RateLimitResult> {
+  const identity = subject ?? (await identify(request, rule.scope ?? "identity"));
+  const bucket = `ratelimit:${rule.name ?? "default"}:${identity}`;
+  try {
+    const count = Number(await redis.get(bucket)) || 0;
+    if (count >= rule.limit) {
+      const ttl = await redis.ttl(bucket);
+      return { allowed: false, remaining: 0, retryAfterSeconds: ttl > 0 ? ttl : rule.windowSeconds };
+    }
+    return { allowed: true, remaining: rule.limit - count, retryAfterSeconds: 0 };
+  } catch {
+    // Same stance as `consume`: Redis being down must not take sign-in down with it.
+    return { allowed: true, remaining: rule.limit, retryAfterSeconds: 0 };
+  }
+}
+
+/**
+ * Records a spend, for paths that only count failures. `remaining` is 0 on the
+ * failure that fills the bucket — the moment the account becomes locked.
+ */
 export async function penalise(
   request: Request | undefined,
   rule: RateLimitRule,
   subject?: string,
-): Promise<void> {
-  await consume(request, rule, subject);
+): Promise<RateLimitResult> {
+  return consume(request, rule, subject);
 }
 
 async function identify(request: Request | undefined, scope: "identity" | "ip"): Promise<string> {
@@ -115,10 +143,14 @@ export const DEFAULT_RULE: RateLimitRule = {
  * to be loose: a whole office behind one NAT shares an address, and a tight IP
  * bucket locks out colleagues for someone else's typo. Only *failed* attempts
  * are counted, so normal sign-ins never approach either limit.
+ *
+ * This is also the account lockout: ten wrong passwords in fifteen minutes lock
+ * the account until the window ends (and the person is emailed). A successful
+ * password reset lifts it at once.
  */
 export const LOGIN_ACCOUNT_RULE: RateLimitRule = {
   limit: 10,
-  windowSeconds: 300,
+  windowSeconds: 900,
   scope: "identity",
   name: "login:account",
 };

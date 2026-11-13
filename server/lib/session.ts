@@ -5,6 +5,7 @@ import { redis, sessionKey } from "./redis";
 import { clientIpFromHeaders } from "./client-ip";
 import { newSessionToken, sessionIdFor } from "./session-token";
 import { hashSecret } from "./secrets";
+import { noteSignIn } from "./security-mail";
 import type { User } from "../../src/types";
 import { mapUser, USER_COLUMNS, type UserRow } from "../repo/users";
 
@@ -105,6 +106,8 @@ export async function signInAs(
 ): Promise<{ sessionId: string; expiresAt: Date }> {
   const { token, sessionId, expiresAt, lifetimeSeconds } = await createSession(userId, request, remember);
   if (replacing) await destroySession(replacing);
+  // After the response is on its way: a slow mail server must not slow sign-in.
+  void noteSignIn(userId, request);
   const store = await cookies();
   store.set(env.sessionCookie, token, {
     httpOnly: true,

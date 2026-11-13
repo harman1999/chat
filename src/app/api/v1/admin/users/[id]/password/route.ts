@@ -3,6 +3,7 @@ import { audit } from "@server/lib/audit";
 import { generateTemporaryPassword, hashPassword } from "@server/lib/password";
 import { requirePermission } from "@server/lib/permissions";
 import { PASSWORD_RULE } from "@server/lib/rate-limit";
+import { liftLockout, notifySecurity } from "@server/lib/security-mail";
 import { requireUserSession, revokeAllSessions } from "@server/lib/session";
 import { adminRepo } from "@server/repo/admin";
 
@@ -50,6 +51,9 @@ export const POST = handler(async (request: Request, ctx: { params: Promise<{ id
     target: `@${result.username} (${signedOut} sessions ended)`,
     request,
   });
+
+  void notifySecurity(result.userId, { kind: "password_reset_by_admin" }, { request });
+  await liftLockout(result.userId);
 
   return json({ password, username: result.username }, { headers: { "Cache-Control": "no-store" } });
 }, { rateLimit: PASSWORD_RULE });

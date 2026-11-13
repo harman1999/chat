@@ -5,6 +5,7 @@ import { hashPassword, verifyPassword } from "@server/lib/password";
 import { redis, sessionKey } from "@server/lib/redis";
 import { passwordSchema } from "@server/lib/schemas";
 import { audit } from "@server/lib/audit";
+import { notifySecurity } from "@server/lib/security-mail";
 import { requireUserSession } from "@server/lib/session";
 
 export const PUT = handler(async (request: Request) => {
@@ -39,5 +40,6 @@ export const PUT = handler(async (request: Request) => {
     target: `${revoked.length} other sessions revoked`,
     request,
   });
+  void notifySecurity(user.id, { kind: "password_changed" }, { request });
   return noContent();
 }, { rateLimit: PASSWORD_RULE });

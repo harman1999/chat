@@ -365,9 +365,16 @@ found and fixed. What protects the app, and what a deployment must do:
   nobody grants a permission they do not hold (`server/lib/rank.ts`).
 - **Cross-site requests.** Changes made from another origin are refused
   (`server/lib/http.ts`); webhook and OAuth-token endpoints, which other servers
-  call, are exempt by name. Pages send a Content-Security-Policy,
-  `X-Frame-Options: DENY`, `nosniff`, a referrer policy and (in production) HSTS;
+  call, are exempt by name. Pages send a nonce-based Content-Security-Policy
+  (below), `X-Frame-Options: DENY`, `nosniff`, a referrer policy and (in production) HSTS;
   API responses are `no-store` and sandboxed.
+- **Scripts need a nonce.** `src/proxy.ts` gives every page response a fresh random
+  nonce, and `script-src` allows only scripts that carry it (plus ones those
+  load). Inline scripts without it — what injected markup would be — and `eval`
+  are refused. Consequences: every page renders per request (the root layout reads
+  the nonce), and any new inline `<script>` must be given `nonce` from
+  `headers().get("x-nonce")`. The policy text is `src/lib/csp.ts`. Styles still
+  allow inline, because React writes `style` attributes; a style cannot run code.
 - **Uploads.** A file is shown inline only if its bytes really are a PNG, JPEG,
   WebP or GIF. Everything else downloads as an opaque attachment under a sandbox
   CSP, whatever type the uploader claimed — an uploaded HTML page cannot run as the
@@ -399,8 +406,8 @@ found and fixed. What protects the app, and what a deployment must do:
 4. Consider `UV_THREADPOOL_SIZE=8`, and rate-limit `/api/v1/auth/*` at the proxy
    too: password checks are deliberately expensive.
 
-**Known limits.** `script-src` still allows inline scripts (Next.js needs per-request
-nonces to remove that); there is no CAPTCHA or lockout beyond rate limits; and
+**Known limits.** `style-src` still allows inline styles (React `style` attributes;
+styles cannot run code); there is no CAPTCHA; and
 until each person signs in once after the hashing upgrade, an account with an old
 hash answers a wrong password about 40 ms slower than one without.
 
@@ -549,6 +556,30 @@ codes" replaces the set.
 - **Everything is audited**: turning on and off, recovery-code use (as a warning),
   regeneration, and administrator resets (critical).
 - **Not included.** Hardware keys / passkeys (WebAuthn) and SMS codes.
+
+### Security emails and account lockout
+
+People are emailed about anything security-relevant on their own account, using
+the same mail setup as everything else (nothing is sent without `SMTP_HOST`):
+
+| Event | Email |
+|---|---|
+| Sign-in from a **new device** (browser + operating system) | Device, time, address. The account's first device is recorded quietly. |
+| **10 wrong passwords in 15 minutes** | "Temporarily locked". One per window, however many guesses follow. |
+| **10 wrong two-factor codes** after the right password | A serious warning: someone knows the password. |
+| Two-factor turned on / off, recovery code used, new recovery codes | One each. |
+| Password changed, **email changed** (sent to the *old* address), or reset by an administrator | One each. |
+
+These cannot be turned off — an intruder could otherwise silence them first. Each
+mail points only at the normal "Forgot password" page, never a "verify" link.
+
+**Lockout.** Ten wrong passwords in 15 minutes lock the account until the window
+ends — even the right password is refused meanwhile, and the answer is identical
+for an address with no account, so a lock reveals nothing. Only failures count.
+A password reset (by email link, or by an administrator) lifts it at once.
+Trade-off: someone who knows an address can keep it locked; the owner is told and
+can unlock it by resetting the password, and single sign-on is unaffected. Locks,
+and two-factor lockouts, are written to the audit log.
 
 ### Inviting people
 

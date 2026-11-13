@@ -1,6 +1,7 @@
 import { audit } from "@server/lib/audit";
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { consume, reset, TWO_FACTOR_ACCOUNT_RULE, TWO_FACTOR_IP_RULE } from "@server/lib/rate-limit";
+import { notifySecurity } from "@server/lib/security-mail";
 import { signInAs } from "@server/lib/session";
 import { endChallenge, failChallenge, readChallenge } from "@server/lib/two-factor-challenge";
 import { twoFactorVerifySchema } from "@server/lib/schemas";
@@ -52,5 +53,6 @@ export const POST = handler(async (request: Request) => {
     target: `${user.email} (required by the workspace)`,
     request,
   });
+  void notifySecurity(user.id, { kind: "two_factor_enabled" }, { request });
   return json({ user, expiresAt: expiresAt.toISOString(), recoveryCodes });
 }, { rateLimit: TWO_FACTOR_IP_RULE });

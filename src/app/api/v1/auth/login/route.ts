@@ -1,5 +1,7 @@
 import { handler, json, parseBody, problem } from "@server/lib/http";
-import { consume, LOGIN_ACCOUNT_RULE, LOGIN_IP_RULE, penalise, reset } from "@server/lib/rate-limit";
+import { audit } from "@server/lib/audit";
+import { LOGIN_ACCOUNT_RULE, LOGIN_IP_RULE, peek, penalise, reset } from "@server/lib/rate-limit";
+import { notifySecurity } from "@server/lib/security-mail";
 import { signInAs } from "@server/lib/session";
 import { query } from "@server/db/client";
 import { hashPassword, passwordNeedsRehash, verifyPassword } from "@server/lib/password";
@@ -32,10 +34,13 @@ export const POST = handler(async (request: Request) => {
   const body = await parseBody(request, loginSchema);
   const account = `account:${body.email.toLowerCase()}`;
 
-  // The account bucket is checked before any password work is done.
-  const allowance = await consume(request, LOGIN_ACCOUNT_RULE, account);
+  // The account bucket is checked before any password work is done, and only
+  // failures spend from it. Once it is full the account is locked — even for the
+  // right password, or guessing would simply continue. The reply is the same for
+  // an address with no account, so a lock reveals nothing.
+  const allowance = await peek(request, LOGIN_ACCOUNT_RULE, account);
   if (!allowance.allowed) {
-    return problem(429, "rate_limited", "Too many sign-in attempts. Try again shortly.", {
+    return problem(429, "rate_limited", "Too many failed sign-in attempts. Try again later, or reset your password.", {
       "Retry-After": String(allowance.retryAfterSeconds),
     });
   }
@@ -59,7 +64,22 @@ export const POST = handler(async (request: Request) => {
   if (candidates.length === 0) await verifyPassword(body.password, await decoyHash());
 
   if (matches.length === 0) {
-    await penalise(request, LOGIN_ACCOUNT_RULE, account);
+    const spent = await penalise(request, LOGIN_ACCOUNT_RULE, account);
+    // This failure filled the bucket: the account is locked from now on. Tell the
+    // people who own it (not the caller — that would confirm the address exists).
+    if (spent.remaining === 0 && spent.allowed) {
+      for (const row of candidates) {
+        void notifySecurity(row.id, { kind: "locked", minutes: Math.ceil(LOGIN_ACCOUNT_RULE.windowSeconds / 60) }, { request });
+        void audit({
+          actorId: row.id,
+          action: "auth.account_locked",
+          category: "auth",
+          severity: "warning",
+          target: `${row.email} after ${LOGIN_ACCOUNT_RULE.limit} failed sign-ins`,
+          request,
+        });
+      }
+    }
     // One message for every case — never reveal whether an address exists.
     return problem(401, "invalid_credentials", "Email or password is incorrect");
   }

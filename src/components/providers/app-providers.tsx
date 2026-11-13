@@ -32,9 +32,10 @@ function ThemedToaster() {
   );
 }
 
-export function AppProviders({ children }: { children: React.ReactNode }) {
+export function AppProviders({ children, nonce }: { children: React.ReactNode; nonce?: string }) {
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    // The theme library writes one inline script to avoid a flash of the wrong theme.
+    <ThemeProvider nonce={nonce} attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <QueryProvider>
         <TooltipProvider delayDuration={350} skipDelayDuration={250}>
           <PreferencesEffects />
