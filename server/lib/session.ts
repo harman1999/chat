@@ -5,7 +5,11 @@ import { redis, sessionKey } from "./redis";
 import { clientIpFromHeaders } from "./client-ip";
 import { newSessionToken, sessionIdFor } from "./session-token";
 import { hashSecret } from "./secrets";
+import { destroySession, revokeAllSessions } from "./session-store";
 import { noteSignIn } from "./security-mail";
+
+// Re-exported: callers have always imported these from here.
+export { destroySession, revokeAllSessions };
 import type { User } from "../../src/types";
 import { mapUser, USER_COLUMNS, type UserRow } from "../repo/users";
 
@@ -118,18 +122,6 @@ export async function signInAs(
     ...(remember ? { maxAge: lifetimeSeconds } : {}),
   });
   return { sessionId, expiresAt };
-}
-
-/** Ends every session a person has, on every device. */
-export async function revokeAllSessions(userId: string): Promise<number> {
-  const revoked = await query<{ id: string }>(`DELETE FROM sessions WHERE user_id = $1 RETURNING id`, [userId]);
-  if (revoked.length) await redis.del(...revoked.map((session) => sessionKey(session.id)));
-  return revoked.length;
-}
-
-export async function destroySession(sessionId: string): Promise<void> {
-  await redis.del(sessionKey(sessionId));
-  await query(`DELETE FROM sessions WHERE id = $1`, [sessionId]);
 }
 
 /**

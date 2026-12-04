@@ -1,6 +1,7 @@
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { audit } from "@server/lib/audit";
 import { LOGIN_ACCOUNT_RULE, LOGIN_IP_RULE, peek, penalise, reset } from "@server/lib/rate-limit";
+import { recordLockout } from "@server/lib/lockout";
 import { notifySecurity } from "@server/lib/security-mail";
 import { signInAs } from "@server/lib/session";
 import { query } from "@server/db/client";
@@ -69,6 +70,7 @@ export const POST = handler(async (request: Request) => {
     // people who own it (not the caller — that would confirm the address exists).
     if (spent.remaining === 0 && spent.allowed) {
       for (const row of candidates) {
+        void recordLockout(row.id, "password");
         void notifySecurity(row.id, { kind: "locked", minutes: Math.ceil(LOGIN_ACCOUNT_RULE.windowSeconds / 60) }, { request });
         void audit({
           actorId: row.id,

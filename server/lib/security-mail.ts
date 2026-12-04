@@ -1,10 +1,9 @@
-import { queryOne } from "../db/client";
+import { query, queryOne } from "../db/client";
 import { env } from "../env";
 import { clientIpFromHeaders } from "./client-ip";
 import { recordDevice } from "./device";
 import { sendMail } from "./mail";
 import { securityNoticeEmail } from "./mail-templates";
-import { LOGIN_ACCOUNT_RULE, reset } from "./rate-limit";
 import { redis } from "./redis";
 
 /**
@@ -188,17 +187,79 @@ export async function noteSignIn(userId: string, request: Request): Promise<void
   }
 }
 
+/* -------------------------------------------------------------------------- */
+/*  Alerts to administrators                                                   */
+/* -------------------------------------------------------------------------- */
+
+export type AdminAlert =
+  /** Several different accounts locked within the hour: someone is trying many accounts (credential stuffing). */
+  | { kind: "lockouts_spread"; accounts: { name: string; email: string }[] }
+  /** One account locked again and again: someone keeps coming back to it. */
+  | { kind: "lockout_repeated"; account: { name: string; email: string }; times: number }
+  /** Someone has an account's password and is failing its two-factor code: the password is known. */
+  | { kind: "two_factor_attack"; account: { name: string; email: string } };
+
 /**
- * Lifts a sign-in lockout: after a password reset (by email link or by an
- * administrator) the person has proved they can get in some other way, so the
- * failed-attempt count that locked the account is cleared.
+ * Tells a workspace's owners and administrators that sign-in attacks look
+ * deliberate. A single locked account is usually a typo and is only mailed to its
+ * owner; these are the patterns that are not. Like the person's own notices, they
+ * cannot be turned off, and a failure to send never fails the sign-in.
  */
-export async function liftLockout(userId: string): Promise<void> {
+export async function notifyAdmins(workspaceId: string, alert: AdminAlert): Promise<void> {
   try {
-    const row = await queryOne<{ email: string }>(`SELECT email FROM users WHERE id = $1`, [userId]);
-    if (row) await reset(undefined, LOGIN_ACCOUNT_RULE, `account:${row.email.toLowerCase()}`);
-    await redis.del(`secmail:locked:${userId}`);
+    const workspace = await queryOne<{ name: string }>(`SELECT name FROM workspaces WHERE id = $1`, [workspaceId]);
+    if (!workspace) return;
+    const admins = await query<{ email: string; display_name: string }>(
+      `SELECT u.email, u.display_name
+         FROM users u JOIN roles r ON r.id = u.role_id AND r.workspace_id = u.workspace_id
+        WHERE u.workspace_id = $1 AND r.kind IN ('owner','admin')
+          AND u.account_status = 'active' AND NOT u.is_bot`,
+      [workspaceId],
+    );
+    if (admins.length === 0) return;
+
+    const who = (account: { name: string; email: string }) => `${account.name} (${account.email})`;
+    const content = (() => {
+      switch (alert.kind) {
+        case "lockouts_spread":
+          return {
+            subject: `Several ${workspace.name} accounts were locked in the last hour`,
+            heading: "Possible password-guessing attack",
+            lines: [
+              `${alert.accounts.length} different accounts were locked after repeated wrong passwords within an hour. One is a typo; this many looks like someone trying many accounts.`,
+              ...alert.accounts.slice(0, 10).map((account) => `• ${who(account)}`),
+            ],
+            advice: "Look in the audit log for the addresses involved, and ask the people affected to choose a new password. Requiring two-factor (Administration → Authentication) stops a guessed password from being enough.",
+          };
+        case "lockout_repeated":
+          return {
+            subject: `${alert.account.name}'s ${workspace.name} account keeps being locked`,
+            heading: "One account locked repeatedly",
+            lines: [`${who(alert.account)} has been locked ${alert.times} times in 24 hours. Someone keeps trying to get into it.`],
+            advice: "Check with them. If they are not the one mistyping, have them reset their password and turn on two-factor.",
+          };
+        case "two_factor_attack":
+          return {
+            subject: `Someone has the password for ${alert.account.name}'s ${workspace.name} account`,
+            heading: "Password known, two-factor stopped them",
+            lines: [`Someone entered the correct password for ${who(alert.account)} and then failed the two-factor code repeatedly. Two-factor kept them out — but their password is no longer secret.`],
+            advice: "Ask them to change their password now (and anywhere else they used it). Use Users → Unlock account once they have.",
+          };
+      }
+    })();
+
+    for (const admin of admins) {
+      await sendMail(
+        securityNoticeEmail({
+          to: admin.email,
+          name: admin.display_name,
+          workspaceName: workspace.name,
+          ...content,
+          action: { label: "Open the audit log", url: `${env.publicUrl}/admin/audit-log` },
+        }),
+      );
+    }
   } catch (error) {
-    console.error("[security-mail] could not lift lockout:", String(error));
+    console.error("[security-mail] could not alert administrators:", String(error));
   }
 }

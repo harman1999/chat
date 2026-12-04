@@ -356,6 +356,8 @@ export interface AdminUser extends User {
   messageCount: number;
   /** Whether they have set up two-factor sign-in. */
   twoFactorEnabled: boolean;
+  /** Locked out by too many failed sign-ins right now. */
+  locked: boolean;
 }
 
 export interface Permission {

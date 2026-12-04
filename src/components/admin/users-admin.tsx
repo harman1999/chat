@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Ban, Check, KeyRound, MoreHorizontal, ShieldCheck, ShieldOff, UserPlus } from "lucide-react";
+import { Ban, Check, KeyRound, LockOpen, MoreHorizontal, ShieldCheck, ShieldOff, UserPlus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/common";
@@ -116,6 +116,18 @@ export function UsersAdmin() {
       },
     });
 
+  const unlock = async (row: AdminUser) => {
+    try {
+      await adminService.unlockUser(row.id);
+      await usersQuery.refetch();
+      toast.success("Account unlocked", {
+        description: `${row.displayName} can try again. If they did not make the failed attempts, they should still change their password.`,
+      });
+    } catch (error) {
+      toast.error("Could not unlock the account", { description: isApiError(error) ? error.message : undefined });
+    }
+  };
+
   const askToResetTwoFactor = (row: AdminUser) =>
     setConfirm({
       title: `Turn off ${row.displayName}'s two-factor sign-in?`,
@@ -187,9 +199,16 @@ export function UsersAdmin() {
       header: "Status",
       sortValue: (row) => row.status,
       cell: (row) => (
-        <Badge variant={STATUS_VARIANT[row.status]} size="sm" className="capitalize">
-          {row.status}
-        </Badge>
+        <span className="inline-flex items-center gap-1.5">
+          <Badge variant={STATUS_VARIANT[row.status]} size="sm" className="capitalize">
+            {row.status}
+          </Badge>
+          {row.locked && (
+            <Badge variant="danger" size="sm" title="Locked after too many failed sign-ins">
+              Locked
+            </Badge>
+          )}
+        </span>
       ),
     },
     {
@@ -271,6 +290,12 @@ export function UsersAdmin() {
               <KeyRound />
               Reset password
             </DropdownMenuItem>
+            {row.locked && (
+              <DropdownMenuItem onSelect={() => void unlock(row)}>
+                <LockOpen />
+                Unlock account
+              </DropdownMenuItem>
+            )}
             {row.twoFactorEnabled && (
               <DropdownMenuItem disabled={row.id === currentUserId} onSelect={() => askToResetTwoFactor(row)}>
                 <ShieldOff />

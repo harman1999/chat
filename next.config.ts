@@ -17,6 +17,20 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  /**
+   * The container build (Dockerfile) sets NEXT_OUTPUT=standalone to emit
+   * `.next/standalone`: a self-contained server with only the dependencies it
+   * reaches, so the runtime image carries no node_modules. Left off otherwise,
+   * because `next start` does not work with a standalone build.
+   */
+  ...(process.env.NEXT_OUTPUT === "standalone"
+    ? {
+        output: "standalone" as const,
+        // The gateway and tools import from `server/`, outside `src`; trace it so
+        // the standalone bundle does not omit files the API routes reach.
+        outputFileTracingIncludes: { "/api/**": ["./server/**/*"] },
+      }
+    : {}),
   // Hides the round "N" route indicator Next.js draws over the page in
   // development. It is not part of the app, and never appears in production.
   // Compile and runtime errors still show; only the indicator goes.

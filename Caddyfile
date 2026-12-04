@@ -1,0 +1,28 @@
+# The public entrance: HTTPS, and one address for both the app and the live
+# connection. Used by docker-compose.prod.yml.
+#
+# SITE_ADDRESS is your domain (chat.example.com). Caddy then gets and renews a
+# real certificate by itself — the domain must point at this machine and ports
+# 80 and 443 must be reachable from the internet. `localhost` gives a locally
+# trusted certificate for trying it out.
+#
+# Exactly one proxy sits in front of the app, so TRUSTED_PROXY_HOPS is 1. Caddy
+# throws away any X-Forwarded-For a client sends and writes the address it really
+# saw, which is what lets the app trust the last entry.
+
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	# The live connection (WebSocket). NEXT_PUBLIC_WS_URL is wss://<domain>/ws.
+	@socket path /ws /ws/*
+	handle @socket {
+		reverse_proxy ws:3101
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+
+	# The app sets its own security headers; these only drop the server banner.
+	header -Server
+}

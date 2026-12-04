@@ -16,6 +16,7 @@ TanStack Query.
 - [Project map](#project-map) — which file does which job
 - [How a request flows](#how-a-request-flows)
 - [Architecture decisions](#architecture-decisions)
+- [Deploying to production](#deploying-to-production) · [Backups](#backups-and-restore)
 - [Security](#security) · [Observability](#observability)
 - [Feature notes](#feature-notes) · [Design system](#design-system)
 - [Troubleshooting](#troubleshooting)
@@ -191,6 +192,8 @@ status line means, the log files, and a troubleshooting table.
 | `npm run db:reset` | Destroy the volume and rebuild from scratch |
 | `npm run create-user -- --email … --name … --password …` | Add a person from the shell |
 | `npm run reset-two-factor -- --email …` | Turn off someone's two-factor sign-in (lost phone) |
+| `npm run bootstrap -- --workspace … --email … --name … --password …` | Create the first workspace and owner in an empty database |
+| `PG_DOCKER_CONTAINER=helix-postgres scripts/backup.sh` | Back up the development database and `./.storage` |
 
 Run `tsc`, `lint` and `build` before calling anything done. They catch
 different things: the missing-field errors `tsc` finds are not caught by the dev server, and
@@ -346,6 +349,85 @@ there; there is no privileged write.
 it; migration `0003` made it structural.
 
 ---
+
+## Deploying to production
+
+`docker-compose.prod.yml` is a complete production-shaped stack: built images (no
+source mounted, no dev server), HTTPS, migrations, health checks, and backups.
+
+```
+cp .env.production.example .env.production      # fill in the domain, secrets, SMTP
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+```
+
+| Service | What it does |
+|---|---|
+| `caddy` | The only public entrance (ports 80/443). Gets and renews the HTTPS certificate by itself, and serves the app and the live connection (`/ws`) from one address. |
+| `web` | The application. |
+| `ws` | The live-connection gateway. |
+| `migrate` | Applies database migrations and exits; `web` and `ws` wait for it, so a deploy never runs against a schema it has not applied. |
+| `postgres`, `redis` | Data, in named volumes, never published to the host. |
+| `backup` | Nightly backup, and a weekly test that it restores (see below). |
+
+**Before the first start**
+1. Point your domain at the machine and open ports 80 and 443 (Caddy needs them to get a certificate). Set `SITE_ADDRESS`, `PUBLIC_URL` and `PUBLIC_WS_URL` (`wss://<domain>/ws`) to match.
+2. Generate `POSTGRES_PASSWORD` and `ENCRYPTION_SECRET` (`openssl rand -base64 32` each). **Keep a copy of `ENCRYPTION_SECRET` somewhere else** (a password manager): stored credentials, including two-factor secrets, cannot be decrypted without it, so a backup is useless if it is lost.
+3. Fill in `SMTP_*` and `MAIL_FROM`, or password reset, invitations and security emails are off.
+4. Build needs internet access (the web app fetches its fonts from Google while building).
+
+**First start: create the workspace and its owner.** A new database has the tables but
+no workspace, roles or people, so nobody can sign in yet (the demo seed refuses to run in
+production). Once the stack is up:
+
+```
+docker compose -f docker-compose.prod.yml --env-file .env.production exec web \
+  node dist/scripts/bootstrap.mjs --workspace "Acme" \
+  --email owner@acme.com --name "Ada Lovelace" --password "a long password"
+```
+
+It makes the workspace, its four built-in roles and permissions, a #general channel and the
+Owner, and refuses to run again once a workspace exists. Sign in, then turn on two-factor in
+Settings → Profile. (In development, `npm run bootstrap -- …` does the same against an empty
+database.) Add everyone else in Administration → Users, by invitation, or with `create-user`.
+
+**Good to know**
+- Secrets are read when the server *starts*, not when it is built, and a start with a missing, placeholder or short secret, an `http://` `PUBLIC_URL`, or the default database password is **refused** (`server/lib/production-check.ts`).
+- `PUBLIC_WS_URL` and `PUBLIC_API_URL` are baked into the browser bundle: changing either means `up -d --build`.
+- `TRUSTED_PROXY_HOPS` is `1` because Caddy is the one proxy in front; it discards any `X-Forwarded-For` a client sends. With your own proxy, set it to the real number.
+- Health: `GET /api/v1/health` (liveness) and `/api/v1/health?ready=1` (checks Postgres and Redis); the gateway answers `/health`. Prometheus text metrics, for an administrator or bot token: `/api/v1/admin/metrics/prometheus`.
+- Logs are capped (10 MB x 5 per container) so they cannot fill the disk.
+- Operator tools run inside the image, with no TypeScript loader (`bootstrap`, `create-user`, `reset-two-factor`, plus `dist/db/migrate.mjs`): `docker compose -f docker-compose.prod.yml exec web node dist/scripts/create-user.mjs --email … --name … --password …` and `… node dist/scripts/reset-two-factor.mjs --email …`. The demo seed refuses to run in production.
+- Uploaded files live in the `storage` volume (one machine only). More than one web instance needs object storage: `server/lib/storage.ts` is the single place to swap in an S3 adapter.
+- To update: `git pull`, then `up -d --build`. `migrate` runs first.
+
+## Backups and restore
+
+The `backup` service writes a **set** every night (02:30 UTC): a PostgreSQL dump and an
+archive of the uploaded files, with checksums. A set is only published once both
+parts have been read back, so an interrupted run leaves nothing that looks like a
+backup. Sets are kept 14 days (the newest three are never removed).
+
+- **Where.** `BACKUP_PATH` on the host (default `./backups`, owner-only). **Copy that
+  folder off the machine** (rsync, rclone, a cloud bucket, a second disk): a backup on the
+  same disk does not survive losing it. Encrypt the destination — the dump holds every
+  message and password hash.
+- **Test it.** Every Sunday the service restores the newest set into a throwaway database
+  and compares it, and logs `DRILL PASSED` (`docker compose … logs backup`). Run one
+  yourself any time: `docker compose -f docker-compose.prod.yml run --rm tools /scripts/restore.sh --drill`.
+  An untested backup is a hope.
+- **Back up now:** `docker compose -f docker-compose.prod.yml run --rm tools /scripts/backup.sh`.
+  List them: `… run --rm tools /scripts/restore.sh --list`.
+- **Restore for real:**
+  1. `docker compose -f docker-compose.prod.yml stop web ws`
+  2. `docker compose -f docker-compose.prod.yml run --rm tools /scripts/restore.sh --yes` (the newest; add a time stamp for another; `--db-only` / `--files-only` for one half)
+  3. `docker compose -f docker-compose.prod.yml exec redis redis-cli flushall` (so no session outlives the restore)
+  4. `docker compose -f docker-compose.prod.yml up -d web ws`
+
+  Anything newer than the backup is lost, and the same `ENCRYPTION_SECRET` must be set.
+  Everyone is signed out by the restore (a backup also contains sessions that were ended
+  after it was made, and they must not come back); `--keep-sessions` opts out.
+- **Development stack:** `PG_DOCKER_CONTAINER=helix-postgres scripts/backup.sh` (and
+  `restore.sh --drill`) work against `docker-compose.yml` and `./.storage`.
 
 ## Security
 
@@ -580,6 +662,21 @@ A password reset (by email link, or by an administrator) lifts it at once.
 Trade-off: someone who knows an address can keep it locked; the owner is told and
 can unlock it by resetting the password, and single sign-on is unaffected. Locks,
 and two-factor lockouts, are written to the audit log.
+
+**Unlocking, and alerts to administrators.** Administration → Users marks a locked
+account with a red **Locked** badge, and its ⋯ menu has **Unlock account** (needs the
+Authentication permission; only for people below your own level, like a password reset;
+it clears the failed-attempt counts and nothing else, and is audited as `user.unlocked`).
+One lockout is usually a typo, so it only reaches the person. Owners and administrators
+are emailed when it stops looking like one — each at most once per window:
+
+| Pattern | Alert |
+|---|---|
+| **3 different accounts** locked within an hour | "Several accounts were locked": someone is trying many (credential stuffing). Lists them. |
+| **The same account locked 3 times** in 24 hours | "One account locked repeatedly". |
+| Wrong two-factor codes after the **correct password** | "Someone has the password for …": two-factor stopped them, the password is known. |
+
+Like the person's own notices, these cannot be turned off.
 
 ### Inviting people
 

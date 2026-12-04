@@ -3,7 +3,8 @@ import { audit } from "@server/lib/audit";
 import { generateTemporaryPassword, hashPassword } from "@server/lib/password";
 import { requirePermission } from "@server/lib/permissions";
 import { PASSWORD_RULE } from "@server/lib/rate-limit";
-import { liftLockout, notifySecurity } from "@server/lib/security-mail";
+import { liftLockout } from "@server/lib/lockout";
+import { notifySecurity } from "@server/lib/security-mail";
 import { requireUserSession, revokeAllSessions } from "@server/lib/session";
 import { adminRepo } from "@server/repo/admin";
 

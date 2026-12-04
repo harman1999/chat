@@ -9,6 +9,7 @@ import type {
   StorageBucket,
   WorkspaceStats,
 } from "../../src/types";
+import { lockedUserIds } from "../lib/lockout";
 import { mapUser, USER_COLUMNS, type UserRow } from "./users";
 
 export const adminRepo = {
@@ -98,8 +99,10 @@ export const adminRepo = {
       [workspaceId, limit],
     );
 
+    const locked = await lockedUserIds(rows.map((row) => ({ id: row.id, email: row.email })));
     return rows.map((row) => ({
       ...mapUser(row),
+      locked: locked.has(row.id),
       status: row.account_status,
       // No role recorded means the default one — this workspace's Member.
       roleId: row.role_id ?? row.member_role_id ?? "",

@@ -1,4 +1,3 @@
-import { cookies } from "next/headers";
 import { env } from "../env";
 import { increment, logThrottled } from "./metrics";
 import { clientIpFromHeaders } from "./client-ip";
@@ -21,6 +20,11 @@ export interface RateLimitResult {
   retryAfterSeconds: number;
 }
 
+/** The Redis key of one bucket, so code that inspects or clears it need not spell it out. */
+export function bucketKey(rule: RateLimitRule, identity: string): string {
+  return `ratelimit:${rule.name ?? "default"}:${identity}`;
+}
+
 /**
  * Fixed-window counter in Redis.
  *
@@ -37,7 +41,7 @@ export async function consume(
 ): Promise<RateLimitResult> {
   const identity = subject ?? (await identify(request, rule.scope ?? "identity"));
   const ruleName = rule.name ?? "default";
-  const bucket = `ratelimit:${ruleName}:${identity}`;
+  const bucket = bucketKey(rule, identity);
 
   try {
     const count = await redis.incr(bucket);
@@ -69,7 +73,7 @@ export async function reset(
   subject?: string,
 ): Promise<void> {
   const identity = subject ?? (await identify(request, rule.scope ?? "identity"));
-  await redis.del(`ratelimit:${rule.name ?? "default"}:${identity}`).catch(() => undefined);
+  await redis.del(bucketKey(rule, identity)).catch(() => undefined);
 }
 
 /**
@@ -83,7 +87,7 @@ export async function peek(
   subject?: string,
 ): Promise<RateLimitResult> {
   const identity = subject ?? (await identify(request, rule.scope ?? "identity"));
-  const bucket = `ratelimit:${rule.name ?? "default"}:${identity}`;
+  const bucket = bucketKey(rule, identity);
   try {
     const count = Number(await redis.get(bucket)) || 0;
     if (count >= rule.limit) {
@@ -117,6 +121,9 @@ async function identify(request: Request | undefined, scope: "identity" | "ip"):
   if (scope === "ip") return `ip:${ip}`;
 
   try {
+    // Loaded when needed, not at start-up: the command-line tools share this file
+    // but run outside Next.js, where this module does not exist.
+    const { cookies } = await import("next/headers");
     const store = await cookies();
     const token = store.get(env.sessionCookie)?.value;
     // The hash, never the cookie itself: a bucket name is a Redis key, and keys

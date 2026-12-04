@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:server": "node scripts/build-server.mjs",
     "start": "next start",
     "lint": "eslint",
     "dev:ws": "tsx watch server/ws/server.ts",
@@ -16,6 +17,7 @@
     "db:seed": "tsx server/db/seed.ts",
     "create-user": "tsx scripts/create-user.ts",
     "reset-two-factor": "tsx scripts/reset-two-factor.ts",
+    "bootstrap": "tsx scripts/bootstrap.ts",
     "app": "./scripts/helix.sh",
     "app:start": "./scripts/helix.sh start",
     "app:stop": "./scripts/helix.sh stop",
@@ -68,6 +70,7 @@
     "@types/ws": "^8.18.1",
     "concurrently": "^10.0.5",
     "dotenv": "^18.0.0",
+    "esbuild": "^0.28.2",
     "eslint": "^9",
     "eslint-config-next": "^16.4.6",
     "tailwindcss": "^4",

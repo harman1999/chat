@@ -6,7 +6,7 @@ import { hashPassword } from "@server/lib/password";
 import { PASSWORD_RULE } from "@server/lib/rate-limit";
 import { resetPasswordSchema } from "@server/lib/schemas";
 import { hashSecret } from "@server/lib/secrets";
-import { liftLockout } from "@server/lib/security-mail";
+import { liftLockout } from "@server/lib/lockout";
 import { revokeAllSessions } from "@server/lib/session";
 import { passwordResetsRepo } from "@server/repo/passwordResets";
 

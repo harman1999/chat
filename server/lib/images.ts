@@ -4,7 +4,7 @@
  * Formats an image may be. SVG is left out on purpose: it can carry script,
  * and these are shown to everyone in a workspace.
  */
-import { readBytes } from "./http";
+import { readBytes } from "./body";
 
 export type ImageMime = "image/png" | "image/jpeg" | "image/webp";
 

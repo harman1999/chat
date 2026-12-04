@@ -1,6 +1,6 @@
 # Pending tasks — what Helix lacks
 
-Started 2026-11-12, last updated 2026-11-14. Not every item was re-checked against
+Started 2026-11-12, last updated 2026-12-04. Not every item was re-checked against
 the code, so confirm before starting one. `[x]` = done, `[ ]` = still to do.
 
 ## 1. Before real users (production readiness)
@@ -8,9 +8,11 @@ the code, so confirm before starting one. `[x]` = done, `[ ]` = still to do.
 Assessed 2026-11-14: fine for a closed internal pilot behind HTTPS, **not yet** for a
 public or enterprise launch. Do these first, in this order.
 
-- [ ] **Deployment path.** `docs/HANDOVER.md` says Docker, health checks, structured logging and metrics live on `production-hardening`, not `dev`. Confirm what ships; there is no Dockerfile on `dev`.
-- [ ] **Backups with a tested restore.** Nothing is scheduled; only manual dumps exist. Test restoring a database dump *and* the files.
-- [ ] **File storage.** Files are on local disk (`STORAGE_DIR=./.storage`). Write the S3 (or equivalent) adapter in `server/lib/storage.ts`, or document and back up the volume.
+- [x] **Deployment path** — done 2026-12-04. `Dockerfile` (standalone web build, bundled gateway and tools, non-root), `docker-compose.prod.yml` (Caddy HTTPS front on 80/443, web, ws, migrate-before-start, Postgres, Redis, capped logs), `Caddyfile`, `.env.production.example`, `/api/v1/health`, Prometheus metrics, `scripts/bootstrap.ts` for the first workspace and owner. Ported from `production-hardening` by hand rather than merged (that branch split off long before the security work). Tested end to end on a throwaway stack. README → Deploying to production.
+- [x] **Backups with a tested restore** — done 2026-12-04. `scripts/backup.sh` / `restore.sh`, nightly `backup` service, weekly automatic restore drill, real restore tested (database and files destroyed, then recovered). README → Backups and restore.
+- [ ] **Off-site copies.** Backups land in `BACKUP_PATH` on the same machine. Automate copying them elsewhere (rclone / S3 / second host) and encrypt them; today that is a manual step. Also alert when a backup or a drill fails (it is only in the container log).
+- [ ] **Structured (JSON) logging.** `production-hardening` has a `server/lib/log.ts` and uses it across the server; not ported (it touches many files). Logs are plain `console` output, capped by Docker.
+- [ ] **A real run on the target host**: real domain and certificate, real SMTP, then the mail tests (see "Security emails").
 - [ ] **Automated tests and CI.** All tests and the pipeline were deleted on 2026-11-12 on purpose; they are the biggest engineering risk now, because each security fix was only checked by hand once. Start with the security rules (rank checks, upload serving, session tokens, lockout, two-factor, CSP) — the scratch scripts used in the audit are the starting point.
 - [ ] **Independent penetration test.** The 2026-11-13 audit was a self-audit; an outside review will find different things.
 - [ ] **Production configuration checklist.** `TRUSTED_PROXY_HOPS` set to the real number of proxies (the app shows "address not available" in security emails until it is), `ENCRYPTION_SECRET`, https `PUBLIC_URL`, SMTP, Redis, non-default database password. The app refuses unsafe production config at start-up.
@@ -33,12 +35,13 @@ Done:
 - [x] Account lockout after 10 failed sign-ins, with email and audit entry; password reset lifts it — 2026-11-14
 
 To do:
-- [ ] Admin "Unlock account" button, and an alert to administrators on repeated lockouts
+- [x] Admin "Unlock account" button, "Locked" badge, and email alerts to administrators on lockout patterns — done 2026-12-04
 - [ ] Single sign-on: SAML
 - [ ] Directory sign-in: LDAP / Active Directory
 - [ ] Automatic provisioning and removal of people (SCIM)
 - [ ] Two-factor: hardware keys / passkeys (WebAuthn)
 - [ ] Remove `'unsafe-inline'` from `style-src` too (needs every `style={…}` attribute replaced by classes or CSS variables; styles cannot run code, so this is low risk)
+- [ ] Admin lockout alerts also in the app (dashboard banner / notification), not only by email
 - [ ] Sign-in alerts that include an approximate location (needs a GeoIP source)
 - [ ] CAPTCHA after repeated failures (optional)
 
@@ -87,7 +90,7 @@ To do:
 
 ## Suggested order
 1. Section 1 — production readiness (deployment path, backups, tests and CI, penetration test)
-2. Admin unlock + lockout alerts, then SAML
+2. SAML
 3. Email for thread replies and keywords, then mobile push
 4. Mobile apps
 5. Calls

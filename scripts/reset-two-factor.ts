@@ -12,7 +12,7 @@
  */
 import { config } from "dotenv";
 import { query } from "../server/db/client";
-import { revokeAllSessions } from "../server/lib/session";
+import { revokeAllSessions } from "../server/lib/session-store";
 import { twoFactorRepo } from "../server/repo/twoFactor";
 
 config({ path: ".env.local", quiet: true });

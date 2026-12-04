@@ -112,6 +112,12 @@ export const adminService = {
     return request<{ password: string; username: string }>(`/admin/users/${userId}/password`, { method: "POST" });
   },
 
+  /** Lets someone back in after too many failed sign-ins, without waiting out the window. */
+  async unlockUser(userId: ID): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 300);
+    return request<void>(`/admin/users/${userId}/unlock`, { method: "POST" });
+  },
+
   /** Turns off their two-factor sign-in (a lost phone) and ends their sessions. */
   async resetTwoFactor(userId: ID): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 300);
