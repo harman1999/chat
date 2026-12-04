@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { env } from "../env";
 import type { ZodType } from "zod";
 import { BusyError } from "./busy";
+import { increment, logThrottled } from "./metrics";
+import { isRedisUnavailable } from "./redis";
 import { consume, DEFAULT_RULE, type RateLimitRule } from "./rate-limit";
 import { discardBody, readBytes } from "./body";
 import { ForbiddenError, UnauthorizedError } from "./session";
@@ -97,7 +99,13 @@ export function handler<A extends unknown[]>(
       return await fn(...args);
     } catch (error) {
       if (error instanceof BusyError) {
-        return problem(503, "busy", "The server is busy. Try again in a moment.", { "Retry-After": "2" });
+        return problem(503, error.code, error.message, { "Retry-After": String(error.retryAfterSeconds) });
+      }
+      // Redis unreachable on a route that needs it: a clean, retryable 503, not a 500.
+      if (isRedisUnavailable(error)) {
+        increment("redis.unavailable", "request");
+        logThrottled("redis-unavailable-request", 60_000, () => `[redis] unreachable while handling a request: ${String(error)}`);
+        return problem(503, "unavailable", "This is temporarily unavailable. Please try again in a minute.", { "Retry-After": "10" });
       }
       if (error instanceof UnauthorizedError) {
         return problem(401, "unauthorized", "Not signed in");

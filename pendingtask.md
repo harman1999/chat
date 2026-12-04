@@ -20,7 +20,7 @@ public or enterprise launch. Do these first, in this order.
 - [ ] **Independent penetration test.** The 2026-11-13 audit was a self-audit; an outside review will find different things.
 - [ ] **Production configuration checklist.** `TRUSTED_PROXY_HOPS` set to the real number of proxies (the app shows "address not available" in security emails until it is), `ENCRYPTION_SECRET`, https `PUBLIC_URL`, SMTP, Redis, non-default database password. The app refuses unsafe production config at start-up.
 - [x] Load test with 500 simulated people (`tests/load/`): chat core passes, two sign-in limits found and fixed — done 2026-12-05. Not covered: uploads, search, soak (hours).
-- [ ] Rate limits **fail open** when Redis is down (the app stays up, limits stop). Decide whether sign-in should fail closed instead, and alert on it.
+- [x] Redis outage behaviour: sign-in, second step, password reset, SCIM token guessing and the limits behind them now fail CLOSED (503); everything else fails open, signed-in people keep working — done 2026-12-05. Still to do by the operator: alert on `/api/v1/health?ready=1` and the `ratelimit.unavailable` metric.
 - [ ] **Key rotation.** `ENCRYPTION_SECRET` protects stored secrets (SSO client secret, integration credentials, two-factor secrets); changing it today breaks them. Add a versioned key / re-encrypt step.
 - [ ] Password rules: only 12 characters minimum today. Consider a check against known leaked passwords.
 - [ ] Malware scanning for uploaded files.

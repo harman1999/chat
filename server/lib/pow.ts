@@ -30,7 +30,7 @@ export const POW_AFTER_FAILURES = 3;
  * everyone. The account's own count still triggers at 3.
  */
 export const POW_IP_FAILURES_BEFORE_PUZZLE = 25;
-export const POW_IP_RULE: RateLimitRule = { limit: 1_000, windowSeconds: 900, scope: "ip", name: "login:pow-ip" };
+export const POW_IP_RULE: RateLimitRule = { limit: 1_000, windowSeconds: 900, scope: "ip", name: "login:pow-ip", failClosed: true };
 
 export type { PowChallenge } from "./pow-solve";
 import type { PowChallenge } from "./pow-solve";

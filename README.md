@@ -558,6 +558,13 @@ found and fixed. What protects the app, and what a deployment must do:
 4. Consider `UV_THREADPOOL_SIZE=8`, and rate-limit `/api/v1/auth/*` at the proxy
    too: password checks are deliberately expensive.
 
+**If Redis goes down.** The app does not fall over and does not quietly drop its guard:
+- *Refused with a clear 503 ("temporarily unavailable", `Retry-After`):* sign-in, the two-factor step, password reset, passkey/SSO steps that keep state there, adding a passkey, SCIM token guessing — everything that stands between a guesser and an account, because without Redis there is no lockout and no attempt counting.
+- *Keeps working:* people already signed in (the session is checked against the database instead), reading, and sending messages (they are saved; live updates are dropped until Redis returns, so others see them on reload). Other rate limits stop applying meanwhile.
+- *Recovers by itself* when Redis is back; no restart needed.
+- *Telling you:* the readiness probe `GET /api/v1/health?ready=1` answers 503 (`cache:false`) — point your monitor at it; the log says `[ratelimit] Redis unavailable …` once a minute; and the counters `ratelimit.unavailable`, `redis.unavailable`, `realtime.dropped` appear in `/api/v1/admin/metrics/prometheus`.
+- One limit: a session ended *during* an outage (sign out, "sign out everywhere", deactivation) cannot clear its cached entry in Redis, which then lives until it expires (or the next time you restart Redis without its data); end important sessions after Redis is back.
+
 **Known limits.** The page policy allows no inline styles in production (see
 Security → Content Security Policy); there is no visual CAPTCHA, but repeated wrong
 passwords trigger a self-hosted proof-of-work check (Security → Sign-in check); and

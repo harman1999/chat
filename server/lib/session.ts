@@ -206,7 +206,9 @@ export async function getSession(): Promise<SessionContext | null> {
   if (!token || token.length > 200) return null;
   const sessionId = sessionIdFor(token);
 
-  let userId = await redis.get(sessionKey(sessionId));
+  // Redis is only a cache of "this session is alive": with it unreachable, ask Postgres, so people
+  // already signed in keep working through a Redis outage.
+  let userId = await redis.get(sessionKey(sessionId)).catch(() => null);
 
   if (!userId) {
     // Redis is a cache, not the source of truth — fall back and repopulate.
@@ -219,7 +221,7 @@ export async function getSession(): Promise<SessionContext | null> {
     userId = row.user_id;
     // For what is left of it — not a fresh full lifetime, which would quietly
     // extend a session past the expiry it was issued with.
-    await redis.set(sessionKey(sessionId), userId, "EX", Math.max(1, Number(row.remaining)));
+    await redis.set(sessionKey(sessionId), userId, "EX", Math.max(1, Number(row.remaining))).catch(() => undefined);
   }
 
   const user = await queryOne<UserRow & { workspace_id: string }>(

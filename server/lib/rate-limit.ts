@@ -1,4 +1,5 @@
 import { env } from "../env";
+import { UnavailableError } from "./busy";
 import { increment, logThrottled } from "./metrics";
 import { clientIpFromHeaders } from "./client-ip";
 import { sessionIdFor } from "./session-token";
@@ -12,6 +13,13 @@ export interface RateLimitRule {
   scope?: "identity" | "ip";
   /** Distinguishes buckets when several routes share a scope. */
   name?: string;
+  /**
+   * What to do when Redis cannot be reached. Default: carry on, so a Redis outage does not
+   * take the whole app down (and say so loudly). Set it on limits that stand between a guesser
+   * and an account — with them off, the lockout and the attempt counters are gone — and the
+   * request is refused with a 503 instead (UnavailableError).
+   */
+  failClosed?: boolean;
 }
 
 export interface RateLimitResult {
@@ -55,6 +63,7 @@ export async function consume(
     increment("ratelimit.allowed", ruleName);
     return { allowed: true, remaining: rule.limit - count, retryAfterSeconds: 0 };
   } catch (error) {
+    if (rule.failClosed) return refuseWhileRedisDown(ruleName, error);
     // Redis being unavailable must not take the API down with it — but failing
     // open means every limit silently stops applying, which is exactly the
     // state an operator needs told about rather than left to infer.
@@ -64,6 +73,18 @@ export async function consume(
     );
     return { allowed: true, remaining: rule.limit, retryAfterSeconds: 0 };
   }
+}
+
+/**
+ * For limits that guard against guessing: with no way to count attempts there is no lockout and
+ * no attempt limit, so the request is refused (a 503, see UnavailableError) rather than allowed.
+ */
+function refuseWhileRedisDown(ruleName: string, error: unknown): never {
+  increment("ratelimit.unavailable", ruleName);
+  logThrottled("ratelimit-unavailable", 60_000, () =>
+    `[ratelimit] Redis unavailable — sign-in and other guess-sensitive routes are REFUSING requests (503) until it is back: ${String(error)}`,
+  );
+  throw new UnavailableError();
 }
 
 /** Clears a bucket — used after a successful sign-in so one typo isn't punished. */
@@ -95,8 +116,9 @@ export async function peek(
       return { allowed: false, remaining: 0, retryAfterSeconds: ttl > 0 ? ttl : rule.windowSeconds };
     }
     return { allowed: true, remaining: rule.limit - count, retryAfterSeconds: 0 };
-  } catch {
-    // Same stance as `consume`: Redis being down must not take sign-in down with it.
+  } catch (error) {
+    if (rule.failClosed) return refuseWhileRedisDown(rule.name ?? "default", error);
+    // Same stance as `consume`: the rest of the app keeps working without the limit.
     return { allowed: true, remaining: rule.limit, retryAfterSeconds: 0 };
   }
 }
@@ -160,6 +182,7 @@ export const LOGIN_ACCOUNT_RULE: RateLimitRule = {
   windowSeconds: 900,
   scope: "identity",
   name: "login:account",
+  failClosed: true,
 };
 
 /**
@@ -175,6 +198,7 @@ export const LOGIN_IP_RULE: RateLimitRule = {
   windowSeconds: 300,
   scope: "ip",
   name: "login:ip",
+  failClosed: true,
 };
 
 /**
@@ -187,6 +211,7 @@ export const TWO_FACTOR_ACCOUNT_RULE: RateLimitRule = {
   windowSeconds: 900,
   scope: "identity",
   name: "mfa:account",
+  failClosed: true,
 };
 
 export const TWO_FACTOR_IP_RULE: RateLimitRule = {
@@ -194,6 +219,7 @@ export const TWO_FACTOR_IP_RULE: RateLimitRule = {
   windowSeconds: 300,
   scope: "ip",
   name: "mfa:ip",
+  failClosed: true,
 };
 
 /** Password change re-hashes on every attempt, so it is cheap to abuse. */
@@ -202,6 +228,7 @@ export const PASSWORD_RULE: RateLimitRule = {
   windowSeconds: 300,
   scope: "identity",
   name: "password",
+  failClosed: true,
 };
 
 /**
@@ -214,6 +241,7 @@ export const FORGOT_ACCOUNT_RULE: RateLimitRule = {
   windowSeconds: 900,
   scope: "identity",
   name: "forgot:account",
+  failClosed: true,
 };
 
 export const FORGOT_IP_RULE: RateLimitRule = {
@@ -221,6 +249,7 @@ export const FORGOT_IP_RULE: RateLimitRule = {
   windowSeconds: 900,
   scope: "ip",
   name: "forgot:ip",
+  failClosed: true,
 };
 
 /** Creating an invite can send up to 20 emails, so creating them is limited. */
@@ -262,7 +291,7 @@ export const UPLOAD_RULE: RateLimitRule = {
  * times with a wrong password per window; beyond that it is not contacted at all (and Helix's
  * own lockout, which is more generous, still applies to the rest).
  */
-export const LDAP_ATTEMPT_RULE: RateLimitRule = { limit: 4, windowSeconds: 900, scope: "identity", name: "login:ldap" };
+export const LDAP_ATTEMPT_RULE: RateLimitRule = { limit: 4, windowSeconds: 900, scope: "identity", name: "login:ldap", failClosed: true };
 
 /** The "test the connection" and "try a person" buttons: pressed over and over while tuning a directory's settings. */
 export const LDAP_TEST_RULE: RateLimitRule = { limit: 40, windowSeconds: 300, scope: "identity", name: "ldap-test" };
@@ -273,4 +302,4 @@ export const LDAP_TEST_RULE: RateLimitRule = { limit: 40, windowSeconds: 300, sc
  * bounded. Wrong tokens are limited per address, hard.
  */
 export const SCIM_RULE: RateLimitRule = { limit: 1_000, windowSeconds: 60, scope: "identity", name: "scim" };
-export const SCIM_AUTH_FAILURE_RULE: RateLimitRule = { limit: 30, windowSeconds: 60, scope: "ip", name: "scim:auth-failure" };
+export const SCIM_AUTH_FAILURE_RULE: RateLimitRule = { limit: 30, windowSeconds: 60, scope: "ip", name: "scim:auth-failure", failClosed: true };
