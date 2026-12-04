@@ -46,7 +46,7 @@ describe("two-factor sign-in", () => {
       const client = await user.signIn();
       const { secret, recovery } = await enrol(user, client);
       const row = await db().query(`SELECT secret_enc FROM user_totp WHERE user_id = $1`, [user.id]);
-      expect(row.rows[0].secret_enc).toMatch(/^v1\./);
+      expect(row.rows[0].secret_enc).toMatch(/^v2\./);
       expect(row.rows[0].secret_enc).not.toContain(secret);
       const hashes = (await db().query(`SELECT code_hash FROM user_recovery_codes WHERE user_id = $1`, [user.id])).rows.map((r) => r.code_hash);
       expect(hashes).toHaveLength(10);

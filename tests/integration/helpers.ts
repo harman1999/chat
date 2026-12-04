@@ -133,7 +133,7 @@ export async function createUser(kind: "admin" | "member" | "guest" = "member", 
   const boss = await owner();
   const label = unique(kind);
   const email = `${label}@test.helix.invalid`;
-  const password = `password-${randomBytes(6).toString("hex")}`;
+  const password = `quiet-harbour-${randomBytes(6).toString("hex")}`;
   const fullName = name ?? `Test ${label}`;
   const made = await boss.post("/admin/users", { email, fullName, password, roleId: await roleId(kind) });
   if (made.status !== 201 && made.status !== 200) throw new Error(`Could not create ${kind}: ${made.status} ${JSON.stringify(made.data)}`);

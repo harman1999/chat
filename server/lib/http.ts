@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { env } from "../env";
 import type { ZodType } from "zod";
 import { BusyError } from "./busy";
+import { clientIpFromHeaders } from "./client-ip";
+import { log, requestLogging, safePath } from "./log";
 import { increment, logThrottled } from "./metrics";
 import { isRedisUnavailable } from "./redis";
 import { consume, DEFAULT_RULE, type RateLimitRule } from "./rate-limit";
@@ -74,6 +76,21 @@ export function handler<A extends unknown[]>(
   options: HandlerOptions = {},
 ): (...args: A) => Promise<Response> {
   return async (...args: A) => {
+    const started = performance.now();
+    const incoming = args[0] instanceof Request ? args[0] : undefined;
+    // Every response names its request, so a person's "it said something went wrong" can be found in the log.
+    const requestId = incoming?.headers.get("x-request-id")?.match(/^[A-Za-z0-9._-]{8,64}$/)?.[0] ?? crypto.randomUUID();
+    const response = await respond(requestId, args);
+    try {
+      response.headers.set("x-request-id", requestId);
+    } catch {
+      /* an immutable response (one fetched from elsewhere): the id stays in the log */
+    }
+    if (incoming) logRequest(incoming, response.status, performance.now() - started, requestId);
+    return response;
+  };
+
+  async function respond(requestId: string, args: A): Promise<Response> {
     try {
       const incoming = args[0] instanceof Request ? args[0] : undefined;
       // A NUL in a path segment or query value would reach Postgres and fail
@@ -122,10 +139,28 @@ export function handler<A extends unknown[]>(
           { status: 400 },
         );
       }
-      console.error("[api]", error);
+      log.error("[api] unhandled error in a request handler", {
+        requestId,
+        method: args[0] instanceof Request ? args[0].method : undefined,
+        path: args[0] instanceof Request ? safePath(args[0].url) : undefined,
+        err: error instanceof Error ? { name: error.name, message: error.message, stack: error.stack?.split("\n").slice(0, 8).join("\n") } : String(error),
+      });
       return problem(500, "internal_error", "Something went wrong");
     }
-  };
+  }
+}
+
+/** One line for a request that went wrong or was slow (LOG_REQUESTS=all: every request, =off: none). */
+function logRequest(request: Request, status: number, ms: number, requestId: string): void {
+  const mode = requestLogging();
+  if (mode === "off") return;
+  const notable = status >= 500 || status === 429 || ms >= 2000;
+  if (mode === "errors" && !notable) return;
+  const ip = clientIpFromHeaders(request.headers);
+  const fields = { requestId, method: request.method, path: safePath(request.url), status, ms: Math.round(ms), ...(ip ? { ip } : {}) };
+  if (status >= 500) log.error("[request] failed", fields);
+  else if (notable) log.warn(status === 429 ? "[request] rate limited" : "[request] slow", fields);
+  else log.info("[request]", fields);
 }
 
 /**

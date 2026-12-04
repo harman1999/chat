@@ -93,7 +93,7 @@ describe.skipIf(!available)("LDAP sign-in", () => {
       expect(got.settings).toMatchObject({ enabled: true, url: "ldap://127.0.0.1:1389", hasBindPassword: true, userBase: PEOPLE });
       expect(JSON.stringify(got)).not.toContain(ADMIN_PASSWORD);
       const stored = (await db().query(`SELECT bind_password_enc FROM ldap_providers`)).rows[0].bind_password_enc as string;
-      expect(stored).toMatch(/^v1\./);
+      expect(stored).toMatch(/^v2\./);
       expect(stored).not.toContain(ADMIN_PASSWORD);
       const audit = (await db().query(`SELECT target FROM audit_log WHERE action = 'ldap.settings_updated' ORDER BY created_at DESC LIMIT 1`)).rows[0].target as string;
       expect(audit).not.toContain(ADMIN_PASSWORD);

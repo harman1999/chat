@@ -15,6 +15,14 @@ describe("production start-up check", () => {
     expect(() => assertProductionConfig(good)).not.toThrow();
   });
 
+  it("checks the old secrets kept for key rotation", () => {
+    const old = "0ld-s3cret-0ld-s3cret-0ld-s3cret-0001";
+    expect(productionConfigProblems({ ...good, ENCRYPTION_SECRET_PREVIOUS: old })).toEqual([]);
+    expect(productionConfigProblems({ ...good, ENCRYPTION_SECRET_PREVIOUS: `${old}, ${old}x` })).toEqual([]);
+    expect(productionConfigProblems({ ...good, ENCRYPTION_SECRET_PREVIOUS: good.ENCRYPTION_SECRET })).toEqual([expect.stringMatching(/contains the current/)]);
+    expect(productionConfigProblems({ ...good, ENCRYPTION_SECRET_PREVIOUS: "short" })).toEqual([expect.stringMatching(/shorter than 32/)]);
+  });
+
   it.each([
     ["no encryption secret", { ENCRYPTION_SECRET: "" }, /ENCRYPTION_SECRET is not set/],
     ["a short secret", { ENCRYPTION_SECRET: "short" }, /ENCRYPTION_SECRET/],

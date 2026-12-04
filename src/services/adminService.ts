@@ -441,6 +441,12 @@ export const adminService = {
     return request<StorageBucket[]>("/admin/storage");
   },
 
+  /** Whether uploads are scanned for malware: a fact about how the server is set up. */
+  async storageScanning(): Promise<{ enabled: boolean; engine: string | null; onError: "closed" | "open" | null }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ enabled: false, engine: null, onError: null }, 120);
+    return request("/admin/storage/scanning");
+  },
+
   async sso(): Promise<SsoSettings> {
     if (USE_MOCK_TRANSPORT) return mockResolve(emptySso, 120);
     return request<SsoSettings>("/admin/sso");

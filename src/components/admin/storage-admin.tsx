@@ -1,12 +1,13 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Box } from "@/components/ui/inline-style";
 import { HardDrive } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { SettingRow, SettingSection, SettingSelect } from "@/components/settings";
-import { Input } from "@/components/ui/input";
+import Link from "next/link";
+import { SettingRow, SettingSection } from "@/components/settings";
+import { isApiError } from "@/services/http";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { adminService } from "@/services";
@@ -83,10 +84,25 @@ export function StorageAdmin() {
   const storageQuery = useQuery({ queryKey: ["admin-storage"], queryFn: () => adminService.storage() });
   const statsQuery = useQuery({ queryKey: ["admin-stats"], queryFn: () => adminService.stats() });
 
-  const [maxUpload, setMaxUpload] = useState("50");
-  const [retention, setRetention] = useState("730");
-  const [blockExecutables, setBlockExecutables] = useState(true);
-  const [scanUploads, setScanUploads] = useState(true);
+  const queryClient = useQueryClient();
+  const settingsQuery = useQuery({ queryKey: ["admin-settings"], queryFn: () => adminService.settings() });
+  const scanningQuery = useQuery({ queryKey: ["admin-storage-scanning"], queryFn: () => adminService.storageScanning() });
+  const [isSaving, setIsSaving] = useState(false);
+
+  const setBlockExecutables = async (block: boolean) => {
+    setIsSaving(true);
+    try {
+      await adminService.updateSettings({ blockExecutableUploads: block });
+      await queryClient.invalidateQueries({ queryKey: ["admin-settings"] });
+      toast.success(block ? "Programs and scripts are blocked" : "Programs and scripts are allowed", {
+        description: block ? "New uploads of .exe, .sh and similar files are refused." : "People can upload .exe, .sh and similar files again.",
+      });
+    } catch (error) {
+      toast.error("Could not change the rule", { description: isApiError(error) ? error.message : undefined });
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const used = storageQuery.data?.reduce((sum, bucket) => sum + bucket.bytes, 0) ?? 0;
   const files = storageQuery.data?.reduce((sum, bucket) => sum + bucket.fileCount, 0) ?? 0;
@@ -134,64 +150,59 @@ export function StorageAdmin() {
           </div>
         </SettingSection>
 
-        <SettingSection title="Upload rules" description="Applied to every new file.">
+        <SettingSection title="Upload rules" description="Applied to every new file. What is shown here is what the server really does.">
           <SettingRow
             label="Maximum file size"
-            description="Larger uploads are rejected before they start."
-            htmlFor="storage-max"
-            control={
-              <div className="flex items-center gap-1.5">
-                <Input
-                  id="storage-max"
-                  type="number"
-                  min={1}
-                  max={5000}
-                  value={maxUpload}
-                  onChange={(event) => setMaxUpload(event.target.value)}
-                  className="w-24"
-                />
-                <span className="text-xs text-fg-muted">MB</span>
-              </div>
-            }
+            description="Fixed at 50 MB: a larger upload is refused as it arrives."
+            control={<span className="text-sm font-medium tabular-nums text-fg">50 MB</span>}
           />
           <SettingRow
             label="File retention"
-            description="Files older than this are deleted permanently."
-            htmlFor="storage-retention"
-            control={
-              <SettingSelect
-                id="storage-retention"
-                value={retention}
-                onChange={(event) => {
-                  setRetention(event.target.value);
-                  toast.success("Retention updated", {
-                    description:
-                      event.target.value === "0"
-                        ? "Files are kept indefinitely."
-                        : `Files are deleted after ${event.target.value} days.`,
-                  });
-                }}
-              >
-                <option value="0">Keep forever</option>
-                <option value="90">90 days</option>
-                <option value="365">1 year</option>
-                <option value="730">2 years</option>
-              </SettingSelect>
+            description={
+              <>
+                Set under{" "}
+                <Link href="/admin/system" className="text-accent underline-offset-2 hover:underline">
+                  System → Data retention
+                </Link>
+                : files attached to deleted old messages go with them.
+              </>
             }
           />
           <SettingRow
-            label="Block executable files"
-            description="Rejects .exe, .bat, .sh and similar attachments."
+            label="Block programs and scripts"
+            description="Refuses .exe, .msi, .bat, .sh, .jar, .apk and similar files — by name, and by what the file really is, so renaming one does not get it through."
             htmlFor="storage-exec"
             control={
-              <Switch id="storage-exec" checked={blockExecutables} onCheckedChange={setBlockExecutables} />
+              settingsQuery.isPending ? (
+                <Skeleton className="h-5 w-8 rounded-full" />
+              ) : (
+                <Switch
+                  id="storage-exec"
+                  checked={settingsQuery.data?.blockExecutableUploads ?? true}
+                  disabled={isSaving}
+                  onCheckedChange={(checked) => void setBlockExecutables(checked)}
+                />
+              )
             }
           />
           <SettingRow
-            label="Scan uploads for malware"
-            description="Files are quarantined until the scan completes."
-            htmlFor="storage-scan"
-            control={<Switch id="storage-scan" checked={scanUploads} onCheckedChange={setScanUploads} />}
+            label="Malware scanning"
+            description={
+              scanningQuery.data?.enabled
+                ? `Every upload is checked by ${scanningQuery.data.engine} before it is stored; an infected file is refused and the attempt is logged.${
+                    scanningQuery.data.onError === "closed" ? " If the scanner is down, uploads are refused until it is back." : " If the scanner is down, files are stored unscanned (a warning is logged)."
+                  }`
+                : "Not set up, so uploads are not scanned. It is switched on by the person running the server (CLAMAV_HOST; see the README, “Scanning uploads for malware”)."
+            }
+            control={
+              scanningQuery.isPending ? (
+                <Skeleton className="h-5 w-12 rounded-full" />
+              ) : (
+                <span className={scanningQuery.data?.enabled ? "text-sm font-medium text-success" : "text-sm font-medium text-fg-muted"}>
+                  {scanningQuery.data?.enabled ? "On" : "Off"}
+                </span>
+              )
+            }
           />
         </SettingSection>
       </div>

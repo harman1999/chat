@@ -43,6 +43,7 @@ export function defaultSettings(slug: string, generalChannelId: string | null): 
     sessionTimeoutHours: 720,
     twoFactorRequired: false,
     passkeysRequired: false,
+    blockExecutableUploads: true,
   };
 }
 

@@ -13,6 +13,7 @@
  *           --department --timezone --channels
  */
 import { config } from "dotenv";
+import { checkPassword, WEAK_MESSAGES } from "../server/lib/password-policy";
 import { query } from "../server/db/client";
 import { usersRepo } from "../server/repo/users";
 
@@ -45,6 +46,8 @@ async function main() {
   }
   // Matched to the API's own minimum, so the two ways in cannot disagree.
   if (password.length < 12) fail("The password must be at least 12 characters.");
+  const weak = await checkPassword(password, { email, name: fullName });
+  if (weak) fail(WEAK_MESSAGES[weak]);
 
   const result = await usersRepo.create({
     // No session here, so say which workspace — or, when there is only one, it is that one.

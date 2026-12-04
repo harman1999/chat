@@ -1,4 +1,6 @@
-import { handler, json, parseBody } from "@server/lib/http";
+import { handler, json, parseBody, problem } from "@server/lib/http";
+import { increment } from "@server/lib/metrics";
+import { BLOCKED_TYPE_MESSAGE, blocksExecutables, hasExecutableName } from "@server/lib/upload-policy";
 import { UPLOAD_RULE } from "@server/lib/rate-limit";
 import { query } from "@server/db/client";
 import { uploadTicketSchema } from "@server/lib/schemas";
@@ -21,8 +23,14 @@ function kindFor(name: string, mime: string): string {
  * storage changes only the returned URL.
  */
 export const POST = handler(async (request: Request) => {
-  const { user } = await requireSession();
+  const { user, workspaceId } = await requireSession();
   const body = await parseBody(request, uploadTicketSchema);
+
+  // Refused up front by name; the bytes are checked again when they arrive.
+  if (hasExecutableName(body.fileName) && (await blocksExecutables(workspaceId))) {
+    increment("upload.blocked_type", "name");
+    return problem(422, "blocked_file_type", BLOCKED_TYPE_MESSAGE);
+  }
 
   const attachmentId = newAttachmentId();
   const mimeType = body.mimeType || "application/octet-stream";

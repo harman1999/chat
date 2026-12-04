@@ -33,6 +33,16 @@ describe.skipIf(!up)("password reset by email", () => {
     expect((await api("POST", "/auth/login", { body: { email: user.email, password: newPassword }, ip: user.ip })).status).toBe(200);
   });
 
+  it("refuses a weak password without spending the link, so a better one can still be set", async () => {
+    const user = await createUser("member");
+    const token = await requestReset(user.email);
+    const weak = await api("POST", "/auth/reset-password", { body: { token, newPassword: "Password123456!" }, ip: newIp() });
+    expect(weak.status).toBe(422);
+    expect(weak.data.code).toBe("weak_password");
+    expect((await api("POST", "/auth/login", { body: { email: user.email, password: user.password }, ip: user.ip })).status).toBe(200); // nothing changed
+    expect((await api("POST", "/auth/reset-password", { body: { token, newPassword: "a-better-phrase-for-reset-7" }, ip: newIp() })).status).toBe(204);
+  });
+
   it("works only once", async () => {
     const user = await createUser("member");
     const token = await requestReset(user.email);

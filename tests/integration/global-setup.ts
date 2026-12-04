@@ -61,4 +61,12 @@ export default async function setup() {
   } finally {
     await redis.quit();
   }
+
+  // The app under test scans uploads with a scanner at CLAMAV_HOST:CLAMAV_PORT; here that is a
+  // stand-in that speaks clamd's protocol (see fake-clamd.ts), alive for the whole run.
+  if (process.env.CLAMAV_HOST) {
+    const { startFakeClamd } = await import("./fake-clamd");
+    const scanner = await startFakeClamd(Number(process.env.CLAMAV_PORT), process.env.CLAMAV_HOST);
+    return () => new Promise<void>((resolve) => scanner.close(() => resolve()));
+  }
 }

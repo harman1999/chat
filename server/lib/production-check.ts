@@ -22,6 +22,11 @@ export function productionConfigProblems(env: NodeJS.ProcessEnv = process.env): 
     problems.push("ENCRYPTION_SECRET is a placeholder or too short — use at least 32 random characters (`openssl rand -base64 32`).");
   }
 
+  for (const old of (env.ENCRYPTION_SECRET_PREVIOUS ?? "").split(",").map((part) => part.trim()).filter(Boolean)) {
+    if (old === secret) problems.push("ENCRYPTION_SECRET_PREVIOUS contains the current ENCRYPTION_SECRET; list only the OLD secrets.");
+    else if (old.length < 32) problems.push("An entry in ENCRYPTION_SECRET_PREVIOUS is shorter than 32 characters (it must be the full old secret, comma-separated if there are several).");
+  }
+
   if (!env.DATABASE_URL) problems.push("DATABASE_URL is not set.");
   else if (/\/\/helix:helix@/.test(env.DATABASE_URL)) problems.push("DATABASE_URL still uses the default helix:helix password.");
 

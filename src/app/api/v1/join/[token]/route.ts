@@ -1,4 +1,5 @@
 import { handler, json, parseBody, problem } from "@server/lib/http";
+import { checkPassword, WEAK_MESSAGES } from "@server/lib/password-policy";
 import { audit } from "@server/lib/audit";
 import type { RateLimitRule } from "@server/lib/rate-limit";
 import { acceptInviteSchema } from "@server/lib/schemas";
@@ -34,6 +35,10 @@ export const POST = handler(
   async (request: Request, ctx: { params: Promise<{ token: string }> }) => {
     const { token } = await ctx.params;
     const body = await parseBody(request, acceptInviteSchema);
+
+    // Before the invite is used up: a refused password leaves the link working for a better one.
+    const weak = await checkPassword(body.password, { email: body.email, name: body.fullName });
+    if (weak) return problem(422, "weak_password", WEAK_MESSAGES[weak]);
 
     const result = await invitesRepo.accept({ token, ...body });
 

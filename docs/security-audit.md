@@ -59,6 +59,10 @@ run from a scratch folder.
 - Dependency audit, now a CI gate: `ws` (the live-connection gateway's library) had a new high-severity advisory (unbounded automatic pong replies → memory exhaustion, GHSA-37g9-w4hg-h9qr). Upgraded to 8.23.1; `npm audit --omit=dev` reports 0. The gateway's frame limit, origin check and session check were re-verified against it.
 - The attacks in this audit are now automated tests (`tests/`, README → Testing): privilege escalation, upload XSS, session-token storage, lockout, body limits, cross-origin changes, security headers and CSP nonces, and a route-surface check that every route requires a session.
 
+## Added 2026-12-05 (after the audit)
+
+- Key rotation (`ENCRYPTION_SECRET_PREVIOUS`, `rotate-secrets`), structured JSON logs with request ids and secret masking, a common/breached password check, malware scanning of uploads with a real ClamAV option, and a *real* "block programs and scripts" rule (the storage page's earlier switches for these were decorative and enforced nothing — removed). See README sections of the same names.
+
 ## Remaining risks / recommendations
 
 - ~~`script-src` allows inline scripts~~ — fixed 2026-11-14: per-request nonce + `'strict-dynamic'` (`src/proxy.ts`, `src/lib/csp.ts`). `style-src` allowed inline (React `style` attributes) — also fixed 2026-12-05: production allows no inline style elements or attributes except a few fixed hashes (README → Security → Content Security Policy; checked on every page by `tests/integration/csp-styles.test.ts`).

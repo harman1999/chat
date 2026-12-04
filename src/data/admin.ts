@@ -254,6 +254,7 @@ export const systemSettings: SystemSettings = {
   sessionTimeoutHours: 720,
   twoFactorRequired: false,
   passkeysRequired: false,
+  blockExecutableUploads: true,
 };
 
 /* -------------------------------------------------------------------------- */

@@ -36,6 +36,8 @@ x-app: &app
     DATABASE_URL: postgresql://helix:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/helix
     REDIS_URL: redis://redis:6379
     ENCRYPTION_SECRET: ${ENCRYPTION_SECRET:?set ENCRYPTION_SECRET (openssl rand -base64 32)}
+    # Only while rotating the key: the old secret(s), comma-separated. See README → Rotating ENCRYPTION_SECRET.
+    ENCRYPTION_SECRET_PREVIOUS: ${ENCRYPTION_SECRET_PREVIOUS:-}
     PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL, e.g. https://chat.example.com}
     STORAGE_DIR: /app/.storage
     # Caddy is the one proxy in front. See the Caddyfile.
@@ -50,6 +52,17 @@ x-app: &app
     # Unset means blocked in production. Only set this if the integrations are
     # genuinely on the private network.
     OUTBOUND_ALLOW_PRIVATE: ${OUTBOUND_ALLOW_PRIVATE:-}
+    # Malware scanning of uploads: set CLAMAV_HOST=clamav and COMPOSE_PROFILES=scan to run the
+    # scanner below (README → Scanning uploads for malware). Empty = uploads are not scanned.
+    CLAMAV_HOST: ${CLAMAV_HOST:-}
+    CLAMAV_PORT: ${CLAMAV_PORT:-3310}
+    UPLOAD_SCAN_ON_ERROR: ${UPLOAD_SCAN_ON_ERROR:-closed}
+    # Optional: check new passwords against the public breach lists (hibp) — see README → Passwords.
+    PASSWORD_BREACH_CHECK: ${PASSWORD_BREACH_CHECK:-}
+    # json (default in production) or text; LOG_REQUESTS = off | errors | all.
+    LOG_FORMAT: ${LOG_FORMAT:-}
+    LOG_LEVEL: ${LOG_LEVEL:-}
+    LOG_REQUESTS: ${LOG_REQUESTS:-}
   restart: unless-stopped
   depends_on:
     postgres:
@@ -188,6 +201,23 @@ services:
         [ -f /backups/LATEST ] || /scripts/backup.sh
         exec crond -f -l 8
 
+  # Malware scanner for uploads: only with COMPOSE_PROFILES=scan (and CLAMAV_HOST=clamav).
+  # Needs about 1.5 GB of memory and internet access for its signature updates; the first start
+  # downloads the signatures, which takes a few minutes (uploads are refused until it answers).
+  clamav:
+    image: clamav/clamav:stable
+    profiles: ["scan"]
+    logging: *logging
+    restart: unless-stopped
+    volumes:
+      - clamav-db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 300s
+      retries: 5
+
   # One-off commands, not started with the stack:
   #   docker compose -f docker-compose.prod.yml run --rm tools /scripts/backup.sh
   #   docker compose -f docker-compose.prod.yml run --rm tools /scripts/restore.sh --drill
@@ -213,6 +243,7 @@ services:
       - storage:/data/storage
 
 volumes:
+  clamav-db:
   pgdata:
   redisdata:
   storage:

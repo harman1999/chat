@@ -189,15 +189,15 @@ async function connectAll() {
   await Promise.all(people.map((p, k) => (async () => {
     await sleep((k / people.length) * 20_000); // arrive over 20 s
     await openSocket(p, "ws connect");
-    p.ws?.readyState === WebSocket.OPEN ? opened++ : failed++;
+    if (p.ws?.readyState === WebSocket.OPEN) opened++;
+    else failed++;
   })()));
   console.log(`  open: ${opened}, failed: ${failed}`);
 }
 
-const delivery = []; // ms from send to a receiver getting it
 const sentMsgs = new Map(); // message id -> { phase, expected }
 const got = new Map(); // message id -> Set of receivers
-let events = 0, dupEvents = 0;
+let dupEvents = 0;
 const latencyByPhase = {};
 function openSocket(p, label) {
   return new Promise((resolve) => {
@@ -209,7 +209,6 @@ function openSocket(p, label) {
     ws.on("error", () => finish(false));
     ws.on("close", () => { if (p.ws === ws) p.ws = null; p.onClose?.(); finish(false); });
     ws.on("message", (raw) => {
-      events++;
       const text = raw.toString();
       if (!text.includes('"message.created"')) return;
       const m = /LT:(\d+):(\d+)/.exec(text);

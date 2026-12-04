@@ -48,7 +48,7 @@ export function SettingRow({
   className,
 }: {
   label: string;
-  description?: string;
+  description?: React.ReactNode;
   htmlFor?: string;
   /** Right-aligned control for simple rows. */
   control?: React.ReactNode;

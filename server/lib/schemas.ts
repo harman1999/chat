@@ -247,6 +247,7 @@ export const systemSettingsSchema = z
     sessionTimeoutHours: z.number().int().min(1).max(8_760),
     twoFactorRequired: z.boolean(),
     passkeysRequired: z.boolean(),
+    blockExecutableUploads: z.boolean(),
   })
   .partial();
 

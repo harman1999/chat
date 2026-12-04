@@ -1,4 +1,5 @@
 import { handler, noContent, parseBody, problem } from "@server/lib/http";
+import { checkPassword, WEAK_MESSAGES } from "@server/lib/password-policy";
 import { audit } from "@server/lib/audit";
 import { sendMail } from "@server/lib/mail";
 import { passwordChangedEmail } from "@server/lib/mail-templates";
@@ -20,6 +21,11 @@ import { passwordResetsRepo } from "@server/repo/passwordResets";
  */
 export const POST = handler(async (request: Request) => {
   const { token, newPassword } = await parseBody(request, resetPasswordSchema);
+
+  // Before the link is spent: a refused password must leave it usable for a better one.
+  // (The reset link names no one yet, so the check cannot use the person's own name or address.)
+  const weak = await checkPassword(newPassword);
+  if (weak) return problem(422, "weak_password", WEAK_MESSAGES[weak]);
 
   const person = await passwordResetsRepo.redeem(hashSecret(token), await hashPassword(newPassword));
   if (!person) {

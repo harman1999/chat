@@ -47,6 +47,7 @@ for (const entry of [
   "scripts/bootstrap.ts",
   "scripts/create-user.ts",
   "scripts/reset-two-factor.ts",
+  "scripts/rotate-secrets.ts",
 ]) {
   await build({
     entryPoints: [entry],

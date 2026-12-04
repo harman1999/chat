@@ -1,4 +1,5 @@
 import { handler, noContent, parseBody, problem } from "@server/lib/http";
+import { checkPassword, WEAK_MESSAGES } from "@server/lib/password-policy";
 import { PASSWORD_RULE } from "@server/lib/rate-limit";
 import { query, queryOne } from "@server/db/client";
 import { hashPassword, verifyPassword } from "@server/lib/password";
@@ -19,6 +20,9 @@ export const PUT = handler(async (request: Request) => {
   if (!row?.password_hash || !(await verifyPassword(body.currentPassword, row.password_hash))) {
     return problem(403, "invalid_credentials", "Current password is incorrect");
   }
+
+  const weak = await checkPassword(body.newPassword, { email: user.email, name: user.fullName });
+  if (weak) return problem(422, "weak_password", WEAK_MESSAGES[weak]);
 
   await query(`UPDATE users SET password_hash = $2 WHERE id = $1`, [
     user.id,

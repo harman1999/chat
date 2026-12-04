@@ -74,7 +74,8 @@ so the copy is enough to start. What each one does:
 | `REDIS_URL` | `redis://localhost:6381` | Sessions, presence, pub/sub, rate limits |
 | `STORAGE_DIR` | `./.storage` | Uploaded files on disk |
 | `WS_PORT` | `3101` | The WebSocket gateway's own port |
-| `ENCRYPTION_SECRET` | dev fallback; **required in production** | AES-256-GCM key for stored credentials (outgoing OAuth, single sign-on secret) |
+| `ENCRYPTION_SECRET` | dev fallback; **required in production** | AES-256-GCM key for stored credentials (outgoing OAuth, single sign-on, directory and two-factor secrets) |
+| `ENCRYPTION_SECRET_PREVIOUS` | empty | Old secret(s), comma-separated, kept only while rotating the key; see *Rotating ENCRYPTION_SECRET* |
 | `PUBLIC_URL` | `http://localhost:3000`; **https required in production** | Webhook URLs, invite and reset links, single sign-on addresses |
 | `TRUSTED_PROXY_HOPS` | `0` in development, `1` in production | How many reverse proxies sit in front; see Security |
 | `SMTP_HOST` / `SMTP_PORT` | empty / `587` (`localhost` / `1026` locally) | Outgoing mail. No host means no mail |
@@ -422,6 +423,79 @@ database.) Add everyone else in Administration → Users, by invitation, or with
 - Operator tools run inside the image, with no TypeScript loader (`bootstrap`, `create-user`, `reset-two-factor`, plus `dist/db/migrate.mjs`): `docker compose -f docker-compose.prod.yml exec web node dist/scripts/create-user.mjs --email … --name … --password …` and `… node dist/scripts/reset-two-factor.mjs --email …`. The demo seed refuses to run in production.
 - Uploaded files live in the `storage` volume (one machine only). More than one web instance needs object storage: `server/lib/storage.ts` is the single place to swap in an S3 adapter.
 - To update: `git pull`, then `up -d --build`. `migrate` runs first.
+
+## Rotating ENCRYPTION_SECRET
+
+Change the key when it may have leaked, when someone who knew it leaves, or on your own schedule.
+Every stored credential (two-factor secrets, the single sign-on and directory secrets, outgoing
+OAuth tokens) names the key it was encrypted with, so rotation needs no downtime:
+
+1. Generate a new secret (`openssl rand -base64 32`). In `.env.production` set `ENCRYPTION_SECRET=<new>` and
+   `ENCRYPTION_SECRET_PREVIOUS=<old>`, then `docker compose … up -d` (the app now writes with the new key
+   and can still read what the old one wrote).
+2. Report, then re-encrypt:
+   ```
+   docker compose -f docker-compose.prod.yml --env-file .env.production exec web node dist/scripts/rotate-secrets.mjs
+   docker compose -f docker-compose.prod.yml --env-file .env.production exec web node dist/scripts/rotate-secrets.mjs --apply
+   ```
+   It says when everything stored is on the new key. A value no configured key can read is listed and left
+   untouched (exit code 1): add the secret it was encrypted with to `ENCRYPTION_SECRET_PREVIOUS` and run it again.
+3. Keep the old secret in `ENCRYPTION_SECRET_PREVIOUS` (and in your password manager) **as long as you keep
+   backups from before the rotation** — restoring one needs it. After the last such backup has expired you may
+   remove it.
+
+Never lose the current secret: without it nothing stored can be read, and the two-factor secrets are gone.
+
+## Logs
+
+In production every line the web app and the gateway write is **one JSON object**, so a log collector
+(Loki, Datadog, CloudWatch, or just `docker logs … | jq`) can filter without regexes:
+
+```
+{"time":"2026-12-05T10:15:02.123Z","level":"warn","service":"web","component":"request","msg":"[request] rate limited","requestId":"6e4f…","method":"POST","path":"/api/v1/auth/login","status":429,"ms":1,"ip":"203.0.113.9"}
+```
+
+- Every API response carries `X-Request-Id` (a caller's own well-formed id is kept, so you can trace through a proxy);
+  the same id is on that request's log line and on any error it caused, so "it said something went wrong" can be found.
+- By default only requests that went wrong are logged: server errors, 429, 503, and anything slower than 2 s. `LOG_REQUESTS=all`
+  logs every request (about 100 lines a second at 500 busy people), `off` none. `LOG_LEVEL` (`debug|info|warn|error`, default
+  `info`) and `LOG_FORMAT` (`json|text`; text in development) are the other settings.
+- Nothing secret is written: passwords inside connection strings, bearer tokens, `hlx_…` tokens and session cookies are masked,
+  and request paths never contain a webhook or invite token or a query string. IP addresses are logged on those request lines (the
+  audit log already records them); remove them in your collector if your policy says so.
+- Watch for `"level":"error"`, `"component":"ratelimit"` (Redis trouble) and `"component":"scan"` (scanner trouble).
+
+## Passwords
+
+At least 12 characters, and not one of these (the message tells the person which kind):
+a common word with numbers or symbols added (`Password123456!`, `Welcome2024!!`, `P@ssw0rd`); a run or repeat
+(`123456789012`, `qwertyuiop12`, `aaaaaaaaaaaa`, only digits under 16); or one built from their own name or email. This is an
+offline rule-set, always on, applied when someone changes their password, resets it, joins by invite, or an administrator or
+`create-user` sets one. There are no "one capital, one symbol" rules: a few unrelated words passes, and that is what to recommend.
+
+**Breached-password check (optional):** `PASSWORD_BREACH_CHECK=hibp` (or `./scripts/setup-production.sh --breach-check`) also
+refuses passwords that appear in public breach lists, using the Have I Been Pwned range service. Only the first **five characters**
+of the password's SHA-1 are sent, never the password or the rest of the hash, and the reply is padded so even its size says nothing.
+If the service cannot be reached the password is accepted and a warning is logged. It is off by default because it is a call to a
+third party.
+
+## Scanning uploads for malware
+
+Off until you set it up. With **ClamAV** every file is streamed to the scanner and checked **before it is stored**: an infected
+file is refused (422, "appears to contain malware"), never lands on disk, and the attempt is written to the audit log (`upload.malware_blocked`, critical).
+
+- Run the scanner with the stack: `./scripts/setup-production.sh --scan` for a new install, or in `.env.production` set
+  `COMPOSE_PROFILES=scan` and `CLAMAV_HOST=clamav` and run `docker compose … up -d`. It needs about 1.5 GB of memory and
+  internet access for signature updates; **the first start downloads the signatures (a few minutes), and until it answers
+  uploads are refused** (a "try again" message), because a scanner that is down must not mean "everything is clean".
+- Prefer availability? `UPLOAD_SCAN_ON_ERROR=open` stores files unscanned while the scanner is down, and logs a warning.
+- Your own scanner: point `CLAMAV_HOST` / `CLAMAV_PORT` (default 3310) at any `clamd`. `CLAMAV_TIMEOUT_MS` (30000).
+- Files bigger than clamd's `StreamMaxLength` (25 MB by default) are answered with an error; raise it in clamd's config or
+  they are refused (or stored unscanned with `open`). The app's own limit is 50 MB.
+- Only attachments are scanned (not profile photos and logos, which must be real PNG/JPEG/WebP images anyway). Files already
+  stored are not rescanned; counters `upload.scanned`, `upload.infected`, `upload.scan_failed` are in the metrics.
+- **Administration → File storage** shows whether scanning is on, and has the real **Block programs and scripts** switch (on
+  by default): `.exe`, `.msi`, `.bat`, `.sh`, `.jar`, `.apk` and similar are refused by name and by their first bytes (so renaming does not help).
 
 ## Backups and restore
 

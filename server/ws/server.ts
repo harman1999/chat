@@ -9,6 +9,7 @@
 import { createServer } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 import { env } from "../env";
+import { installJsonConsole } from "../lib/log";
 import { query, queryOne } from "../db/client";
 import { startRetentionJob } from "../jobs/retention";
 import { assertProductionConfig } from "../lib/production-check";
@@ -111,6 +112,7 @@ function shouldDeliver(
 }
 
 async function main() {
+  installJsonConsole("ws");
   assertProductionConfig();
   const httpServer = createServer((request, response) => {
     if (request.url === "/health") {

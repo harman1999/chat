@@ -1,4 +1,5 @@
 import { handler, json, parseBody, problem } from "@server/lib/http";
+import { checkPassword, WEAK_MESSAGES } from "@server/lib/password-policy";
 import { audit } from "@server/lib/audit";
 import { requirePermission } from "@server/lib/permissions";
 import { createUserSchema } from "@server/lib/schemas";
@@ -33,6 +34,8 @@ export const POST = handler(async (request: Request) => {
     if (!actorRank) return problem(403, "forbidden", "Not permitted");
     if (roleRank) assertMayAssign(actorRank, roleRank);
   }
+  const weak = await checkPassword(body.password, { email: body.email, name: body.fullName });
+  if (weak) return problem(422, "weak_password", WEAK_MESSAGES[weak]);
   const result = await usersRepo.create({ workspaceId, ...body });
 
   if (!result.ok) {

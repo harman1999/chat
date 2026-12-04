@@ -34,6 +34,8 @@ ASSUME_YES=""
 SKIP_DNS=""
 ASK_SMTP="yes"
 PROJECT=""
+SCAN=""
+BREACH=""
 
 usage() {
   cat <<'EOF'
@@ -54,6 +56,10 @@ Anything not given as an option is asked for (unless --yes, which then needs the
 
   --http-port 80  --https-port 443   host ports for the entrance (change only if these are taken)
   --project name                docker compose project name (default: helix-prod)
+  --scan                        also run the ClamAV malware scanner for uploads (needs ~1.5 GB memory; the
+                                  first start downloads virus signatures, uploads are refused until it is ready)
+  --breach-check                check new passwords against the public breach lists (Have I Been Pwned: only the
+                                  first 5 characters of the password's SHA-1 leave this server)
   --skip-dns-check              do not check that the domain points at this machine
   --yes                         ask nothing; fail if a required value is missing
   -h, --help                    this text
@@ -77,6 +83,8 @@ while [ $# -gt 0 ]; do
     --http-port) HTTP_PORT="${2:-}"; shift 2 ;;
     --https-port) HTTPS_PORT="${2:-}"; shift 2 ;;
     --project) PROJECT="${2:-}"; shift 2 ;;
+    --scan) SCAN=1; shift ;;
+    --breach-check) BREACH=1; shift ;;
     --skip-dns-check) SKIP_DNS=1; shift ;;
     --yes|-y) ASSUME_YES=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -238,6 +246,8 @@ BACKUP_OWNER=$(id -u):$(id -g)
 BACKUP_SCHEDULE=30 2 * * *
 BACKUP_DRILL_SCHEDULE=0 4 * * 0
 TRUSTED_PROXY_HOPS=1
+$( [ -n "$SCAN" ] && printf '\n# Malware scanning of uploads (the scanner service runs because of COMPOSE_PROFILES)\nCOMPOSE_PROFILES=scan\nCLAMAV_HOST=clamav\nUPLOAD_SCAN_ON_ERROR=closed\n' )
+$( [ -n "$BREACH" ] && printf '\n# New passwords are checked against the public breach lists (k-anonymity: 5 characters of a SHA-1)\nPASSWORD_BREACH_CHECK=hibp\n' )
 EOF
   chmod 600 "$ENV_FILE"
   ok "$ENV_FILE written (readable by you only)"
@@ -288,8 +298,10 @@ has_workspace="$(dc exec -T postgres psql -U helix -d helix -Atc 'SELECT count(*
 if [ "$has_workspace" = "0" ]; then
   [ -n "$WORKSPACE" ] && [ -n "$OWNER_EMAIL" ] && [ -n "$OWNER_NAME" ] || { ask WORKSPACE "Workspace name"; ask OWNER_NAME "Owner's full name"; ask OWNER_EMAIL "Owner's email address"; }
   if [ -z "$OWNER_PASSWORD" ]; then OWNER_PASSWORD="$(openssl rand -base64 18 | tr -d '/+=\n')Aa1"; GENERATED_PASSWORD=1; fi
-  dc exec -T web node dist/scripts/bootstrap.mjs --workspace "$WORKSPACE" --email "$OWNER_EMAIL" --name "$OWNER_NAME" --password "$OWNER_PASSWORD" >/dev/null \
-    || die "Could not create the owner. Run it by hand to see why: docker compose -f $COMPOSE_FILE --env-file $ENV_FILE exec web node dist/scripts/bootstrap.mjs --help"
+  if ! bootstrap_out="$(dc exec -T web node dist/scripts/bootstrap.mjs --workspace "$WORKSPACE" --email "$OWNER_EMAIL" --name "$OWNER_NAME" --password "$OWNER_PASSWORD" 2>&1)"; then
+    printf '%s\n' "$bootstrap_out" | grep -v "$OWNER_PASSWORD" | sed 's/^/    /' >&2
+    die "Could not create the owner (reason above). The stack is running; fix the value and run this script again."
+  fi
   OWNER_CREATED=1
   ok "Workspace \"$WORKSPACE\" and owner $OWNER_EMAIL created"
 elif [ "$has_workspace" = "" ]; then

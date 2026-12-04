@@ -21,6 +21,12 @@ export const env = {
    */
   encryptionSecret: required("ENCRYPTION_SECRET", "helix-development-encryption-secret"),
   /**
+   * Older ENCRYPTION_SECRET values (comma-separated) that stored data may still be encrypted
+   * with. Used only to read; new values are always written with the current secret. See
+   * server/lib/secrets.ts and README → Rotating ENCRYPTION_SECRET.
+   */
+  encryptionSecretsPrevious: (process.env.ENCRYPTION_SECRET_PREVIOUS ?? "").split(",").map((part) => part.trim()).filter(Boolean),
+  /**
    * Allows outbound integrations to reach private addresses.
    *
    * Off by default, because a URL box that can reach the internal network is

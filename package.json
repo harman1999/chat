@@ -22,6 +22,7 @@
     "db:seed": "tsx server/db/seed.ts",
     "create-user": "tsx scripts/create-user.ts",
     "reset-two-factor": "tsx scripts/reset-two-factor.ts",
+    "rotate-secrets": "tsx scripts/rotate-secrets.ts",
     "bootstrap": "tsx scripts/bootstrap.ts",
     "app": "./scripts/helix.sh",
     "app:start": "./scripts/helix.sh start",

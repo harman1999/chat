@@ -1,5 +1,9 @@
 import { sniffImage } from "@server/lib/images";
+import { audit } from "@server/lib/audit";
 import { readBytes, handler, noContent, problem } from "@server/lib/http";
+import { increment } from "@server/lib/metrics";
+import { checkUpload } from "@server/lib/scan";
+import { BLOCKED_TYPE_MESSAGE, blocksExecutables, looksExecutable } from "@server/lib/upload-policy";
 import { UPLOAD_RULE } from "@server/lib/rate-limit";
 import { query, queryOne } from "@server/db/client";
 import { requireSession } from "@server/lib/session";
@@ -26,7 +30,7 @@ async function load(id: string) {
 }
 
 export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id: string }> }) => {
-  const { user } = await requireSession();
+  const { user, workspaceId } = await requireSession();
   const { id } = await ctx.params;
 
   const attachment = await load(id);
@@ -42,6 +46,25 @@ export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id:
   if (!data) return problem(413, "size_mismatch", "Upload is larger than the reserved size");
   if (data.byteLength > Number(attachment.size_bytes)) {
     return problem(413, "size_mismatch", "Upload is larger than the reserved size");
+  }
+
+  // What the bytes are, not what the name says.
+  if (looksExecutable(data) && (await blocksExecutables(workspaceId))) {
+    increment("upload.blocked_type", "bytes");
+    await query(`DELETE FROM attachments WHERE id = $1`, [id]);
+    return problem(422, "blocked_file_type", BLOCKED_TYPE_MESSAGE);
+  }
+
+  // Scanned before it is stored, so an infected file never lands on disk or reaches anyone.
+  const verdict = await checkUpload(data);
+  if (!verdict.allow) {
+    if (verdict.reason === "infected") {
+      await query(`DELETE FROM attachments WHERE id = $1`, [id]);
+      await audit({ actorId: user.id, action: "upload.malware_blocked", category: "system", severity: "critical", target: `${attachment.name} (${verdict.signature})`, request });
+      return problem(422, "malware_detected", "This file was blocked because it appears to contain malware.");
+    }
+    // The scanner could not give an answer: the reservation stays, so the same upload can be retried.
+    return problem(503, "scan_unavailable", "The file could not be checked for malware just now. Please try again in a minute.", { "Retry-After": "30" });
   }
 
   await storage.put(attachment.storage_key, data);

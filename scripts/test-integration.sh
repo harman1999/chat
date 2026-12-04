@@ -44,6 +44,8 @@ export LDAP_ALLOW_INSECURE=true
 export NEXT_PUBLIC_USE_MOCK=false NEXT_PUBLIC_API_URL=/api/v1 NEXT_PUBLIC_WS_URL=
 # Smaller sign-in puzzles, so tests that fail many sign-ins on purpose stay quick.
 export POW_MIN_BITS=10
+# Uploads are scanned: by a stand-in for clamd that the test run starts (tests/integration/fake-clamd.ts).
+export CLAMAV_HOST=127.0.0.1 CLAMAV_PORT=13310
 export WS_PORT=3399
 export NEXT_DIST_DIR=.next-test
 export NEXT_TELEMETRY_DISABLED=1

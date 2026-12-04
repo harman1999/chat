@@ -471,6 +471,8 @@ export interface SystemSettings {
   twoFactorRequired: boolean;
   /** Everyone must have a passkey (which also counts as two-factor). */
   passkeysRequired: boolean;
+  /** Refuse programs and scripts (.exe, .sh …), by name and by their first bytes. On unless switched off. */
+  blockExecutableUploads: boolean;
 }
 
 /* -------------------------------------------------------------------------- */

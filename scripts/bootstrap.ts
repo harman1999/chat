@@ -20,6 +20,7 @@
  */
 import { config } from "dotenv";
 import { createFirstWorkspace } from "../server/lib/bootstrap";
+import { checkPassword, WEAK_MESSAGES } from "../server/lib/password-policy";
 
 config({ path: ".env.local", quiet: true });
 
@@ -50,6 +51,9 @@ async function main() {
   if (!workspaceName || !email || !fullName || !password) {
     fail('Required: --workspace "Name" --email <address> --name "Full Name" --password <password>');
   }
+
+  const weak = await checkPassword(password, { email, name: fullName });
+  if (weak) fail(WEAK_MESSAGES[weak]);
 
   const result = await createFirstWorkspace({ workspaceName, email, fullName, password });
   if (!result.ok) fail(`${MESSAGES[result.reason]}${result.detail ? ` (${result.detail})` : ""}`);
