@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { Box } from "@/components/ui/inline-style";
 import { HardDrive } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -53,10 +54,11 @@ function StorageBar({
           .join(", ")}`}
       >
         {buckets.map((bucket, index) => (
-          <span
+          <Box
+            as="span"
             key={bucket.key}
             className={cn("first:rounded-l-full", tones[index % tones.length])}
-            style={{ width: `calc(${(bucket.bytes / quotaBytes) * 100}% - 2px)` }}
+            css={{ width: `calc(${(bucket.bytes / quotaBytes) * 100}% - 2px)` }}
           />
         ))}
       </div>

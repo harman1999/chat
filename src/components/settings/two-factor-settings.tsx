@@ -83,13 +83,15 @@ export function TwoFactorSection() {
       }
     }, "Could not complete that. Try again.");
 
-  const enabled = data?.enabled ?? false;
-  const low = enabled && (data?.recoveryCodesLeft ?? 0) <= 3;
+  // `enabled` here is the authenticator app; a person may instead (or also) have passkeys.
+  const enabled = data?.totp ?? false;
+  const anySecondStep = data?.enabled ?? false;
+  const low = anySecondStep && (data?.recoveryCodesLeft ?? 0) <= 3;
 
   return (
     <SettingRow
-      label="Two-factor authentication"
-      description="Sign in with a 6-digit code from an authenticator app as well as your password, so a stolen password is not enough."
+      label="Authenticator app"
+      description="Sign in with a 6-digit code from an app (Google Authenticator, 1Password, Authy…) as well as your password, so a stolen password is not enough."
       control={
         isPending ? (
           <Skeleton className="h-8 w-24 rounded-md" />
@@ -108,18 +110,22 @@ export function TwoFactorSection() {
         ) : undefined
       }
     >
-      {enabled && panel.kind === "none" && (
+      {anySecondStep && panel.kind === "none" && (
         <div className="mt-3 space-y-3">
           <p className={low ? "flex items-center gap-1.5 text-xs text-warning" : "text-xs text-fg-muted"}>
             {low && <AlertTriangle className="size-3.5" aria-hidden />}
             {data?.recoveryCodesLeft ?? 0} recovery code{data?.recoveryCodesLeft === 1 ? "" : "s"} left
-            {low ? " — make a new set before you run out." : "."}
+            {low
+              ? " — make a new set before you run out."
+              : enabled
+                ? "."
+                : " — each signs you in once if you lose your passkey."}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" onClick={() => setPanel({ kind: "confirm", action: "regenerate" })}>
               New recovery codes
             </Button>
-            {data?.required ? (
+            {!enabled ? null : data?.required && data.passkeys === 0 ? (
               <span className="self-center text-2xs text-fg-subtle">Your workspace requires it, so it cannot be turned off.</span>
             ) : (
               <Button variant="ghost" size="sm" onClick={() => setPanel({ kind: "confirm", action: "disable" })}>

@@ -12,8 +12,8 @@ import { twoFactorRepo } from "@server/repo/twoFactor";
 export const POST = handler(async (request: Request) => {
   const { user } = await requireUserSession();
   const { password } = await parseBody(request, twoFactorPasswordSchema);
-  if (await twoFactorRepo.isEnabled(user.id)) {
-    return problem(409, "already_enabled", "Two-factor is already on. Turn it off first to set it up again.");
+  if (await twoFactorRepo.hasTotp(user.id)) {
+    return problem(409, "already_enabled", "An authenticator app is already set up. Turn it off first to set it up again.");
   }
   if (!(await passwordIsCorrect(user.id, password))) {
     return problem(403, "invalid_credentials", "Password is incorrect");

@@ -61,6 +61,27 @@ services:
     ports:
       - "8099:8080"
 
+  # A small directory for trying LDAP sign-in locally, with two demo people. Not started by
+  # default: `docker compose --profile ldap up -d openldap`.
+  #   address  ldap://localhost:1389     (needs LDAP_ALLOW_INSECURE=true in .env.local)
+  #   service account  cn=admin,dc=helix,dc=test   password  ldap-admin-password
+  #   search base  ou=people,dc=helix,dc=test
+  openldap:
+    image: osixia/openldap:1.5.0
+    container_name: helix-openldap
+    profiles: ["ldap"]
+    hostname: ldap.helix.test
+    command: ["--copy-service"]
+    environment:
+      LDAP_ORGANISATION: "Helix Demo"
+      LDAP_DOMAIN: helix.test
+      LDAP_ADMIN_PASSWORD: ldap-admin-password
+      LDAP_TLS: "false"
+    ports:
+      - "1389:389"
+    volumes:
+      - ./scripts/ldap-demo.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-demo.ldif:ro
+
 volumes:
   helix-pgdata:
   helix-redisdata:

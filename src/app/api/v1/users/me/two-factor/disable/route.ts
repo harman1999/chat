@@ -12,10 +12,12 @@ export const POST = handler(async (request: Request) => {
   const { user, workspaceId } = await requireUserSession();
   const { password, code } = await parseBody(request, twoFactorConfirmSchema);
 
-  if (await twoFactorRepo.isRequired(workspaceId)) {
+  const { totp, passkeys } = await twoFactorRepo.methods(user.id);
+  // Turning off the app is fine while a passkey remains to be the second factor.
+  if (passkeys === 0 && (await twoFactorRepo.isRequired(workspaceId))) {
     return problem(403, "required_by_workspace", "Your workspace requires two-factor sign-in, so it cannot be turned off.");
   }
-  if (!(await twoFactorRepo.isEnabled(user.id))) return noContent();
+  if (!totp) return noContent();
   if (!(await passwordIsCorrect(user.id, password))) {
     return problem(403, "invalid_credentials", "Password is incorrect");
   }

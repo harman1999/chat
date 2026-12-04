@@ -9,6 +9,8 @@ export interface Credentials {
   workspace?: string;
   /** Stay signed in after the browser closes (default). */
   remember?: boolean;
+  /** The answer to the check the server asked for after repeated wrong passwords. */
+  pow?: { id: string; nonce: string };
 }
 
 /** What sign-in answers when the email has accounts in several workspaces. */
@@ -22,6 +24,8 @@ export interface SsoOptions {
   label: string;
   /** Passwords are switched off for everyone but the owner. */
   enforced: boolean;
+  /** Every way of signing in that is on, so the page can show a button for each. */
+  providers?: { kind: "oidc" | "saml"; label: string }[];
 }
 
 export interface Session {
@@ -42,6 +46,10 @@ export interface TwoFactorSignIn extends Session {
   usedRecoveryCode?: boolean;
   recoveryCodesLeft?: number;
 }
+
+/** What the server hands the browser to make or use a passkey. */
+export type PasskeyCreationOptions = PublicKeyCredentialCreationOptionsJSON;
+export type PasskeyRequestOptions = PublicKeyCredentialRequestOptionsJSON;
 
 export const authService = {
   async signIn(credentials: Credentials): Promise<Session> {
@@ -77,6 +85,40 @@ export const authService = {
       method: "POST",
       body: { challenge, code },
     });
+  },
+
+  /** During a required setup: the options for making a passkey instead of (or as well as) an app. */
+  async passkeyEnrolOptions(challenge: string): Promise<PasskeyCreationOptions> {
+    if (USE_MOCK_TRANSPORT) throw new Error("Passkeys need the real server.");
+    return request("/auth/two-factor/passkey-enrol/options", { method: "POST", body: { challenge } });
+  },
+
+  /** Saves the passkey just made, signs in, and returns recovery codes when this is their first second step. */
+  async passkeyEnrolFinish(challenge: string, name: string, response: unknown): Promise<Session & { recoveryCodes: string[] }> {
+    if (USE_MOCK_TRANSPORT) throw new Error("Passkeys need the real server.");
+    return request("/auth/two-factor/passkey-enrol/finish", { method: "POST", body: { challenge, name, response } });
+  },
+
+  /** First step of signing in with a passkey and nothing typed. */
+  async passkeyOptions(): Promise<{ options: PasskeyRequestOptions; token: string }> {
+    if (USE_MOCK_TRANSPORT) throw new Error("Passkeys need the real server.");
+    return request("/auth/passkey/options", { method: "POST" });
+  },
+
+  async passkeyVerify(token: string, response: unknown, remember: boolean): Promise<Session> {
+    if (USE_MOCK_TRANSPORT) throw new Error("Passkeys need the real server.");
+    return request<Session>("/auth/passkey/verify", { method: "POST", body: { token, response, remember } });
+  },
+
+  /** After a password: options asking for one of this person's passkeys. */
+  async passkeySecondFactorOptions(challenge: string): Promise<PasskeyRequestOptions> {
+    if (USE_MOCK_TRANSPORT) throw new Error("Passkeys need the real server.");
+    return request("/auth/two-factor/passkey/options", { method: "POST", body: { challenge } });
+  },
+
+  async passkeySecondFactorVerify(challenge: string, response: unknown): Promise<Session> {
+    if (USE_MOCK_TRANSPORT) throw new Error("Passkeys need the real server.");
+    return request<Session>("/auth/two-factor/passkey/verify", { method: "POST", body: { challenge, response } });
   },
 
   async signOut(): Promise<void> {

@@ -55,6 +55,18 @@ export const env = {
   smtpUser: process.env.SMTP_USER || undefined,
   smtpPassword: process.env.SMTP_PASSWORD || undefined,
   mailFrom: process.env.MAIL_FROM ?? "Helix <no-reply@helix.local>",
+  /**
+   * Lets LDAP sign-in use an unencrypted connection (plain ldap:// with no STARTTLS). Off by
+   * default: the directory password crosses the network in clear text. Only for a trial
+   * against a local test directory.
+   */
+  ldapAllowInsecure: process.env.LDAP_ALLOW_INSECURE === "true",
+  /**
+   * How many zero bits the first sign-in puzzle needs (after three wrong passwords); it
+   * grows by up to four with more failures. 16 is about a second in a browser. Lower it
+   * only for tests.
+   */
+  powMinBits: Math.min(24, Math.max(8, Number(process.env.POW_MIN_BITS) || 16)),
   // No default workspace: sign-in finds the account by email across
   // workspaces and asks which one when there are several (auth/login).
 };

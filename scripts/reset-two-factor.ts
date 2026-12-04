@@ -42,7 +42,7 @@ async function main() {
   const [user] = rows;
   if (!(await twoFactorRepo.isEnabled(user.id))) fail(`${user.email} has not set up two-factor.`);
 
-  await twoFactorRepo.disable(user.id);
+  await twoFactorRepo.removeAll(user.id);
   const signedOut = await revokeAllSessions(user.id);
   console.log(`\n  Two-factor turned off for ${user.email}. ${signedOut} session(s) ended.\n`);
   process.exit(0);

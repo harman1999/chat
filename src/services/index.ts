@@ -11,6 +11,6 @@ export { teamService } from "./teamService";
 export type { TeamChannel } from "./teamService";
 export { threadService } from "./threadService";
 export type { ThreadInboxEntry } from "./threadService";
-export { userService } from "./userService";
+export { userService, type PasskeySummary } from "./userService";
 export { workspaceService } from "./workspaceService";
 export { realtimeClient } from "./realtimeClient";

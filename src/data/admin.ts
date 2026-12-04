@@ -253,6 +253,7 @@ export const systemSettings: SystemSettings = {
   maxUploadMb: 50,
   sessionTimeoutHours: 720,
   twoFactorRequired: false,
+  passkeysRequired: false,
 };
 
 /* -------------------------------------------------------------------------- */

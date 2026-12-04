@@ -8,6 +8,11 @@
     "build:server": "node scripts/build-server.mjs",
     "start": "next start",
     "lint": "eslint",
+    "test": "vitest run --project unit",
+    "test:integration": "bash scripts/test-integration.sh",
+    "test:backup": "bash tests/backup/drill.sh",
+    "test:all": "npm run test && npm run test:integration && npm run test:backup",
+    "test:watch": "vitest --project unit",
     "dev:ws": "tsx watch server/ws/server.ts",
     "dev:all": "docker compose up -d --wait && npm run db:migrate && concurrently -n web,ws -c cyan,magenta \"npm:dev\" \"npm:dev:ws\"",
     "ws": "tsx server/ws/server.ts",
@@ -26,6 +31,7 @@
     "db:reset": "docker compose down -v && docker compose up -d --wait && npm run db:migrate && npm run db:seed"
   },
   "dependencies": {
+    "@node-saml/node-saml": "^5.2.0",
     "@radix-ui/react-avatar": "^1.2.6",
     "@radix-ui/react-collapsible": "^1.1.20",
     "@radix-ui/react-dialog": "^1.1.23",
@@ -39,11 +45,13 @@
     "@radix-ui/react-switch": "^1.3.7",
     "@radix-ui/react-tabs": "^1.1.21",
     "@radix-ui/react-tooltip": "^1.2.16",
+    "@simplewebauthn/server": "^14.1.0",
     "@tanstack/react-query": "^5.102.8",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "ioredis": "^6.0.0",
     "jose": "^6.2.17",
+    "ldapts": "^9.3.6",
     "lucide-react": "^1.46.0",
     "next": "^16.4.6",
     "next-themes": "^0.4.6",
@@ -55,7 +63,7 @@
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.0",
     "tw-animate-css": "^1.4.0",
-    "ws": "^8.21.3",
+    "ws": "^8.23.1",
     "zod": "^4.6.5",
     "zustand": "^5.0.15"
   },
@@ -75,6 +83,8 @@
     "eslint-config-next": "^16.4.6",
     "tailwindcss": "^4",
     "tsx": "^4.23.13",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^5.1.2",
+    "xml-crypto": "^6.4.0"
   }
 }

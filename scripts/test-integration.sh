@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+#
+# Runs the integration tests against a real, throwaway copy of the app.
+#
+#   npm run test:integration                   everything
+#   npm run test:integration -- security      only files matching "security"
+#   SKIP_BUILD=1 npm run test:integration     reuse the build from the last run
+#   KEEP_STACK=1 npm run test:integration     leave the test containers up afterwards
+#
+# What it does: starts a private Postgres, Redis and mail catcher (docker-compose.test.yml,
+# on their own ports, nothing kept on disk); applies the migrations; builds the app
+# into .next-test and starts it in production mode on :3300 — the same mode that
+# ships, so security headers, the script nonces and the start-up safety checks are the
+# real ones; then runs the tests and tears everything down. It never touches the
+# development database, Redis or server, which can keep running.
+set -uo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+COMPOSE="docker compose -f docker-compose.test.yml"
+PORT=3300
+
+# Tells the tests they were started here, against the throwaway stack (they refuse otherwise).
+export HELIX_TEST_RUN=1
+export DATABASE_URL=postgresql://helix:helixtestpw@localhost:5435/helix
+export REDIS_URL=redis://localhost:6382
+# Not a real secret; long and unlike a placeholder, so the production check accepts it.
+export ENCRYPTION_SECRET=integration-run-secret-9f3a7c21d4b84e6aa1c05b7e2d48
+# Production requires https here; the tests talk plain http to :$PORT directly.
+export PUBLIC_URL=https://localhost:$PORT
+# One proxy: lets each test file sign in from its own address (X-Forwarded-For),
+# so they do not spend one another's per-address allowance.
+export TRUSTED_PROXY_HOPS=1
+export STORAGE_DIR=./.tmp-test-storage
+export SMTP_HOST=localhost SMTP_PORT=1027 SMTP_SECURE=false
+export MAIL_FROM="Helix Test <test@helix.invalid>"
+# Set explicitly, even to nothing: Next.js also reads .env.local, and a value left unset
+# there would leak the development settings into the app under test.
+#
+# The LDAP tests connect to a directory on this machine (localhost:1389/1636), which is only
+# allowed when private targets are; and some of them use an unencrypted connection to prove
+# the settings are accepted and refused correctly, which needs the explicit trial switch.
+export OUTBOUND_ALLOW_PRIVATE=true
+export LDAP_ALLOW_INSECURE=true
+export NEXT_PUBLIC_USE_MOCK=false NEXT_PUBLIC_API_URL=/api/v1 NEXT_PUBLIC_WS_URL=
+# Smaller sign-in puzzles, so tests that fail many sign-ins on purpose stay quick.
+export POW_MIN_BITS=10
+export WS_PORT=3399
+export NEXT_DIST_DIR=.next-test
+export NEXT_TELEMETRY_DISABLED=1
+export TEST_BASE_URL=http://localhost:$PORT
+export TEST_MAILPIT_URL=http://localhost:8027
+
+APP_PID=""
+cleanup() {
+  [ -n "$APP_PID" ] && kill "$APP_PID" 2>/dev/null && wait "$APP_PID" 2>/dev/null
+  if [ -z "${KEEP_STACK:-}" ]; then $COMPOSE down -v >/dev/null 2>&1; fi
+}
+trap cleanup EXIT
+
+echo "▸ starting Postgres, Redis, the mail catcher and a test directory"
+$COMPOSE up -d --wait >/dev/null || { echo "could not start the test containers"; exit 1; }
+
+echo "▸ applying migrations"
+npm run --silent db:migrate || exit 1
+
+if [ -z "${SKIP_BUILD:-}" ] || [ ! -d .next-test ]; then
+  echo "▸ building the app (production mode)"
+  npm run --silent build > .next-test-build.log 2>&1 || { tail -30 .next-test-build.log; exit 1; }
+fi
+
+echo "▸ starting the app on :$PORT"
+rm -rf .tmp-test-storage
+node node_modules/next/dist/bin/next start -p $PORT > .next-test-server.log 2>&1 &
+APP_PID=$!
+for _ in $(seq 1 60); do
+  if curl -fs "http://localhost:$PORT/api/v1/health" >/dev/null 2>&1; then break; fi
+  kill -0 "$APP_PID" 2>/dev/null || { echo "the app exited:"; cat .next-test-server.log; exit 1; }
+  sleep 1
+done
+curl -fs "http://localhost:$PORT/api/v1/health" >/dev/null || { echo "the app did not start:"; cat .next-test-server.log; exit 1; }
+
+echo "▸ running the tests"
+npx vitest run --project integration "$@"
+STATUS=$?
+[ $STATUS -eq 0 ] || { echo; echo "── app log (tail) ──"; tail -25 .next-test-server.log; }
+exit $STATUS

@@ -11,6 +11,7 @@ import { useCurrentUser } from "@/hooks";
 import { userService } from "@/services";
 import { isApiError } from "@/services/http";
 import { SettingRow, SettingSection } from "./setting-primitives";
+import { PasskeySection } from "./passkey-settings";
 import { TwoFactorSection } from "./two-factor-settings";
 
 function EmailSection() {
@@ -213,10 +214,11 @@ function PasswordSection() {
 /** Email and password, shown at the foot of the Profile page. */
 export function SignInSettings() {
   return (
-    <SettingSection title="Sign-in" description="The email and password you sign in with, and an extra code if you want one.">
+    <SettingSection title="Sign-in" description="The email and password you sign in with, and the extra steps that protect them: an authenticator app and passkeys.">
       <EmailSection />
       <PasswordSection />
       <TwoFactorSection />
+      <PasskeySection />
     </SettingSection>
   );
 }

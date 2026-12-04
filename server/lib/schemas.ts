@@ -18,6 +18,8 @@ export const loginSchema = z.object({
   workspace: z.string().trim().min(1).max(60).optional(),
   /** "Keep me signed in". Off: the session ends when the browser closes, or after 12 hours. */
   remember: z.boolean().default(true),
+  /** The answer to the puzzle a previous reply asked for, after repeated wrong passwords. */
+  pow: z.object({ id: z.string().min(1).max(40), nonce: z.string().min(1).max(16) }).optional(),
 });
 
 /* Two-factor. `code` is deliberately loose (6 digits or a recovery code), checked in the repo. */
@@ -27,6 +29,61 @@ export const twoFactorVerifySchema = twoFactorChallengeSchema.extend({ code: sec
 export const twoFactorPasswordSchema = z.object({ password: z.string().min(1).max(512) });
 export const twoFactorCodeSchema = z.object({ code: secondFactorCode });
 export const twoFactorConfirmSchema = z.object({ password: z.string().min(1).max(512), code: secondFactorCode });
+
+/* Passkeys. The browser's WebAuthn response is a nested object the library checks in full. */
+const webauthnResponse = z.record(z.string(), z.unknown());
+const passkeyName = z.string().trim().min(1).max(60);
+export const passkeyRegisterSchema = z.object({ name: passkeyName, response: webauthnResponse });
+export const passkeyRenameSchema = z.object({ name: passkeyName });
+export const passkeyLoginSchema = z.object({
+  token: z.string().min(1).max(100),
+  response: webauthnResponse,
+  remember: z.boolean().default(true),
+});
+export const passkeyEnrolSchema = z.object({ challenge: z.string().min(1).max(100), name: passkeyName, response: webauthnResponse });
+export const passkeySecondFactorSchema = z.object({ challenge: z.string().min(1).max(100), response: webauthnResponse });
+
+/* LDAP / Active Directory. Format rules that need more than a type are checked again in the route. */
+const ldapAttribute = z.string().trim().regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/, "An attribute name is letters, digits and hyphens");
+export const ldapSettingsSchema = z.object({
+  enabled: z.boolean(),
+  enforced: z.boolean(),
+  autoCreate: z.boolean(),
+  url: z.string().trim().min(1).max(300),
+  startTls: z.boolean(),
+  caPem: z.string().trim().max(20_000).nullable(),
+  bindDn: z.string().trim().min(1).max(500),
+  /** Omitted or empty keeps the saved one. */
+  bindPassword: z.string().max(512).optional(),
+  userBase: z.string().trim().min(1).max(500),
+  userFilter: z.string().trim().min(3).max(500),
+  emailAttribute: ldapAttribute,
+  nameAttribute: ldapAttribute,
+  titleAttribute: ldapAttribute.nullable(),
+  departmentAttribute: ldapAttribute.nullable(),
+  sessionHours: z.number().int().min(1).max(720),
+});
+export const ldapTestSchema = z.object({ settings: ldapSettingsSchema });
+export const ldapTestUserSchema = z.object({
+  settings: ldapSettingsSchema,
+  username: z.string().trim().min(1).max(254),
+  password: z.string().max(512).optional(),
+});
+
+/* SAML single sign-on. Certificate and address strength are checked again in the route. */
+const samlName = z.string().trim().min(1).max(200).regex(/^[^\s<>"']+$/, "An attribute name has no spaces or quotes");
+export const samlSettingsSchema = z.object({
+  enabled: z.boolean(),
+  label: z.string().trim().min(1).max(60),
+  idpEntityId: z.string().trim().min(1).max(500),
+  ssoUrl: z.string().trim().min(1).max(1000),
+  idpCerts: z.array(z.string().trim().min(1).max(10_000)).min(1).max(3),
+  emailAttribute: samlName,
+  nameAttribute: samlName.nullable(),
+  allowedDomains: z.array(z.string().trim().toLowerCase().min(1).max(253)).max(50),
+  autoCreate: z.boolean(),
+  enforced: z.boolean(),
+});
 
 export const messageBodySchema = z.object({
   body: z.string().max(12_000).optional().default(""),
@@ -189,6 +246,7 @@ export const systemSettingsSchema = z
     maxUploadMb: z.number().int().min(1).max(5_000),
     sessionTimeoutHours: z.number().int().min(1).max(8_760),
     twoFactorRequired: z.boolean(),
+    passkeysRequired: z.boolean(),
   })
   .partial();
 

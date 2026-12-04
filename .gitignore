@@ -84,3 +84,8 @@ Thumbs.db
 /docs/HANDOVER.md  
 /docs/integrations.md
 
+# the integration tests' own build and file storage
+/.next-test/
+/.tmp-test-storage/
+/.next-test-build.log
+/.next-test-server.log

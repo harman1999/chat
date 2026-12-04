@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, RotateCcw } from "lucide-react";
+import { Box } from "@/components/ui/inline-style";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -98,14 +99,15 @@ function ColourField({
         {COLOR_PRESETS.map((preset) => {
           const selected = value === preset.hex;
           return (
-            <button
+            <Box
+              as="button"
               key={preset.hex}
               type="button"
               title={preset.name}
               aria-label={preset.name}
               aria-pressed={selected}
               onClick={() => onChange(preset.hex)}
-              style={{ backgroundColor: preset.hex }}
+              css={{ backgroundColor: preset.hex }}
               className={cn(
                 "grid size-7 place-items-center rounded-md border transition-transform hover:scale-110",
                 selected ? "border-accent ring-2 ring-accent/40" : "border-border-strong",
@@ -113,12 +115,11 @@ function ColourField({
             >
               {selected && (
                 <Check
-                  className="size-3.5"
-                  style={{ color: parseInt(preset.hex.slice(1), 16) > 0x808080 ? "#0f172a" : "#fff" }}
+                  className={cn("size-3.5", parseInt(preset.hex.slice(1), 16) > 0x808080 ? "text-[#0f172a]" : "text-white")}
                   aria-hidden
                 />
               )}
-            </button>
+            </Box>
           );
         })}
       </div>

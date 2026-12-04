@@ -1,5 +1,5 @@
 import { queryOne } from "../db/client";
-import { LOGIN_ACCOUNT_RULE, TWO_FACTOR_ACCOUNT_RULE, bucketKey } from "./rate-limit";
+import { LDAP_ATTEMPT_RULE, LOGIN_ACCOUNT_RULE, TWO_FACTOR_ACCOUNT_RULE, bucketKey } from "./rate-limit";
 import { redis } from "./redis";
 import { notifyAdmins } from "./security-mail";
 
@@ -46,7 +46,10 @@ export async function liftLockout(userId: string): Promise<void> {
   try {
     const row = await queryOne<{ email: string }>(`SELECT email FROM users WHERE id = $1`, [userId]);
     const keys = [twoFactorBucket(userId), `secmail:locked:${userId}`, `secmail:two_factor_locked:${userId}`];
-    if (row) keys.push(passwordBucket(row.email));
+    if (row) {
+      keys.push(passwordBucket(row.email));
+      keys.push(bucketKey(LDAP_ATTEMPT_RULE, `account:${row.email.toLowerCase()}`));
+    }
     await redis.del(...keys);
   } catch (error) {
     console.error("[lockout] could not lift lockout:", String(error));

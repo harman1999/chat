@@ -40,6 +40,59 @@ import { mockResolve, request, USE_MOCK_TRANSPORT } from "./http";
  * `p_admin_*` permissions rather than channel membership.
  */
 /** The single sign-on setting as an administrator sees it. The secret is never part of it. */
+export interface SecurityAlerts {
+  /** Accounts locked out this moment (first 20). */
+  lockedNow: { id: string; displayName: string; email: string }[];
+  lockedNowTotal: number;
+  last24h: {
+    passwordLockouts: number;
+    /** Right password, wrong second step: the password is known to someone. */
+    twoFactorLockouts: number;
+    accountsTwoFactor: number;
+  };
+}
+
+export interface LdapSettings {
+  enabled: boolean;
+  enforced: boolean;
+  autoCreate: boolean;
+  url: string;
+  startTls: boolean;
+  caPem: string | null;
+  bindDn: string;
+  hasBindPassword: boolean;
+  userBase: string;
+  userFilter: string;
+  emailAttribute: string;
+  nameAttribute: string;
+  titleAttribute: string | null;
+  departmentAttribute: string | null;
+  sessionHours: number;
+}
+
+/** What is sent to save or test: the settings, plus the service account's password (blank keeps the saved one). */
+export type LdapDraft = Omit<LdapSettings, "hasBindPassword"> & { bindPassword?: string };
+
+export interface LdapUserCheck {
+  found: boolean;
+  dn?: string;
+  email?: string | null;
+  name?: string | null;
+  title?: string | null;
+  department?: string | null;
+  /** null when no password was tried. */
+  passwordOk?: boolean | null;
+}
+
+export interface ScimStatus {
+  enabled: boolean;
+  baseUrl: string;
+  tokenPrefix: string | null;
+  createdAt: string | null;
+  createdBy: string | null;
+  lastUsedAt: string | null;
+}
+
 export interface SsoSettings {
   enabled: boolean;
   label: string;
@@ -65,6 +118,34 @@ const emptySso: SsoSettings = {
   autoCreate: false,
   enforced: false,
   redirectUri: "",
+};
+
+export interface SamlSettings {
+  enabled: boolean;
+  label: string;
+  idpEntityId: string;
+  ssoUrl: string;
+  idpCerts: string[];
+  emailAttribute: string;
+  nameAttribute: string | null;
+  allowedDomains: string[];
+  autoCreate: boolean;
+  enforced: boolean;
+}
+
+/** What the identity provider's administrator needs from this server. */
+export interface SamlServiceProvider {
+  entityId: string;
+  acsUrl: string;
+  metadataUrl: string;
+}
+
+const emptySaml: { settings: SamlSettings; sp: SamlServiceProvider } = {
+  settings: {
+    enabled: false, label: "Single sign-on", idpEntityId: "", ssoUrl: "", idpCerts: [], emailAttribute: "email",
+    nameAttribute: null, allowedDomains: [], autoCreate: false, enforced: false,
+  },
+  sp: { entityId: "", acsUrl: "", metadataUrl: "" },
 };
 
 export const adminService = {
@@ -110,6 +191,54 @@ export const adminService = {
   async resetPassword(userId: ID): Promise<{ password: string; username: string }> {
     if (USE_MOCK_TRANSPORT) return mockResolve({ password: "mock-temporary-pw", username: "mock" }, 300);
     return request<{ password: string; username: string }>(`/admin/users/${userId}/password`, { method: "POST" });
+  },
+
+  async ldapSettings(): Promise<{ settings: LdapSettings | null; allowInsecure: boolean }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ settings: null, allowInsecure: false }, 100);
+    return request("/admin/ldap");
+  },
+
+  async saveLdap(draft: LdapDraft): Promise<{ settings: LdapSettings }> {
+    if (USE_MOCK_TRANSPORT) throw new Error("LDAP needs the real server.");
+    return request("/admin/ldap", { method: "PUT", body: draft });
+  },
+
+  /** Tries the settings as typed, saved or not. */
+  async testLdap(settings: LdapDraft): Promise<{ ok: true; message: string }> {
+    if (USE_MOCK_TRANSPORT) throw new Error("LDAP needs the real server.");
+    return request("/admin/ldap/test", { method: "POST", body: { settings } });
+  },
+
+  /** Looks one person up with the settings as typed; with a password, also checks it. */
+  async testLdapUser(settings: LdapDraft, username: string, password?: string): Promise<LdapUserCheck> {
+    if (USE_MOCK_TRANSPORT) throw new Error("LDAP needs the real server.");
+    return request("/admin/ldap/test-user", { method: "POST", body: { settings, username, password: password || undefined } });
+  },
+
+  async scimStatus(): Promise<ScimStatus> {
+    if (USE_MOCK_TRANSPORT) {
+      return mockResolve({ enabled: false, baseUrl: "https://example.com/api/v1/scim/v2", tokenPrefix: null, createdAt: null, createdBy: null, lastUsedAt: null }, 100);
+    }
+    return request<ScimStatus>("/admin/scim");
+  },
+
+  /** Turns provisioning on, or replaces the token. The token is returned once. */
+  async createScimToken(): Promise<{ token: string; baseUrl: string }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ token: "hlx_scim_mock", baseUrl: "https://example.com/api/v1/scim/v2" }, 200);
+    return request<{ token: string; baseUrl: string }>("/admin/scim", { method: "POST" });
+  },
+
+  async revokeScimToken(): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 200);
+    return request<void>("/admin/scim", { method: "DELETE" });
+  },
+
+  /** Who is locked out now, and recent lockouts — for the banner across Administration. */
+  async securityAlerts(): Promise<SecurityAlerts> {
+    if (USE_MOCK_TRANSPORT) {
+      return mockResolve({ lockedNow: [], lockedNowTotal: 0, last24h: { passwordLockouts: 0, twoFactorLockouts: 0, accountsTwoFactor: 0 } }, 100);
+    }
+    return request<SecurityAlerts>("/admin/security/alerts");
   },
 
   /** Lets someone back in after too many failed sign-ins, without waiting out the window. */
@@ -327,6 +456,16 @@ export const adminService = {
   async testSso(issuer: string): Promise<{ ok: true }> {
     if (USE_MOCK_TRANSPORT) return mockResolve({ ok: true as const }, 200);
     return request<{ ok: true }>("/admin/sso/test", { method: "POST", body: { issuer } });
+  },
+
+  async saml(): Promise<{ settings: SamlSettings; sp: SamlServiceProvider }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(emptySaml, 120);
+    return request<{ settings: SamlSettings; sp: SamlServiceProvider }>("/admin/saml");
+  },
+
+  async saveSaml(input: SamlSettings): Promise<{ settings: SamlSettings; sp: SamlServiceProvider }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ ...emptySaml, settings: input }, 200);
+    return request<{ settings: SamlSettings; sp: SamlServiceProvider }>("/admin/saml", { method: "PUT", body: input });
   },
 
   async settings(): Promise<SystemSettings> {

@@ -5,9 +5,26 @@ import { generateRecoveryCodes, matchingStep, normaliseRecoveryCode } from "../l
 export type SecondFactor = "code" | "recovery";
 
 export const twoFactorRepo = {
-  async isEnabled(userId: string): Promise<boolean> {
+  /** Whether they have an authenticator app set up. */
+  async hasTotp(userId: string): Promise<boolean> {
     const row = await queryOne<{ x: number }>(`SELECT 1 AS x FROM user_totp WHERE user_id = $1`, [userId]);
     return Boolean(row);
+  },
+
+  /** Which second factors they have: an authenticator app, and how many passkeys. */
+  async methods(userId: string): Promise<{ totp: boolean; passkeys: number }> {
+    const row = await queryOne<{ totp: boolean; passkeys: string }>(
+      `SELECT EXISTS (SELECT 1 FROM user_totp WHERE user_id = $1) AS totp,
+              (SELECT count(*) FROM user_passkeys WHERE user_id = $1) AS passkeys`,
+      [userId],
+    );
+    return { totp: row?.totp ?? false, passkeys: Number(row?.passkeys ?? 0) };
+  },
+
+  /** Whether sign-in asks them for anything beyond the password: an app, a passkey, or both. */
+  async isEnabled(userId: string): Promise<boolean> {
+    const { totp, passkeys } = await twoFactorRepo.methods(userId);
+    return totp || passkeys > 0;
   },
 
   async recoveryCodesLeft(userId: string): Promise<number> {
@@ -18,10 +35,19 @@ export const twoFactorRepo = {
     return Number(row?.n ?? 0);
   },
 
-  /** Whether the workspace makes everyone set this up (Admin → Authentication). */
+  /** Whether the workspace makes everyone set up a second step (Admin → Authentication). Requiring passkeys implies it. */
   async isRequired(workspaceId: string): Promise<boolean> {
+    const row = await queryOne<{ required: string | null; passkeys: string | null }>(
+      `SELECT settings->>'twoFactorRequired' AS required, settings->>'passkeysRequired' AS passkeys FROM workspaces WHERE id = $1`,
+      [workspaceId],
+    );
+    return row?.required === "true" || row?.passkeys === "true";
+  },
+
+  /** Whether the workspace makes everyone register a passkey. */
+  async passkeysRequired(workspaceId: string): Promise<boolean> {
     const row = await queryOne<{ required: string | null }>(
-      `SELECT settings->>'twoFactorRequired' AS required FROM workspaces WHERE id = $1`,
+      `SELECT settings->>'passkeysRequired' AS required FROM workspaces WHERE id = $1`,
       [workspaceId],
     );
     return row?.required === "true";
@@ -30,7 +56,16 @@ export const twoFactorRepo = {
   /** The same, for the workspace this person belongs to. */
   async isRequiredForUser(userId: string): Promise<boolean> {
     const row = await queryOne<{ required: string | null }>(
-      `SELECT w.settings->>'twoFactorRequired' AS required FROM users u JOIN workspaces w ON w.id = u.workspace_id WHERE u.id = $1`,
+      `SELECT (w.settings->>'twoFactorRequired' = 'true' OR w.settings->>'passkeysRequired' = 'true')::text AS required FROM users u JOIN workspaces w ON w.id = u.workspace_id WHERE u.id = $1`,
+      [userId],
+    );
+    return row?.required === "true";
+  },
+
+  /** Whether the workspace this person belongs to makes everyone register a passkey. */
+  async passkeysRequiredForUser(userId: string): Promise<boolean> {
+    const row = await queryOne<{ required: string | null }>(
+      `SELECT w.settings->>'passkeysRequired' AS required FROM users u JOIN workspaces w ON w.id = u.workspace_id WHERE u.id = $1`,
       [userId],
     );
     return row?.required === "true";
@@ -39,8 +74,10 @@ export const twoFactorRepo = {
   /** How many active members have it on, for the admin page. */
   async enrolledCount(workspaceId: string): Promise<{ enrolled: number; total: number }> {
     const row = await queryOne<{ enrolled: string; total: string }>(
-      `SELECT count(t.user_id) AS enrolled, count(*) AS total
-         FROM users u LEFT JOIN user_totp t ON t.user_id = u.id
+      `SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id)
+                                  OR EXISTS (SELECT 1 FROM user_passkeys k WHERE k.user_id = u.id)) AS enrolled,
+              count(*) AS total
+         FROM users u
         WHERE u.workspace_id = $1 AND u.account_status = 'active' AND NOT u.is_bot`,
       [workspaceId],
     );
@@ -87,10 +124,30 @@ export const twoFactorRepo = {
     return codes;
   },
 
-  /** Turns it off. The recovery codes go with it (foreign keys do not cover this: they key on the user). */
+  /**
+   * Turns off the authenticator app. The recovery codes go with it — unless passkeys
+   * remain, which they still protect (foreign keys do not cover this: they key on the user).
+   */
   async disable(userId: string): Promise<void> {
     await transaction(async (client) => {
       await client.query(`DELETE FROM user_totp WHERE user_id = $1`, [userId]);
+      await client.query(
+        `DELETE FROM user_recovery_codes WHERE user_id = $1 AND NOT EXISTS (SELECT 1 FROM user_passkeys WHERE user_id = $1)`,
+        [userId],
+      );
+    });
+  },
+
+  /** Only the recovery codes — for when the last passkey goes and there is no app either. */
+  async removeRecoveryCodes(userId: string): Promise<void> {
+    await query(`DELETE FROM user_recovery_codes WHERE user_id = $1`, [userId]);
+  },
+
+  /** Everything: the app, every passkey and the recovery codes. For an administrator's reset and the command-line tool. */
+  async removeAll(userId: string): Promise<void> {
+    await transaction(async (client) => {
+      await client.query(`DELETE FROM user_totp WHERE user_id = $1`, [userId]);
+      await client.query(`DELETE FROM user_passkeys WHERE user_id = $1`, [userId]);
       await client.query(`DELETE FROM user_recovery_codes WHERE user_id = $1`, [userId]);
     });
   },

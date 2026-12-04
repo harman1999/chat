@@ -17,6 +17,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // The integration tests build and run a second copy of the app next to a running
+  // dev server; both cannot use `.next`.
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   /**
    * The container build (Dockerfile) sets NEXT_OUTPUT=standalone to emit
    * `.next/standalone`: a self-contained server with only the dependencies it

@@ -1,18 +1,21 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowRight, KeyRound, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowRight, Fingerprint, KeyRound, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppLogo } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authService } from "@/services";
-import type { WorkspaceChoice } from "@/services/authService";
+import type { Credentials, WorkspaceChoice } from "@/services/authService";
 import { APP } from "@/lib/constants";
 import { initialsOf } from "@/lib/format";
 import { reloadAs } from "@/lib/navigation";
+import { solvePuzzle } from "@/lib/pow";
+import { usePasskeysSupported } from "@/hooks/usePasskeysSupported";
+import { conditionalPasskeysAvailable, getPasskey, getPasskeyFromAutofill, PasskeyCancelled } from "@/lib/passkeys";
 import { isApiError, USE_MOCK_TRANSPORT } from "@/services/http";
 import { TwoFactorStep, type SecondStep } from "./two-factor-step";
 
@@ -53,8 +56,12 @@ export function LoginForm({
   // so it stays out of the way until asked for.
   const [showPassword, setShowPassword] = useState(false);
   const passwordFormVisible = !sso?.enforced || showPassword;
-  const ssoHref = `/api/v1/auth/sso/start?next=${encodeURIComponent(next)}${workspace ? `&workspace=${encodeURIComponent(workspace.slug)}` : ""}`;
+  const startHref = (path: "sso" | "saml") =>
+    `/api/v1/auth/${path}/start?next=${encodeURIComponent(next)}${workspace ? `&workspace=${encodeURIComponent(workspace.slug)}` : ""}`;
+  // One button for each way of signing in that is on (older servers send none of `providers`).
+  const providers = sso?.providers ?? (sso?.enabled ? [{ kind: "oidc" as const, label: sso.label }] : []);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [checking, setChecking] = useState(false);
   // Filled when the email has accounts in several workspaces and the password
   // matched more than one: the person picks which to enter.
   const [choices, setChoices] = useState<WorkspaceChoice[] | null>(null);
@@ -65,9 +72,24 @@ export function LoginForm({
     setError(null);
     setIsSubmitting(true);
     try {
-      await authService.signIn({ email, password, workspace: slug, remember });
+      // After repeated wrong passwords the server asks for a quick check first (a small
+      // puzzle the browser solves by itself); then the same attempt is made again.
+      let pow: Credentials["pow"];
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await authService.signIn({ email, password, workspace: slug, remember, pow });
+          break;
+        } catch (caught) {
+          const puzzle = isApiError(caught) && caught.code === "challenge_required" ? (caught.details?.challenge as { id: string; prefix: string; bits: number } | undefined) : undefined;
+          if (!puzzle || attempt >= 2) throw caught;
+          setChecking(true);
+          pow = { id: puzzle.id, nonce: await solvePuzzle(puzzle.prefix, puzzle.bits) };
+          setChecking(false);
+        }
+      }
       reloadAs(next);
     } catch (caught) {
+      setChecking(false);
       setIsSubmitting(false);
       if (isApiError(caught) && caught.code === "choose_workspace") {
         setChoices((caught.details?.workspaces as WorkspaceChoice[] | undefined) ?? []);
@@ -77,6 +99,8 @@ export function LoginForm({
         setSecond({
           challenge: String(caught.details?.challenge ?? ""),
           mode: caught.code === "two_factor_required" ? "verify" : "enrol",
+          passkeyOnly: Boolean(caught.details?.passkeyOnly),
+          methods: caught.details?.methods as SecondStep["methods"],
         });
         return;
       }
@@ -87,6 +111,79 @@ export function LoginForm({
       );
     }
   };
+
+  const canUsePasskeys = usePasskeysSupported();
+  // The autofill request in flight, if any: cancelled before anything else asks the device for a passkey.
+  const autofill = useRef<AbortController | null>(null);
+  const stopAutofill = () => {
+    autofill.current?.abort();
+    autofill.current = null;
+  };
+
+  /** Signs in with a passkey alone: the device asks for a fingerprint, face or PIN, and that is the whole sign-in. */
+  const signInWithPasskey = async () => {
+    stopAutofill();
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      const { options, token } = await authService.passkeyOptions();
+      const response = await getPasskey(options);
+      await authService.passkeyVerify(token, response, remember);
+      reloadAs(next);
+    } catch (caught) {
+      setIsSubmitting(false);
+      if (caught instanceof PasskeyCancelled) return; // they changed their mind
+      setError(isApiError(caught) ? caught.message : caught instanceof Error ? caught.message : "Could not sign in with a passkey.");
+    }
+  };
+
+  // Offers passkeys in the address field's autofill list, where the browser supports it:
+  // pick one and the sign-in completes with no button pressed.
+  const listening = canUsePasskeys && passwordFormVisible && !second && !choices;
+  useEffect(() => {
+    if (!listening || USE_MOCK_TRANSPORT) return;
+    const controller = new AbortController();
+    autofill.current = controller;
+    void (async () => {
+      if (!(await conditionalPasskeysAvailable())) return;
+      // A challenge lasts five minutes; ask again before it lapses while the page sits open.
+      for (let round = 0; round < 6 && !controller.signal.aborted; round++) {
+        let timedOut = false;
+        try {
+          const { options, token } = await authService.passkeyOptions();
+          const roundEnd = new AbortController();
+          const timer = setTimeout(() => {
+            timedOut = true;
+            roundEnd.abort();
+          }, 4 * 60_000);
+          const relay = () => roundEnd.abort();
+          controller.signal.addEventListener("abort", relay, { once: true });
+          let response: unknown;
+          try {
+            response = await getPasskeyFromAutofill(options, roundEnd.signal);
+          } finally {
+            clearTimeout(timer);
+            controller.signal.removeEventListener("abort", relay);
+          }
+          setIsSubmitting(true);
+          await authService.passkeyVerify(token, response, remember);
+          reloadAs(next);
+          return;
+        } catch (caught) {
+          setIsSubmitting(false);
+          if (controller.signal.aborted) return;
+          // Our own four-minute timeout ending the round: listen again with a fresh challenge. Anything
+          // else (the browser refusing outright, or the person dismissing it) means stop asking.
+          if (caught instanceof PasskeyCancelled && timedOut) continue;
+          if (caught instanceof PasskeyCancelled) return;
+          setError(isApiError(caught) ? caught.message : caught instanceof Error ? caught.message : "Could not sign in with a passkey.");
+          return;
+        }
+      }
+    })();
+    return () => controller.abort();
+    // `remember` is read when a passkey is picked, which is later than this effect: a ref-free closure would be stale, so it is a dependency.
+  }, [listening, next, remember]);
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -177,12 +274,14 @@ export function LoginForm({
 
         {sso?.enabled && (
           <div className="mb-3 space-y-3 rounded-xl border border-border bg-surface p-5 shadow-sm">
-            <Button asChild variant="primary" size="lg" className="w-full">
-              <a href={ssoHref}>
-                <KeyRound />
-                Sign in with {sso.label}
-              </a>
-            </Button>
+            {providers.map((provider) => (
+              <Button key={provider.kind} asChild variant="primary" size="lg" className="w-full">
+                <a href={startHref(provider.kind === "saml" ? "saml" : "sso")}>
+                  <KeyRound />
+                  Sign in with {provider.label}
+                </a>
+              </Button>
+            ))}
             {error && !passwordFormVisible && (
               <p
                 role="alert"
@@ -215,7 +314,7 @@ export function LoginForm({
               id="login-email"
               type="email"
               value={email}
-              autoComplete="username"
+              autoComplete="username webauthn"
               required
               onChange={(event) => setEmail(event.target.value)}
               className="h-9"
@@ -268,8 +367,22 @@ export function LoginForm({
             disabled={isSubmitting || !email || !password}
           >
             {isSubmitting && <Loader2 className="animate-spin" />}
-            Sign in
+            {checking ? "Running a quick security check…" : "Sign in"}
           </Button>
+
+          {canUsePasskeys && (
+            <>
+              <div className="flex items-center gap-3 text-2xs text-fg-subtle" aria-hidden>
+                <span className="h-px flex-1 bg-border" />
+                or
+                <span className="h-px flex-1 bg-border" />
+              </div>
+              <Button type="button" variant="secondary" size="lg" className="w-full" disabled={isSubmitting} onClick={() => void signInWithPasskey()}>
+                <Fingerprint />
+                Sign in with a passkey
+              </Button>
+            </>
+          )}
         </form>
         )}
 

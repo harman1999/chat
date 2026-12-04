@@ -34,6 +34,9 @@ export const PATCH = handler(async (request: Request) => {
   if (patch.twoFactorRequired && !(await twoFactorRepo.isEnabled(user.id))) {
     return problem(409, "enrol_first", "Set up two-factor for your own account first, in Settings → Profile.");
   }
+  if (patch.passkeysRequired && (await twoFactorRepo.methods(user.id)).passkeys === 0) {
+    return problem(409, "enrol_passkey_first", "Add a passkey to your own account first, in Settings → Profile.");
+  }
 
   if (workspaceName !== undefined) {
     const previous = await workspacesRepo.name(workspaceId);

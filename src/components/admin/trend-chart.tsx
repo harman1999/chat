@@ -1,6 +1,7 @@
 "use client";
 
 import { Table2 } from "lucide-react";
+import { Box } from "@/components/ui/inline-style";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useElementWidth } from "@/hooks";
@@ -236,28 +237,28 @@ export function TrendChart({
             </svg>
 
             {active && hoverIndex !== null && geometry && (
-              <div
+              <Box
                 role="status"
                 className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-md border border-border bg-surface-raised px-2 py-1 shadow-md"
-                style={{
-                  left: Math.min(Math.max(geometry.x(hoverIndex), 56), width - 56),
-                  top: Math.max(geometry.y(active.value) - 46, 0),
+                css={{
+                  left: `${Math.min(Math.max(geometry.x(hoverIndex), 56), width - 56)}px`,
+                  top: `${Math.max(geometry.y(active.value) - 46, 0)}px`,
                 }}
               >
                 <p className="whitespace-nowrap text-2xs text-fg-subtle">{formatDate(active.date)}</p>
                 <p className="whitespace-nowrap text-xs font-semibold tabular-nums text-fg">
                   {active.value.toLocaleString()} {unit}
                 </p>
-              </div>
+              </Box>
             )}
           </div>
 
           {/* Axis labels live in HTML so the card height always includes them. */}
-          <div className={cn("mt-1 flex justify-between text-2xs text-fg-subtle")} style={{ paddingLeft: PAD.left }}>
+          <Box className={cn("mt-1 flex justify-between text-2xs text-fg-subtle")} css={{ paddingLeft: `${PAD.left}px` }}>
             <span>{data[0] && formatDate(data[0].date)}</span>
             <span>{data[Math.floor(data.length / 2)] && formatDate(data[Math.floor(data.length / 2)].date)}</span>
             <span>{latest && formatDate(latest.date)}</span>
-          </div>
+          </Box>
         </div>
       )}
     </section>

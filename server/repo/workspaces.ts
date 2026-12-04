@@ -42,6 +42,7 @@ export function defaultSettings(slug: string, generalChannelId: string | null): 
     maxUploadMb: 50,
     sessionTimeoutHours: 720,
     twoFactorRequired: false,
+    passkeysRequired: false,
   };
 }
 

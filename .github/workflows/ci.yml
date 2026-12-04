@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  # Catches a dependency that went bad while nobody was pushing.
+  schedule:
+    - cron: "0 5 * * 1"
+
+# A second push to the same branch makes the first run's answer irrelevant.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Fast checks that need no services: style, types, the pure-rule tests, known-vulnerable packages.
+  verify:
+    name: Lint, types, unit tests, audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Unit tests
+        run: npm test
+      # Production dependencies only; the remaining findings are in lint tooling.
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+  # The security and behaviour tests, against the real thing: a production build of the
+  # app, real Postgres and Redis, and a mail catcher. `npm run test:integration` starts
+  # all of it from docker-compose.test.yml, so CI runs exactly what a developer runs.
+  integration:
+    name: Integration tests (production build, Postgres, Redis, mail)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run the integration tests
+        run: npm run test:integration
+      - name: App log
+        # The tests talk to the app over HTTP, so the explanation for a failure is
+        # usually in its log rather than in the test output.
+        if: failure()
+        run: |
+          echo "--- build ---";  tail -60 .next-test-build.log || true
+          echo "--- server ---"; tail -120 .next-test-server.log || true
+
+  # A backup is only worth anything if it restores. This takes one, destroys the
+  # database and the files, and restores them.
+  backup-restore:
+    name: Backup and restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:backup
+
+  # The production image builds, and the production stack's configuration is valid.
+  docker:
+    name: Production image and compose file
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate the production compose file
+        env:
+          POSTGRES_PASSWORD: ci-not-a-real-password
+          ENCRYPTION_SECRET: ci-not-a-real-secret-0123456789abcdef
+          PUBLIC_URL: https://chat.example.com
+          PUBLIC_WS_URL: wss://chat.example.com/ws
+          SITE_ADDRESS: chat.example.com
+        run: |
+          docker compose -f docker-compose.prod.yml config --quiet
+          docker compose -f docker-compose.test.yml config --quiet
+      - name: Build the production image
+        run: docker build --build-arg NEXT_PUBLIC_WS_URL=wss://chat.example.com/ws -t helix-ci:latest .
+      - name: The image carries what the stack runs
+        run: |
+          docker run --rm --entrypoint sh helix-ci:latest -c '
+            test -f server.js && test -f dist/ws/server.mjs && test -f dist/db/migrate.mjs &&
+            test -f dist/scripts/bootstrap.mjs && test -d dist/db/migrations &&
+            test "$(id -u)" != 0'

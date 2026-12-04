@@ -9,6 +9,9 @@ import { Switch } from "@/components/ui/switch";
 import { adminService } from "@/services";
 import { isApiError } from "@/services/http";
 import { AdminPage } from "./admin-page";
+import { LdapSettings } from "./ldap-settings";
+import { ScimSettings } from "./scim-settings";
+import { SamlSettings } from "./saml-settings";
 import { SsoSettings } from "./sso-settings";
 
 /** Mirrors the server, which refuses shorter passwords whoever sets them. */
@@ -45,6 +48,23 @@ export function AuthenticationAdmin() {
   const usersQuery = useQuery({ queryKey: ["admin-users"], queryFn: () => adminService.listUsers() });
   const people = (usersQuery.data ?? []).filter((user) => user.status === "active" && !user.isBot);
   const withTwoFactor = people.filter((user) => user.twoFactorEnabled).length;
+
+  const setPasskeysRequired = async (required: boolean) => {
+    setIsSaving(true);
+    try {
+      await adminService.updateSettings({ passkeysRequired: required });
+      await queryClient.invalidateQueries({ queryKey: ["admin-settings"] });
+      toast.success(required ? "Passkeys are now required" : "Passkeys are no longer required", {
+        description: required
+          ? "People without a passkey are asked to add one the next time they sign in. Sessions already open are not interrupted."
+          : "People who added a passkey keep it.",
+      });
+    } catch (error) {
+      toast.error("Could not change the passkey requirement", { description: isApiError(error) ? error.message : undefined });
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const setTwoFactorRequired = async (required: boolean) => {
     setIsSaving(true);
@@ -94,6 +114,12 @@ export function AuthenticationAdmin() {
 
         <SsoSettings />
 
+        <SamlSettings />
+
+        <LdapSettings />
+
+        <ScimSettings />
+
         <SettingSection
           title="Two-factor authentication"
           description="A code from an authenticator app, as well as the password. Anyone can turn it on in Settings → Profile; here you can require it."
@@ -112,6 +138,22 @@ export function AuthenticationAdmin() {
                   checked={data?.twoFactorRequired ?? false}
                   disabled={isSaving}
                   onCheckedChange={(checked) => void setTwoFactorRequired(checked)}
+                />
+              )
+            }
+          />
+          <SettingRow
+            label="Require a passkey for everyone"
+            description="Stronger than an app code: a passkey cannot be phished. People without one add it at their next sign-in (they must prove their app code first, if they have one). It also counts as two-factor. Does not apply to single sign-on. Add your own passkey first, in Settings → Profile."
+            control={
+              isPending ? (
+                <Skeleton className="h-5 w-8 rounded-full" />
+              ) : (
+                <Switch
+                  aria-label="Require a passkey for everyone"
+                  checked={data?.passkeysRequired ?? false}
+                  disabled={isSaving}
+                  onCheckedChange={(checked) => void setPasskeysRequired(checked)}
                 />
               )
             }

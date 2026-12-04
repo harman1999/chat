@@ -17,7 +17,7 @@ TanStack Query.
 - [How a request flows](#how-a-request-flows)
 - [Architecture decisions](#architecture-decisions)
 - [Deploying to production](#deploying-to-production) · [Backups](#backups-and-restore)
-- [Security](#security) · [Observability](#observability)
+- [Testing](#testing) · [Security](#security) · [Observability](#observability)
 - [Feature notes](#feature-notes) · [Design system](#design-system)
 - [Troubleshooting](#troubleshooting)
 
@@ -186,6 +186,9 @@ status line means, the log files, and a troubleshooting table.
 | `npm run build` / `start` | Production build / serve it |
 | `npm run lint` | ESLint |
 | `npx tsc --noEmit` | Typecheck |
+| `npm test` | Unit tests (pure rules; no services; about 2 seconds) |
+| `npm run test:integration` | Integration tests against a real production build, Postgres, Redis and a mail catcher — see Testing |
+| `npm run test:backup` | Backup and restore drill: destroys a throwaway database and recovers it |
 | `npm run db:up` / `db:down` | Start / stop Postgres and Redis |
 | `npm run db:migrate` | Apply pending migrations |
 | `npm run db:seed` | Load the demo workspace (idempotent) |
@@ -195,7 +198,7 @@ status line means, the log files, and a troubleshooting table.
 | `npm run bootstrap -- --workspace … --email … --name … --password …` | Create the first workspace and owner in an empty database |
 | `PG_DOCKER_CONTAINER=helix-postgres scripts/backup.sh` | Back up the development database and `./.storage` |
 
-Run `tsc`, `lint` and `build` before calling anything done. They catch
+Run `tsc`, `lint`, `npm test` and `build` before calling anything done. They catch
 different things: the missing-field errors `tsc` finds are not caught by the dev server, and
 `next build` compiles route types the dev server does not.
 
@@ -208,6 +211,8 @@ different things: the missing-field errors `tsc` finds are not caught by the dev
 | Path | Job |
 |---|---|
 | `docker-compose.yml` | Postgres 16, Redis 7 and Mailpit (a development inbox), project `helix`, offset ports, healthchecks |
+| `tests/`, `vitest.config.mts`, `docker-compose.test.yml` | The test suites (see Testing); the compose file is a throwaway stack for them |
+| `.github/workflows/ci.yml` | The pipeline: lint, types, unit tests, audit, integration tests, backup drill, image build |
 | `next.config.ts`, `tsconfig.json` | Framework config; `@/*` → `src`, `@server/*` → `server` |
 | `.env.example` | Every variable with a working default — copy to `.env.local` |
 | `scripts/helix.sh` | Start / stop / status for the running app — see `scripts/README.md` |
@@ -429,6 +434,45 @@ backup. Sets are kept 14 days (the newest three are never removed).
 - **Development stack:** `PG_DOCKER_CONTAINER=helix-postgres scripts/backup.sh` (and
   `restore.sh --drill`) work against `docker-compose.yml` and `./.storage`.
 
+## Testing
+
+Three layers, each answering a different question.
+
+| Command | What it proves | Needs |
+|---|---|---|
+| `npm test` | The pure rules: two-factor (RFC 6238 test vectors, replay window), who may act on whom, session-token hashing, the script policy, colour contrast, password hashing and legacy hashes, private-address blocking, upload sniffing, input validation, escaping in emails, request-body limits, start-up safety checks, client-address handling. About 170 tests, 2 seconds. | nothing |
+| `npm run test:integration` | The real application, over HTTP: sign-in, sessions, lockout and unlock, two-factor end to end, password reset, security emails and admin alerts (read from a mail catcher), who may do what (including escalation attempts and a second workspace), uploads that must not run as the app, cross-origin and oversized requests, security headers and nonces, preferences, health, first-run setup — and a **route-surface test** that walks every route in the source tree and checks it refuses an anonymous caller (and every `/admin` route an ordinary member), so a route added later without a login check fails the build. About 270 tests plus about 200 generated route checks, 5 minutes (most of it the build and starting the directory). | Docker |
+| `npm run test:backup` | A backup restores: takes one, destroys the database and the files, restores them, and checks people, files (byte for byte), schema and that everyone is signed out; also that a damaged or unmigrated dump is refused. | Docker |
+
+`npm run test:all` runs all three.
+
+**The integration tests start a real OpenLDAP directory** (with its own throwaway certificates) for the LDAP sign-in tests, and **run a production build** on `:3300` (`NEXT_DIST_DIR=.next-test`, so it
+can sit next to your dev server on `:3000`), against a private Postgres (`:5435`), Redis
+(`:6382`), Mailpit (`:1027`/`:8027`) and OpenLDAP (`:1389`/`:1636`) from `docker-compose.test.yml` — nothing on disk, torn
+down afterwards. They never touch your development database: the suite refuses to start unless
+the runner launched it, and refuses a database that already holds other people. Useful options:
+
+```
+npm run test:integration -- lockout        # only files matching "lockout"
+SKIP_BUILD=1 npm run test:integration      # reuse the last build (code unchanged)
+KEEP_STACK=1 npm run test:integration      # leave the containers up to look at
+```
+
+Each test file signs in from its own made-up address (the app trusts one proxy, so
+`X-Forwarded-For` sets it) and removes the accounts it created. A failing run prints the app's
+own log, which is usually where the reason is.
+
+**CI** (`.github/workflows/ci.yml`) runs on every push to `main`/`dev`, every pull request and
+weekly: lint, typecheck, unit tests and `npm audit` (production dependencies); the integration
+tests; the backup drill; and a build of the production image plus a check of both compose
+files. It runs the same commands as above.
+
+**Adding a test.** A rule that is a pure function goes in `tests/unit/`. Anything that needs a
+session, the database or a header goes in `tests/integration/`, using `createUser()` /
+`signIn()` / `owner()` from `helpers.ts`. A new route needs no test to be covered by the
+route-surface check — but if it is meant to be public, it must be listed (with a reason) in
+`PUBLIC` in `route-surface.test.ts`.
+
 ## Security
 
 A full audit was done on 2026-11-13 — see `docs/security-audit.md` for what was
@@ -455,8 +499,16 @@ found and fixed. What protects the app, and what a deployment must do:
   load). Inline scripts without it — what injected markup would be — and `eval`
   are refused. Consequences: every page renders per request (the root layout reads
   the nonce), and any new inline `<script>` must be given `nonce` from
-  `headers().get("x-nonce")`. The policy text is `src/lib/csp.ts`. Styles still
-  allow inline, because React writes `style` attributes; a style cannot run code.
+  `headers().get("x-nonce")`. The policy text is `src/lib/csp.ts`.
+- **No inline styles (production).** `style-src` allows only `<style>` elements with the
+  nonce or the hash of the toast library's stylesheet, and `style-src-attr` allows no
+  `style="…"` attribute except three fixed strings Radix writes on the server, by hash.
+  Computed styles (a bar's width, a colour someone picked) are set through the element's
+  style object with `components/ui/inline-style.tsx` (`Box`, `Skeleton css={…}`), which the
+  policy allows. A new `style={…}` prop on something the server renders would be silently
+  dropped by the browser, so `tests/integration/csp-styles.test.ts` fetches every page and
+  fails on any style the policy would refuse; and `tests/unit/csp.test.ts` fails if sonner's
+  CSS (hence its hash) changes. Development keeps `'unsafe-inline'` (the dev server injects styles).
 - **Uploads.** A file is shown inline only if its bytes really are a PNG, JPEG,
   WebP or GIF. Everything else downloads as an opaque attachment under a sandbox
   CSP, whatever type the uploader claimed — an uploaded HTML page cannot run as the
@@ -488,8 +540,9 @@ found and fixed. What protects the app, and what a deployment must do:
 4. Consider `UV_THREADPOOL_SIZE=8`, and rate-limit `/api/v1/auth/*` at the proxy
    too: password checks are deliberately expensive.
 
-**Known limits.** `style-src` still allows inline styles (React `style` attributes;
-styles cannot run code); there is no CAPTCHA; and
+**Known limits.** The page policy allows no inline styles in production (see
+Security → Content Security Policy); there is no visual CAPTCHA, but repeated wrong
+passwords trigger a self-hosted proof-of-work check (Security → Sign-in check); and
 until each person signs in once after the hashing upgrade, an account with an old
 hash answers a wrong password about 40 ms slower than one without.
 
@@ -578,6 +631,33 @@ messages"). There is at most one email per person per conversation every 10
 minutes. Nobody is emailed about a channel they are not in. The rules are in
 `server/lib/notify-email.ts`, in one readable function.
 
+### SAML single sign-on
+
+**Administration → Authentication → SAML single sign-on** connects a SAML 2.0
+identity provider (Okta, Microsoft Entra, OneLogin, ADFS, Keycloak…). Give the
+provider two things from the page: the **Entity ID** (audience) and the **reply
+(ACS) URL**; the same details are at `/api/v1/auth/saml/metadata` for import. Then
+paste the provider's entity ID, sign-in URL and signing certificate (up to three,
+so one can be rotated without a gap), and say which attribute holds the email
+(default `email`; a NameID that is an email address also works).
+
+- **Same rules as OpenID Connect:** allowed email domains, optional creation of
+  Members, "require single sign-on" (passwords off for everyone but the owner, who
+  must have signed in once through SAML first). Both can be on at once; the sign-in
+  page shows a button for each.
+- **What is checked.** The response must be signed (SHA-256 or better; SHA-1 is
+  refused), come from the configured issuer, be addressed to this server (audience,
+  recipient, destination), be within its validity window, answer a request this
+  server made, and never have been seen before. A response with a DOCTYPE or entity
+  is refused, as is an unsigned assertion beside a signed one. The browser that
+  finishes the sign-in must be the one that started it (a cookie plus a one-time
+  RelayState), which stops login-CSRF.
+- **Not included (on purpose).** Sign-in started from the provider's dashboard
+  (IdP-initiated), and single logout: both are weaker or need state this app does not keep.
+- **The server log** says why a response was refused; the person only sees "could
+  not be completed". The usual causes: the provider signs with SHA-1 (switch it to
+  SHA-256), the certificate was rotated, or the clock is more than a minute off.
+
 ### Single sign-on
 
 **Administration → Authentication → Single sign-on** connects an OpenID Connect
@@ -600,8 +680,7 @@ page then offers "Sign in with {name}".
   bound to the browser by a cookie, a nonce, and the ID token's signature,
   issuer, audience and expiry (asymmetric algorithms only). The provider's
   address goes through the same private-address guard as webhooks.
-- **Not included.** SAML, LDAP / Active Directory, and automatic provisioning or
-  removal of people (SCIM).
+- **SAML 2.0** is a separate section just below it (**Administration → Authentication → SAML single sign-on**). Directory sign-in (LDAP) and automatic provisioning (SCIM) have their own sections.
 
 To try it locally without a real provider: `docker compose --profile sso up -d
 mock-oidc`, then use issuer `http://localhost:8099/helix`, any client ID and
@@ -638,6 +717,163 @@ codes" replaces the set.
 - **Everything is audited**: turning on and off, recovery-code use (as a warning),
   regeneration, and administrator resets (critical).
 - **Not included.** Hardware keys / passkeys (WebAuthn) and SMS codes.
+
+### LDAP / Active Directory
+
+**Administration → Authentication → LDAP / Active Directory** lets people sign in with the
+password they already have in the company directory — OpenLDAP, Active Directory, FreeIPA,
+389 DS and anything else that speaks LDAP. They type their **email address** and directory
+password on the normal sign-in page. The directory checks the password; **Helix never stores
+it.** You need:
+
+| Setting | Example |
+|---|---|
+| Directory address | `ldaps://dc.example.com` (or `ldap://…` with **STARTTLS** on) |
+| CA certificate | only if the directory uses a private authority (paste the PEM) |
+| Service account + password | a read-only account that can search for people; used to *find* them, never to sign anyone in |
+| Search base | `ou=people,dc=example,dc=com` |
+| Search filter | `(&(objectClass=inetOrgPerson)(\|(mail={{username}})(uid={{username}})))` — `{{username}}` is what the person typed; add a group condition to limit who may sign in |
+| Attributes | email, name, and optionally job title and department |
+
+The **OpenLDAP** and **Active Directory** buttons fill the usual values (the Active Directory
+one skips computers and switched-off accounts). **Test the connection** and **Try a person**
+check everything without saving or signing anyone in — try a real person, with their password,
+before turning it on.
+
+How a sign-in goes:
+1. The service account finds the one person the filter matches (two matches, or none, is a refusal — never "the first").
+2. Helix asks the directory to sign in **as that person** with the password typed.
+3. If it accepts, the person is matched to their Helix account **by email** — the directory's email must be the account's email — and the account is marked directory-managed; their name, title and department are brought up to date. With **Create accounts for people in the directory** on, someone with no account yet gets one as a **Member** (joined to `#general`, no password of their own). Narrow the filter to who should be let in.
+4. Everything after is the same as any sign-in: lockout after 10 failures, two-factor or a passkey if they have one (or the workspace requires it), the new-device email, deactivation, and the audit log (`auth.ldap_login`, `ldap.user_created`, `ldap.settings_updated`).
+
+**Require the directory** turns off members' local passwords; the **owner always keeps one**, so a
+directory outage or a wrong setting cannot lock everyone out. If the directory cannot be reached,
+members get a plain "directory unavailable" (503) — not a wrong-password failure, so it does not
+count toward a lockout. Without the requirement, a local password is simply the fallback.
+
+**Removing people.** The directory is only asked at sign-in, so someone removed from it can no
+longer sign in, but **a session they already have lasts until it ends**. **Ask the directory
+again every …** (default 1 day) caps the session of directory-managed people, so removal takes
+effect within that time. For immediate removal, deactivate them in Administration → Users — or
+use automatic provisioning (SCIM) from your identity provider, which does it for you.
+
+What protects it:
+- **Filter injection:** the typed name is escaped (RFC 4515) before it goes into a filter; `*`, `)(`, `\` and NUL are values, never syntax.
+- **The empty-password trap:** many servers treat a bind with a name and an empty password as an anonymous login that *succeeds*. An empty (or NUL-containing) password is never sent.
+- **Encryption is required:** `ldaps://`, or `ldap://` with STARTTLS. Plain `ldap://` is refused unless the server runs with `LDAP_ALLOW_INSECURE=true` (a local-trial switch; production start-up warns if it is on). Certificates are **always verified**, against the system authorities or the CA you pasted, including that the name matches.
+- **Where a directory may be:** private addresses are normal; link-local and cloud-metadata addresses (169.254.x.x), "this host" and multicast never are; this machine itself only when the install allows private targets. The name is resolved and checked once, and the connection goes to the address that was checked.
+- The service account's password is **encrypted at rest** and never returned; the audit log never contains it.
+
+Trying it locally: `docker compose --profile ldap up -d openldap`, add `LDAP_ALLOW_INSECURE=true` to
+`.env.local`, then use address `ldap://localhost:1389`, service account `cn=admin,dc=helix,dc=test`
+(password `ldap-admin-password`), search base `ou=people,dc=helix,dc=test`, and sign in as
+`ada.lovelace@helix.test` / `ada-demo-password`.
+
+Tested against OpenLDAP, including STARTTLS and `ldaps://` with real certificates. **Not tested
+against a real Active Directory** — the preset follows Microsoft's documented attributes; use
+*Try a person* first. Not included: mapping directory groups to roles, a background sync that
+notices removals, signing in with a bare username (the sign-in box takes an email address: the
+`mail` or `userPrincipalName` value), several servers with failover, and changing a directory
+password from Helix.
+
+### Automatic provisioning (SCIM)
+
+**Administration → Authentication → Automatic provisioning (SCIM) → Turn on** makes a token
+and shows the **SCIM base URL** (`https://<your domain>/api/v1/scim/v2`). Give both to your
+identity provider — Okta, Microsoft Entra ID, OneLogin or any SCIM 2.0 client — as an
+HTTP-header (Bearer) token. From then on the provider creates people here, keeps their
+details up to date, and deactivates them the moment they leave. Pair it with single sign-on:
+people created by SCIM have no password of their own, so they sign in through the provider.
+
+| The provider does | What happens here |
+|---|---|
+| Creates a user | A **Member** is created (never an administrator), joins `#general`, and gets a password nobody knows. A role, group or password in the request is ignored. |
+| Searches (`userName eq "…"`, `externalId eq`, `emails.value eq`, `id eq`) | Finds the person, so the provider links to an existing account instead of making a duplicate. Paged, 100 at most. |
+| Updates name, display name, title, department, email | Applied. Changing the email warns the **old** address, like any email change. |
+| Sets `active: false` (Okta, Entra) or deletes | The person is **deactivated and signed out everywhere at once**; sign-in is refused; **messages and history stay**. `active: true` brings them back. Nothing a provider does destroys data. |
+| Touches an Owner or an Administrator | **Refused (403).** They are readable, never changeable, through SCIM — so a stolen provider token cannot lock the administrators out or hand anyone authority. Manage them in Administration → Users. |
+
+How it is protected:
+- The token is 256 random bits; only its **hash** is stored; it is shown once. There is one per
+  workspace: **making a new one replaces the old at once**, and **Turn off** revokes it (people
+  already created stay).
+- The endpoints **ignore session cookies entirely** — a browser can never be tricked into
+  calling them — and the token is useless on the rest of the API (and a session is useless here).
+  Wrong tokens are throttled per address; real traffic is limited per token (1,000 a minute).
+- Every create, deactivate, reactivate and email change is in the audit log as `scim.*`, recorded
+  against whoever made the token, with `SCIM:` in the target. Making and revoking the token is
+  `critical`.
+- Provider quirks are handled: capitalised operations and the strings `"True"`/`"False"`
+  (Entra), path-less patch objects (Okta), email filter paths, and attributes this server does
+  not model (ignored, as the standard allows). Every value that is used is validated.
+
+Not included: **Groups** (`GET /Groups` is an empty list, creating one is refused: roles are
+managed in Helix), bulk operations, sorting, ETags, password sync, and more than one token.
+
+### Passkeys
+
+**Settings → Profile → Sign-in → Passkeys → Add a passkey.** A passkey is a key pair
+kept on the person's device (phone, laptop, security key, or synced through their password
+manager or account). The device asks for a fingerprint, face or PIN, and that is the proof.
+It is used two ways:
+
+- **Instead of a password.** The sign-in page has **Sign in with a passkey**: nothing to
+  type, and it cannot be phished — a passkey made for this site does nothing on a look-alike.
+  Because the device verified the person, it counts as password *and* second factor in one.
+- **As the second step after a password.** Once someone has a passkey, a password sign-in
+  asks for it (or a recovery code, or the authenticator app if they have one). A passkey
+  alone therefore counts as "two-factor is on" — including for the workspace requirement.
+
+How it works and what it protects:
+- Only the **public** key is stored (`user_passkeys`), so a stolen database signs nobody in.
+  The device must verify the person **every time** (user verification is required), the
+  challenge is random, kept five minutes and **works once** (a captured response cannot be
+  replayed), and a signature counter that goes backwards — a sign of a cloned key — is refused.
+- The browser's answer must come from **exactly `PUBLIC_URL`'s origin**, and the passkey is
+  bound to its **hostname**. Practical consequence: **changing the site's domain makes every
+  existing passkey unusable** (people fall back to their password and add new ones). Pick the
+  final domain before rolling passkeys out.
+- Adding or removing one needs the **password** again, and sends an email; the first second
+  factor an account gets also gets its **ten recovery codes**. A passkey cannot be removed
+  while it is someone's only second factor and the workspace requires one.
+- It is **not a way round the rules**: a deactivated account stays out, and where single
+  sign-on is required passkeys stop working for everyone but the owner, like passwords.
+- Failures all answer the same ("That passkey could not be used"), second-step failures
+  share the two-factor limits (five wrong tries end the sign-in, ten pause the account, and
+  the lockout emails and administrator alerts apply), and everything is in the audit log.
+- An administrator's **Reset two-factor** removes passkeys as well as the app and the codes.
+- Needs a browser with the platform's passkey API: Chrome 129+, Safari 18.4+, Edge, or
+  Firefox 119+. Elsewhere the button is hidden and the password still works.
+
+Not included: attestation checks (anyone's authenticator is accepted, which is the usual
+choice outside regulated settings), accounts with no password at all, and setting up a
+passkey during the forced setup that a workspace requirement triggers (that step is the
+authenticator app; add a passkey afterwards in Settings).
+
+#### Requiring passkeys, and autofill
+
+- **Require a passkey for everyone** (**Administration → Authentication → Two-factor
+  authentication**, you need a passkey yourself first). People without one add it at their next
+  sign-in, before any session starts; someone with an authenticator app proves the code first.
+  It also counts as two-factor, and the last passkey cannot be removed while it is required.
+  Recovery codes still work as the way back in. Does not apply to single sign-on.
+- **During a required two-factor setup** the person can pick a passkey instead of an app
+  ("Use a passkey instead").
+- **Autofill.** In browsers that support it, the email field offers the saved passkey in its
+  dropdown; choosing it signs in with no button. The explicit button remains.
+
+### Sign-in check (proof of work)
+
+After three wrong passwords for an address (or from one network address), the next
+sign-in must carry the answer to a small puzzle: the server sends a random string and the
+browser finds a number that makes its SHA-256 hash start with a given number of zero bits
+(16 ≈ about a second; up to 4 more as failures pile up). The person sees only "Running a
+quick security check…". There is no third party and nothing to read or click, and no
+data leaves your server. It makes every guess cost an attacker computing time; it does not
+stop one who pays, which is what the lockout and two-factor are for. Each puzzle is random,
+single-use and lapses after five minutes; failures are counted for any address typed, so it
+reveals nothing about which addresses have accounts. `POW_MIN_BITS` (default 16) changes the
+size; leave it. Behind a proxy set `TRUSTED_PROXY_HOPS`, or only the per-address-typed count applies.
 
 ### Security emails and account lockout
 
@@ -677,6 +913,11 @@ are emailed when it stops looking like one — each at most once per window:
 | Wrong two-factor codes after the **correct password** | "Someone has the password for …": two-factor stopped them, the password is known. |
 
 Like the person's own notices, these cannot be turned off.
+
+The same events appear **inside Administration**, as a red banner across the top of every
+page for anyone who can manage authentication: how many accounts are locked out right now
+(each with an **Unlock** button) and, if someone knew a password in the last 24 hours, a
+plain statement of it. It says nothing when all is quiet.
 
 ### Inviting people
 

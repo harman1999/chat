@@ -1,0 +1,88 @@
+# A throwaway stack for the integration tests: its own Postgres, Redis and mail
+# catcher on their own ports, with nothing written to disk. Never touches the
+# development stack (docker-compose.yml) or its data.
+#
+#   npm run test:integration     starts this, runs the tests, stops it
+name: helix-test
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: helix
+      POSTGRES_PASSWORD: helixtestpw
+      POSTGRES_DB: helix
+    ports:
+      - "5435:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U helix -d helix"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6382:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "1027:1025"
+      - "8027:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Makes the directory's certificates (a throwaway authority and a server certificate) into a
+  # named volume, then exits. In a volume rather than a folder here because the directory
+  # service takes ownership of the files it is given.
+  ldap-certs:
+    image: osixia/openldap:1.5.0
+    entrypoint: ["/bin/bash", "/make-certs.sh", "/certs"]
+    volumes:
+      - ./tests/ldap/make-certs.sh:/make-certs.sh:ro
+      - ldapcerts:/certs
+
+  # A real directory, for the LDAP sign-in tests. The tests add and remove their own people
+  # (cn=admin, below), so nothing is loaded here. TLS uses certificates made by
+  # tests/ldap/make-certs.sh just before this starts.
+  openldap:
+    image: osixia/openldap:1.5.0
+    hostname: ldap.helix.test
+    environment:
+      LDAP_ORGANISATION: "Helix Test"
+      LDAP_DOMAIN: helix.test
+      LDAP_ADMIN_PASSWORD: adminpw-test-1
+      LDAP_TLS: "true"
+      LDAP_TLS_CRT_FILENAME: ldap.crt
+      LDAP_TLS_KEY_FILENAME: ldap.key
+      LDAP_TLS_CA_CRT_FILENAME: ca.crt
+      LDAP_TLS_DH_PARAM_FILENAME: dhparam.pem
+      LDAP_TLS_VERIFY_CLIENT: never
+      LDAP_TLS_ENFORCE: "false"
+    ports:
+      - "1389:389"
+      - "1636:636"
+    depends_on:
+      ldap-certs:
+        condition: service_completed_successfully
+    volumes:
+      - ldapcerts:/container/service/slapd/assets/certs
+    healthcheck:
+      test: ["CMD-SHELL", "ldapsearch -x -H ldap://localhost -b dc=helix,dc=test -D cn=admin,dc=helix,dc=test -w adminpw-test-1 -s base dn >/dev/null"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+volumes:
+  ldapcerts:

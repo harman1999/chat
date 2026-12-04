@@ -13,7 +13,10 @@ public or enterprise launch. Do these first, in this order.
 - [ ] **Off-site copies.** Backups land in `BACKUP_PATH` on the same machine. Automate copying them elsewhere (rclone / S3 / second host) and encrypt them; today that is a manual step. Also alert when a backup or a drill fails (it is only in the container log).
 - [ ] **Structured (JSON) logging.** `production-hardening` has a `server/lib/log.ts` and uses it across the server; not ported (it touches many files). Logs are plain `console` output, capped by Docker.
 - [ ] **A real run on the target host**: real domain and certificate, real SMTP, then the mail tests (see "Security emails").
-- [ ] **Automated tests and CI.** All tests and the pipeline were deleted on 2026-11-12 on purpose; they are the biggest engineering risk now, because each security fix was only checked by hand once. Start with the security rules (rank checks, upload serving, session tokens, lockout, two-factor, CSP) — the scratch scripts used in the audit are the starting point.
+- [x] **Automated tests and CI** — done 2026-12-04, at your request (they were removed on purpose on 2026-11-12). ~120 unit tests, ~150 integration tests against a real production build, a backup-restore drill, and `.github/workflows/ci.yml` (lint, types, unit, audit, integration, backup drill, image build). Break-it checks: five deliberate regressions were all caught. README → Testing.
+- [ ] **Run CI once for real.** The workflow has not run on GitHub yet (this machine cannot push). Push, watch the first run, and fix anything that differs on the runner (first suspects: the font download during the build, `docker compose` version, run time).
+- [ ] Browser (end-to-end) tests and component tests; the old component suite was removed and not replaced. The integration tests cover the API and headers, not what is drawn.
+- [ ] Tests for the WebSocket gateway (frame limits, origin check, session re-check) and for single sign-on against the mock provider; neither is covered yet. (LDAP is tested against a real OpenLDAP, SCIM and passkeys against their own harnesses.)
 - [ ] **Independent penetration test.** The 2026-11-13 audit was a self-audit; an outside review will find different things.
 - [ ] **Production configuration checklist.** `TRUSTED_PROXY_HOPS` set to the real number of proxies (the app shows "address not available" in security emails until it is), `ENCRYPTION_SECRET`, https `PUBLIC_URL`, SMTP, Redis, non-default database password. The app refuses unsafe production config at start-up.
 - [ ] Rate limits **fail open** when Redis is down (the app stays up, limits stop). Decide whether sign-in should fail closed instead, and alert on it.
@@ -21,7 +24,7 @@ public or enterprise launch. Do these first, in this order.
 - [ ] Password rules: only 12 characters minimum today. Consider a check against known leaked passwords.
 - [ ] Malware scanning for uploaded files.
 - [ ] Rate-limit `/api/v1/auth/*` at the proxy as well (a flood of sign-ins can use up hashing capacity).
-- [ ] Re-run `npm audit --omit=dev` before each release (production dependencies: 0 issues on 2026-11-14; 7 moderate remain in ESLint tooling only).
+- [x] Re-run `npm audit --omit=dev` before each release — now a CI step (fails on high). First run found `ws` (gateway library); fixed 2026-12-04. 0 production issues; moderate ones remain in ESLint tooling only.
 
 ## 2. Sign-in and security
 
@@ -36,14 +39,24 @@ Done:
 
 To do:
 - [x] Admin "Unlock account" button, "Locked" badge, and email alerts to administrators on lockout patterns — done 2026-12-04
-- [ ] Single sign-on: SAML
-- [ ] Directory sign-in: LDAP / Active Directory
-- [ ] Automatic provisioning and removal of people (SCIM)
-- [ ] Two-factor: hardware keys / passkeys (WebAuthn)
-- [ ] Remove `'unsafe-inline'` from `style-src` too (needs every `style={…}` attribute replaced by classes or CSS variables; styles cannot run code, so this is low risk)
-- [ ] Admin lockout alerts also in the app (dashboard banner / notification), not only by email
+- [x] Single sign-on: SAML 2.0 (SP-initiated; signature, audience, issuer, recipient, timing, InResponseTo and replay checks; metadata endpoint; admin settings; tested with a forging test IdP and a real SimpleSAMLphp IdP) — done 2026-12-05
+- [ ] SAML: test against a real Okta / Entra / ADFS tenant; add provider-initiated sign-in and single logout only if needed (both are deliberately off)
+- [x] Directory sign-in: LDAP / Active Directory (search, then bind as the person), with test buttons, auto-create, requirement, STARTTLS/ldaps with verification — done 2026-12-05
+- [ ] LDAP: test against a real Active Directory, and add group→role mapping
+- [ ] LDAP: notice people removed from the directory without waiting for their session to end (a careful background check)
+- [ ] LDAP: sign in with a bare username (sAMAccountName) instead of an email, and several servers with failover
+- [x] Automatic provisioning and removal of people (SCIM 2.0, users) — done 2026-12-04
+- [ ] SCIM: Groups (map provider groups to teams, or to roles) and bulk operations
+- [ ] SCIM: more than one token (one per provider), and a per-attribute mapping screen
+- [ ] SCIM: test against a real Okta / Entra tenant (it is built to the spec and to their documented quirks, and tested with their request shapes, not with their service)
+- [x] Passkeys (WebAuthn): passwordless sign-in and a second factor, with management in Settings — done 2026-12-04
+- [x] Passkeys: offered during the forced two-factor setup; administrators can require a passkey for everyone — done 2026-12-05
+- [ ] Passkeys: switch passwords off for chosen accounts (passkey-only accounts)
+- [x] Passkeys: browser autofill ("conditional UI") — the email field offers the passkey without a button — done 2026-12-05 (listening checked in a real browser; try choosing a passkey from the dropdown once yourself)
+- [x] `'unsafe-inline'` removed from `style-src` in production (no inline style elements or attributes except a short list of fixed hashes) — done 2026-12-05
+- [x] Admin lockout alerts in the app: a banner across Administration with Unlock buttons — done 2026-12-04
 - [ ] Sign-in alerts that include an approximate location (needs a GeoIP source)
-- [ ] CAPTCHA after repeated failures (optional)
+- [x] After repeated wrong passwords the next sign-in needs a self-hosted proof-of-work check (no third party, nothing shown) — done 2026-12-05. A visual CAPTCHA is not planned.
 
 ## 3. Email and push
 Done:
@@ -89,8 +102,8 @@ To do:
 - [x] Custom sidebar and top bar colours with a colour picker — 2026-11-14
 
 ## Suggested order
-1. Section 1 — production readiness (deployment path, backups, tests and CI, penetration test)
-2. SAML
+1. Section 1 — production readiness (a real CI run, a run on the target host, off-site backups, penetration test)
+2. Items that need your input: GeoIP source for sign-in locations; real AD / Okta / Entra / ADFS tests
 3. Email for thread replies and keywords, then mobile push
 4. Mobile apps
 5. Calls

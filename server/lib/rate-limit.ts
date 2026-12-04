@@ -246,3 +246,23 @@ export const UPLOAD_RULE: RateLimitRule = {
   scope: "identity",
   name: "upload",
 };
+
+/**
+ * Wrong directory passwords, per person. Every failed attempt here is also a failed attempt
+ * in the company directory, and Active Directory commonly locks an account after 5 — for
+ * everything the person uses, not just Helix. So the directory is asked at most this many
+ * times with a wrong password per window; beyond that it is not contacted at all (and Helix's
+ * own lockout, which is more generous, still applies to the rest).
+ */
+export const LDAP_ATTEMPT_RULE: RateLimitRule = { limit: 4, windowSeconds: 900, scope: "identity", name: "login:ldap" };
+
+/** The "test the connection" and "try a person" buttons: pressed over and over while tuning a directory's settings. */
+export const LDAP_TEST_RULE: RateLimitRule = { limit: 40, windowSeconds: 300, scope: "identity", name: "ldap-test" };
+
+/**
+ * An identity provider's calls to the SCIM endpoints: a first sync of a large directory is
+ * thousands of requests, so this is generous — but per provider token, not per address, and
+ * bounded. Wrong tokens are limited per address, hard.
+ */
+export const SCIM_RULE: RateLimitRule = { limit: 1_000, windowSeconds: 60, scope: "identity", name: "scim" };
+export const SCIM_AUTH_FAILURE_RULE: RateLimitRule = { limit: 30, windowSeconds: 60, scope: "ip", name: "scim:auth-failure" };

@@ -84,8 +84,10 @@ export const ssoRepo = {
 
   /** Whether password sign-in is switched off in this workspace. */
   async isEnforced(workspaceId: string): Promise<boolean> {
+    // OpenID Connect or SAML: whichever the workspace requires.
     const row = await queryOne<{ x: boolean }>(
-      `SELECT (enabled AND enforced) AS x FROM sso_providers WHERE workspace_id = $1`,
+      `SELECT (EXISTS (SELECT 1 FROM sso_providers WHERE workspace_id = $1 AND enabled AND enforced)
+               OR EXISTS (SELECT 1 FROM saml_providers WHERE workspace_id = $1 AND enabled AND enforced)) AS x`,
       [workspaceId],
     );
     return row?.x ?? false;
@@ -119,6 +121,12 @@ export const ssoRepo = {
        ON CONFLICT (workspace_id, issuer, subject) DO NOTHING`,
       [workspaceId, issuer, subject, userId],
     );
+  },
+
+  /** Whether this person has signed in through this particular provider (by its issuer / entity id). */
+  async hasIdentityFor(userId: string, issuer: string): Promise<boolean> {
+    const row = await queryOne<{ x: number }>(`SELECT 1 AS x FROM sso_identities WHERE user_id = $1 AND issuer = $2 LIMIT 1`, [userId, issuer]);
+    return Boolean(row);
   },
 
   async hasIdentity(userId: string): Promise<boolean> {

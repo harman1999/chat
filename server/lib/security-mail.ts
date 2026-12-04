@@ -20,6 +20,8 @@ export type SecurityEvent =
   | { kind: "new_device"; device: string }
   | { kind: "locked"; minutes: number }
   | { kind: "two_factor_locked"; minutes: number }
+  | { kind: "passkey_added"; name: string }
+  | { kind: "passkey_removed"; name: string }
   | { kind: "two_factor_enabled" }
   | { kind: "two_factor_disabled"; byAdmin?: boolean }
   | { kind: "recovery_used"; left: number }
@@ -91,6 +93,26 @@ export async function notifySecurity(
             ],
             details: here,
             advice: "Change your password now, and anywhere else you used it.",
+            action: forgot,
+          });
+        case "passkey_added":
+          return securityNoticeEmail({
+            ...base,
+            subject: `A passkey was added to your ${who.workspace_name} account`,
+            heading: "Passkey added",
+            lines: [`A passkey named "${event.name}" was just added. You can now sign in with it, and it is asked for as a second step after your password.`],
+            details: here,
+            advice: `If this was you, there is nothing to do. ${notYou}`,
+            action: forgot,
+          });
+        case "passkey_removed":
+          return securityNoticeEmail({
+            ...base,
+            subject: `A passkey was removed from your ${who.workspace_name} account`,
+            heading: "Passkey removed",
+            lines: [`The passkey named "${event.name}" was just removed from your account.`],
+            details: here,
+            advice: `If this was you, there is nothing to do. ${notYou}`,
             action: forgot,
           });
         case "two_factor_enabled":

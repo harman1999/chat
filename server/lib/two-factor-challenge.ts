@@ -12,18 +12,21 @@ import { decryptSecret, encryptSecret, hashSecret } from "./secrets";
  * `verify` asks for a code the person already has set up; `enrol` is for a
  * workspace that requires two-factor from someone who has not set it up yet — the
  * secret they are in the middle of adding waits here, encrypted, until a code
- * from it is proved.
+ * from it is proved. `enrol_passkey` is the same for a workspace that requires passkeys:
+ * the person registers one before getting in (after proving their app code, if they have one).
  */
 const TTL_SECONDS = 300;
 export const MAX_CHALLENGE_ATTEMPTS = 5;
 
 export interface Challenge {
   userId: string;
-  mode: "verify" | "enrol";
+  mode: "verify" | "enrol" | "enrol_passkey";
   /** The "remember me" choice made with the password, carried to the end of the sign-in. */
   remember: boolean;
   /** Only while enrolling, and only after the secret has been shown. */
   pendingSecret?: string;
+  /** The WebAuthn challenge issued for this sign-in's passkey step; works once. */
+  passkeyChallenge?: string;
 }
 
 const keyOf = (token: string) => `mfa:challenge:${hashSecret(token)}`;
@@ -54,6 +57,15 @@ export async function setPendingSecret(token: string, secret: string): Promise<v
     "EX",
     ttl > 0 ? ttl : TTL_SECONDS,
   );
+}
+
+/** Remembers (or, with undefined, forgets) the passkey challenge issued for this sign-in. */
+export async function setPasskeyChallenge(token: string, challenge: string | undefined): Promise<void> {
+  const raw = await redis.get(keyOf(token));
+  if (!raw) return;
+  const stored = JSON.parse(raw) as Challenge;
+  const ttl = await redis.ttl(keyOf(token));
+  await redis.set(keyOf(token), JSON.stringify({ ...stored, passkeyChallenge: challenge }), "EX", ttl > 0 ? ttl : TTL_SECONDS);
 }
 
 /** Counts a wrong code; the fifth ends the challenge, so the password has to be entered again. */

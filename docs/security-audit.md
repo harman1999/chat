@@ -54,9 +54,14 @@ run from a scratch folder.
 | 1,500 stalled connections | normal requests 14 ms |
 | WebSocket floods and malformed frames | all refused or cut off; gateway never down |
 
+## Update 2026-12-04
+
+- Dependency audit, now a CI gate: `ws` (the live-connection gateway's library) had a new high-severity advisory (unbounded automatic pong replies → memory exhaustion, GHSA-37g9-w4hg-h9qr). Upgraded to 8.23.1; `npm audit --omit=dev` reports 0. The gateway's frame limit, origin check and session check were re-verified against it.
+- The attacks in this audit are now automated tests (`tests/`, README → Testing): privilege escalation, upload XSS, session-token storage, lockout, body limits, cross-origin changes, security headers and CSP nonces, and a route-surface check that every route requires a session.
+
 ## Remaining risks / recommendations
 
-- ~~`script-src` allows inline scripts~~ — fixed 2026-11-14: per-request nonce + `'strict-dynamic'` (`src/proxy.ts`, `src/lib/csp.ts`). `style-src` still allows inline (React `style` attributes); styles cannot run code.
+- ~~`script-src` allows inline scripts~~ — fixed 2026-11-14: per-request nonce + `'strict-dynamic'` (`src/proxy.ts`, `src/lib/csp.ts`). `style-src` allowed inline (React `style` attributes) — also fixed 2026-12-05: production allows no inline style elements or attributes except a few fixed hashes (README → Security → Content Security Policy; checked on every page by `tests/integration/csp-styles.test.ts`).
 - Expensive password hashing means a distributed attacker can saturate sign-in capacity (~10/s) and delay legitimate sign-ins; rate-limit `/api/v1/auth/*` at the proxy too.
 - Until each person signs in once after the hashing upgrade, an old-hash account answers a wrong password ~40 ms slower than an unknown address.
 - Two-factor sign-in was added afterwards (2026-11-14, README → Two-factor sign-in). Account lockout and security-event emails were added the same day (README → Security emails and account lockout).

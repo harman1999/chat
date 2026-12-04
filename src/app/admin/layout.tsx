@@ -6,6 +6,7 @@ import { roleNameOf } from "@server/repo/roles";
 import { ADMIN_PERMISSIONS } from "@/lib/permissions";
 import { ShieldCheck } from "lucide-react";
 import { AdminNav } from "@/components/admin/admin-nav";
+import { SecurityAlerts } from "@/components/admin/security-alerts";
 import { workspacesRepo } from "@server/repo/workspaces";
 import { AppLogoMark, WorkspaceLogo } from "@/components/common";
 import { ShortcutsDialog } from "@/components/layout";
@@ -61,7 +62,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           </div>
         </aside>
         <div className="min-w-0 flex-1 px-3 py-6 sm:px-6">
-          <main className="mx-auto w-full max-w-6xl pb-12">{children}</main>
+          <main className="mx-auto w-full max-w-6xl pb-12">
+            <SecurityAlerts />
+            {children}
+          </main>
         </div>
       </div>
 

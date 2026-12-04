@@ -28,7 +28,7 @@ export const DELETE = handler(async (request: Request, ctx: { params: Promise<{ 
   assertOutranks(actorRank, targetRank, "reset two-factor for");
 
   if (!(await twoFactorRepo.isEnabled(id))) return problem(409, "not_enabled", "They have not set up two-factor.");
-  await twoFactorRepo.disable(id);
+  await twoFactorRepo.removeAll(id);
   const signedOut = await revokeAllSessions(id);
 
   await audit({

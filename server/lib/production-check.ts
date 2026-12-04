@@ -42,6 +42,9 @@ export function assertProductionConfig(env: NodeJS.ProcessEnv = process.env): vo
   if (env.OUTBOUND_ALLOW_PRIVATE === "true") {
     console.warn("[config] OUTBOUND_ALLOW_PRIVATE=true: webhooks and single sign-on may reach private addresses. Leave it off unless you need it.");
   }
+  if (env.LDAP_ALLOW_INSECURE === "true") {
+    console.warn("[config] LDAP_ALLOW_INSECURE=true: LDAP sign-in may use an unencrypted connection, so directory passwords can cross the network in clear text. Turn it off outside a trial.");
+  }
   if (env.NEXT_PUBLIC_USE_MOCK !== "false") {
     console.warn('[config] NEXT_PUBLIC_USE_MOCK is not "false": the client would run on fixtures instead of the API.');
   }

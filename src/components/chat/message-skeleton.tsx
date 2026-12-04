@@ -12,9 +12,9 @@ export function MessageListSkeleton({ rows = 7 }: { rows?: number }) {
               <Skeleton className="h-2.5 w-24 rounded-full" />
               <Skeleton className="h-2 w-10 rounded-full" />
             </div>
-            <Skeleton className="h-2.5 rounded-full" style={{ width: `${55 + ((index * 13) % 40)}%` }} />
+            <Skeleton className="h-2.5 rounded-full" css={{ width: `${55 + ((index * 13) % 40)}%` }} />
             {index % 3 === 0 && (
-              <Skeleton className="h-2.5 rounded-full" style={{ width: `${35 + ((index * 17) % 30)}%` }} />
+              <Skeleton className="h-2.5 rounded-full" css={{ width: `${35 + ((index * 17) % 30)}%` }} />
             )}
           </div>
         </div>

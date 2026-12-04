@@ -40,8 +40,7 @@ export function TopBar() {
 
   return (
     <header
-      className="topbar-dark flex shrink-0 items-center gap-2 border-b border-border px-2 sm:px-3"
-      style={{ height: "var(--spacing-topbar)" }}
+      className="topbar-dark flex h-(--spacing-topbar) shrink-0 items-center gap-2 border-b border-border px-2 sm:px-3"
     >
       <Button
         variant="ghost"

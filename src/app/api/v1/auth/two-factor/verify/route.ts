@@ -4,7 +4,7 @@ import { consume, reset, TWO_FACTOR_ACCOUNT_RULE, TWO_FACTOR_IP_RULE } from "@se
 import { recordLockout } from "@server/lib/lockout";
 import { notifySecurity } from "@server/lib/security-mail";
 import { signInAs } from "@server/lib/session";
-import { endChallenge, failChallenge, readChallenge } from "@server/lib/two-factor-challenge";
+import { createChallenge, endChallenge, failChallenge, readChallenge } from "@server/lib/two-factor-challenge";
 import { twoFactorVerifySchema } from "@server/lib/schemas";
 import { twoFactorRepo } from "@server/repo/twoFactor";
 import { usersRepo } from "@server/repo/users";
@@ -49,6 +49,21 @@ export const POST = handler(async (request: Request) => {
   const user = await usersRepo.get(pending.userId);
   const status = await usersRepo.accountStatus(pending.userId);
   if (!user || status === "deactivated") return problem(403, "account_deactivated", "This account has been deactivated");
+
+  // Where passkeys are required and this person has none yet, the code only gets them as
+  // far as adding one: no session until they have.
+  if ((await twoFactorRepo.methods(user.id)).passkeys === 0 && (await twoFactorRepo.passkeysRequiredForUser(user.id))) {
+    return json(
+      {
+        code: "two_factor_setup_required",
+        message: "Your workspace requires a passkey. Add one to continue.",
+        status: 403,
+        challenge: await createChallenge(user.id, "enrol_passkey", pending.remember),
+        passkeyOnly: true,
+      },
+      { status: 403 },
+    );
+  }
 
   const { expiresAt } = await signInAs(user.id, request, undefined, pending.remember);
   const recoveryCodesLeft = await twoFactorRepo.recoveryCodesLeft(user.id);
