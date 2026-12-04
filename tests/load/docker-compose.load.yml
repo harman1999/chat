@@ -1,0 +1,13 @@
+# Layered over docker-compose.prod.yml for load tests ONLY:
+#   docker compose -p helixload -f docker-compose.prod.yml -f tests/load/docker-compose.load.yml --env-file .env.production up -d
+# It publishes the web app and the gateway on this machine's loopback so the load tool can
+# reach them without going through Caddy (which would make every simulated person appear
+# to come from one address). Host ports 13000/13101 are deliberately not 3000/3101, which a
+# development server on the same machine uses. Never use it in production.
+services:
+  web:
+    ports:
+      - "127.0.0.1:13000:3000"
+  ws:
+    ports:
+      - "127.0.0.1:13101:3101"

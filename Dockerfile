@@ -40,6 +40,9 @@ WORKDIR /app
 
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
+    # Already baked into the browser bundle at build time; set again so the start-up
+    # check (server/lib/production-check.ts) sees it instead of warning about fixtures.
+    NEXT_PUBLIC_USE_MOCK=false \
     PORT=3000 \
     # Next's standalone server binds to $HOSTNAME, which Docker sets to the
     # container id — unreachable from outside. Listen on every interface.

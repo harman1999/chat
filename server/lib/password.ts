@@ -36,7 +36,10 @@ const MAX_MEMORY = 256 * 1024 * 1024;
  * thread free, bounds memory (64 MiB per hash), and fails fast instead of queueing.
  */
 const MAX_CONCURRENT_HASHES = 3;
-const MAX_WAITING_HASHES = 24;
+// About six seconds' worth: a load test measured roughly 10 sign-ins a second on a busy 8-core
+// machine, so 60 waiting is a wait of about six seconds, which beats an error page when a whole
+// office signs in together, while a longer line only made the last people wait 15 seconds.
+const MAX_WAITING_HASHES = 60;
 let running = 0;
 const waiting: Array<() => void> = [];
 

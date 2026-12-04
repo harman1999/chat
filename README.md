@@ -187,6 +187,7 @@ status line means, the log files, and a troubleshooting table.
 | `npm run lint` | ESLint |
 | `npx tsc --noEmit` | Typecheck |
 | `npm test` | Unit tests (pure rules; no services; about 2 seconds) |
+| `node tests/load/load.mjs` | Load test: 500 simulated people sign in, connect, open the app, chat and survive a gateway restart, against a real production stack; reports latency, delivery and CPU/memory (`tests/load/README.md`; not part of CI). | Docker, ~15 min |
 | `npm run test:integration` | Integration tests against a real production build, Postgres, Redis and a mail catcher — see Testing |
 | `npm run test:backup` | Backup and restore drill: destroys a throwaway database and recovers it |
 | `npm run db:up` / `db:down` | Start / stop Postgres and Redis |

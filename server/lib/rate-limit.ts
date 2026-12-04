@@ -162,8 +162,16 @@ export const LOGIN_ACCOUNT_RULE: RateLimitRule = {
   name: "login:account",
 };
 
+/**
+ * Every sign-in request from one address counts here, successful or not — this is a flood
+ * guard, not the guessing defence (that is the per-account bucket, the sign-in puzzle and
+ * two-factor). It must be far above what a whole office sharing one address does at 9 am:
+ * a load test with 500 people behind one address found the earlier limit of 100 per five
+ * minutes refused two thirds of them. 3000 per five minutes is 10 a second, about what the
+ * password hashing can serve anyway.
+ */
 export const LOGIN_IP_RULE: RateLimitRule = {
-  limit: 100,
+  limit: 3000,
   windowSeconds: 300,
   scope: "ip",
   name: "login:ip",

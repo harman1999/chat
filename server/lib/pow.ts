@@ -24,6 +24,12 @@ const TTL_SECONDS = 300;
 export const POW_AFTER_FAILURES = 3;
 
 /** Failed sign-ins from one address (bigger than the per-account limit: it spans many accounts). */
+/**
+ * A network address has to fail this many times before it alone triggers a puzzle. An office
+ * of hundreds shares one address and makes typos all day; 3 would put a puzzle in front of
+ * everyone. The account's own count still triggers at 3.
+ */
+export const POW_IP_FAILURES_BEFORE_PUZZLE = 25;
 export const POW_IP_RULE: RateLimitRule = { limit: 1_000, windowSeconds: 900, scope: "ip", name: "login:pow-ip" };
 
 export type { PowChallenge } from "./pow-solve";
@@ -42,7 +48,10 @@ async function failuresFor(request: Request, account: string): Promise<number> {
   // With no trusted proxy there is no real address, and everyone would share one counter.
   if (!clientIpFromHeaders(request.headers)) return accountFailures;
   const addressFailures = POW_IP_RULE.limit - (await peek(request, POW_IP_RULE)).remaining;
-  return Math.max(accountFailures, addressFailures);
+  // Counted as if it started at the same point as an account's: 25 failures from one address
+  // is worth 3 on one account.
+  const addressEquivalent = addressFailures >= POW_IP_FAILURES_BEFORE_PUZZLE ? addressFailures - (POW_IP_FAILURES_BEFORE_PUZZLE - POW_AFTER_FAILURES) : 0;
+  return Math.max(accountFailures, addressEquivalent);
 }
 
 /** The puzzle size this attempt must meet; 0 if none. */

@@ -78,18 +78,24 @@ describe("the check after repeated wrong passwords", () => {
     expect((await attempt(nobody, "wrong-password-1")).status).toBe(428);
   });
 
-  it("is asked of a network address that keeps failing, whichever account is tried", async () => {
+  it("is asked of a network address only after many failures (an office shares one), whichever account is tried", async () => {
     const ip = newIp();
-    for (let i = 0; i < 3; i++) await attempt(`${unique("a")}@test.helix.invalid`, "wrong-password-1", ip);
-    const user = await createUser("member");
-    expect((await attempt(user.email, user.password, ip)).status).toBe(428); // a different, innocent account — same network
-    expect((await attempt(user.email, user.password)).status).toBe(200); // from elsewhere: nothing asked
+    // A few typos from one shared address, even a dozen, never put a puzzle in front of colleagues.
+    for (let i = 0; i < 12; i++) await attempt(`${unique("a")}@test.helix.invalid`, "wrong-password-1", ip);
+    const colleague = await createUser("member");
+    expect((await attempt(colleague.email, colleague.password, ip)).status).toBe(200);
+    // Many failures in a row are a different matter.
+    for (let i = 0; i < 25; i++) await attempt(`${unique("a")}@test.helix.invalid`, "wrong-password-1", ip);
+    const other = await createUser("member");
+    expect((await attempt(other.email, other.password, ip)).status).toBe(428); // a different, innocent account — same network
+    expect((await attempt(other.email, other.password)).status).toBe(200); // from elsewhere: nothing asked
   });
 
   it("gets harder with more failures", async () => {
     const ip = newIp();
+    for (let i = 0; i < 25; i++) await attempt(`${unique("b")}@test.helix.invalid`, "wrong-password-1", ip);
     // An attacker who keeps answering the puzzles keeps failing, and each failure raises the price.
-    for (let i = 0; i < 7; i++) await solving(`${unique("b")}@test.helix.invalid`, "wrong-password-1", ip);
+    for (let i = 0; i < 4; i++) await solving(`${unique("b")}@test.helix.invalid`, "wrong-password-1", ip);
     const asked = await attempt(`${unique("c")}@test.helix.invalid`, "x", ip);
     expect(asked.data.challenge.bits).toBe(MIN + 2);
   });
