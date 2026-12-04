@@ -360,6 +360,23 @@ it; migration `0003` made it structural.
 `docker-compose.prod.yml` is a complete production-shaped stack: built images (no
 source mounted, no dev server), HTTPS, migrations, health checks, and backups.
 
+**The quick way — one script does all of it:**
+
+```
+./scripts/setup-production.sh
+```
+
+It checks the machine (Docker, free ports, that the domain points here), writes
+`.env.production` with freshly generated secrets, builds and starts the stack, waits until it
+is healthy, creates the workspace and its Owner, and prints the address and password once.
+It asks for the domain, workspace name, owner name and email, and (optionally) SMTP. Everything
+can also be given as options for unattended use (`--help` lists them). It is safe to run
+again: it reuses `.env.production`, updates the stack (use it after a `git pull`), skips the
+owner when a workspace exists, and never deletes data. `--domain localhost` sets up a local
+trial with a self-signed certificate.
+
+The manual steps it performs, if you prefer them:
+
 ```
 cp .env.production.example .env.production      # fill in the domain, secrets, SMTP
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
