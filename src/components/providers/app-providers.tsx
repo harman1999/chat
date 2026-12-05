@@ -4,6 +4,7 @@ import { useTheme } from "next-themes";
 import { Toaster } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PreferencesEffects } from "./preferences-effects";
+import { PwaRegistration } from "./pwa-registration";
 import { QueryProvider } from "./query-provider";
 import { ThemeProvider } from "./theme-provider";
 
@@ -39,6 +40,7 @@ export function AppProviders({ children, nonce }: { children: React.ReactNode; n
       <QueryProvider>
         <TooltipProvider delayDuration={350} skipDelayDuration={250}>
           <PreferencesEffects />
+          <PwaRegistration />
           {children}
           <ThemedToaster />
         </TooltipProvider>

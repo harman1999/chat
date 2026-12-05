@@ -142,7 +142,9 @@ describe("who may do what", () => {
 
     it("keeps its channels private from ours", async () => {
       const there = await signIn("owner@test.helix.invalid", "owner-test-password-1", { workspace: otherSlug });
-      const ours = (await db().query(`SELECT id FROM channels WHERE workspace_id <> $1`, [otherWorkspaceId])).rows as { id: string }[];
+      // Public channels of ours: the owner of ours can always see those (private ones and direct messages made by other tests
+      // are not visible even to them, which would make the first check below depend on which row comes first).
+      const ours = (await db().query(`SELECT id FROM channels WHERE workspace_id <> $1 AND kind = 'public' ORDER BY created_at`, [otherWorkspaceId])).rows as { id: string }[];
       expect(ours.length).toBeGreaterThan(0);
       // the owner of the other workspace is not a member of any of them
       expect((await boss.get(`/channels/${ours[0].id}`)).status).toBe(200);

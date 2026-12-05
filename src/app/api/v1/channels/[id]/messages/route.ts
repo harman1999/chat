@@ -6,6 +6,7 @@ import { ForbiddenError, requireSession } from "@server/lib/session";
 import { channelsRepo } from "@server/repo/channels";
 import { messagesRepo } from "@server/repo/messages";
 import { emailAboutMessage } from "@server/lib/notify-email";
+import { pushAboutMessage } from "@server/lib/notify-push";
 import { notificationsRepo } from "@server/repo/notifications";
 import { threadsRepo } from "@server/repo/threads";
 
@@ -77,24 +78,22 @@ export const POST = handler(async (request: Request, ctx: { params: Promise<{ id
 
   // Email for people who are away. Detached: a slow mail server must not hold
   // up the sender, and a failure there is not the sender's problem.
+  // The same people, and a push to their phones and browsers (also detached; see notify-push.ts).
   if (channel?.kind === "dm" || channel?.kind === "group_dm") {
-    void emailAboutMessage({
-      kind: "direct",
-      recipientIds: channel.memberIds,
-      actor: user,
-      channelId: id,
-      channelLabel: "",
-      text,
-    });
+    const about = { kind: "direct" as const, recipientIds: channel.memberIds, actor: user, channelId: id, channelLabel: "", text };
+    void emailAboutMessage(about);
+    void pushAboutMessage(about);
   } else if (message.mentionedUserIds.length > 0) {
-    void emailAboutMessage({
-      kind: "mention",
+    const about = {
+      kind: "mention" as const,
       recipientIds: message.mentionedUserIds,
       actor: user,
       channelId: id,
       channelLabel: `#${channel?.name ?? "a channel"}`,
       text,
-    });
+    };
+    void emailAboutMessage(about);
+    void pushAboutMessage(about);
   }
 
   // Detached on purpose: a slow external endpoint must not hold up the sender.

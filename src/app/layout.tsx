@@ -25,6 +25,9 @@ export const metadata: Metadata = {
   },
   description: APP.tagline,
   applicationName: APP.name,
+  // iPhone: opens full-screen from the home screen, with the app's own name.
+  appleWebApp: { capable: true, title: APP.name, statusBarStyle: "default" },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {

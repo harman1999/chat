@@ -46,6 +46,14 @@ export NEXT_PUBLIC_USE_MOCK=false NEXT_PUBLIC_API_URL=/api/v1 NEXT_PUBLIC_WS_URL
 export POW_MIN_BITS=10
 # Uploads are scanned: by a stand-in for clamd that the test run starts (tests/integration/fake-clamd.ts).
 export CLAMAV_HOST=127.0.0.1 CLAMAV_PORT=13310
+# Push notifications are delivered to a stand-in push service started by the tests (an https server on
+# this machine, with a throwaway certificate the app is told to trust). Real endpoints are only accepted
+# for the known push services; PUSH_EXTRA_HOSTS adds this one.
+PUSH_DIR=.next-test-push
+rm -rf "$PUSH_DIR" && mkdir -p "$PUSH_DIR"
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$PUSH_DIR/key.pem" -out "$PUSH_DIR/cert.pem" -days 2 \
+  -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" >/dev/null 2>&1
+export NODE_EXTRA_CA_CERTS="$PWD/$PUSH_DIR/cert.pem" PUSH_EXTRA_HOSTS=localhost TEST_PUSH_DIR="$PWD/$PUSH_DIR" TEST_PUSH_PORT=13443
 export WS_PORT=3399
 export NEXT_DIST_DIR=.next-test
 export NEXT_TELEMETRY_DISABLED=1
@@ -56,6 +64,7 @@ APP_PID=""
 cleanup() {
   [ -n "$APP_PID" ] && kill "$APP_PID" 2>/dev/null && wait "$APP_PID" 2>/dev/null
   if [ -z "${KEEP_STACK:-}" ]; then $COMPOSE down -v >/dev/null 2>&1; fi
+  rm -rf "${PUSH_DIR:-.next-test-push}"
 }
 trap cleanup EXIT
 

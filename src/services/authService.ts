@@ -1,5 +1,6 @@
 import type { User } from "@/types";
 import { currentUser } from "@/data";
+import { unsubscribeThisDevice } from "@/lib/push";
 import { mockResolve, request, USE_MOCK_TRANSPORT } from "./http";
 
 export interface Credentials {
@@ -123,6 +124,13 @@ export const authService = {
 
   async signOut(): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 80);
+    // Notifications on this device stop with the session (best effort: signing out must always work).
+    try {
+      const endpoint = await unsubscribeThisDevice();
+      if (endpoint) await request<void>("/users/me/push", { method: "DELETE", body: { endpoint } });
+    } catch {
+      /* the server also forgets a device that fails to receive, and on "sign out everywhere" */
+    }
     return request<void>("/auth/logout", { method: "POST" });
   },
 

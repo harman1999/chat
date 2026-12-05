@@ -26,6 +26,11 @@ describe("page Content-Security-Policy", () => {
     expect(buildPageCsp({ nonce: "other", isProduction: true })).not.toContain("abc123");
   });
 
+  it("lets the page register its own service worker and manifest, and nothing else", () => {
+    expect(production).toContain("worker-src 'self'");
+    expect(production).toContain("manifest-src 'self'");
+  });
+
   it("refuses framing, plugins and foreign base/form targets", () => {
     for (const rule of ["frame-ancestors 'none'", "frame-src 'none'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "default-src 'self'"]) {
       expect(production).toContain(rule);

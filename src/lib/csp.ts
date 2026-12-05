@@ -48,6 +48,9 @@ export function buildPageCsp(options: { nonce: string; isProduction: boolean; so
     // Production: no inline styles at all. Development keeps them (the dev server injects its own).
     isProduction ? `style-src 'self' 'nonce-${nonce}' '${EMPTY_STYLE_HASH}' '${SONNER_STYLE_HASH}'` : "style-src 'self' 'unsafe-inline'",
     isProduction ? `style-src-attr 'unsafe-hashes' ${ALLOWED_STYLE_ATTRIBUTE_HASHES.map((hash) => `'${hash}'`).join(" ")}` : "style-src-attr 'unsafe-inline'",
+    // The service worker (public/sw.js) is a same-origin script; `strict-dynamic` above would otherwise leave it with no rule.
+    "worker-src 'self'",
+    "manifest-src 'self'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     // The realtime gateway is a separate origin, so it is named; in development

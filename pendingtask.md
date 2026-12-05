@@ -68,10 +68,11 @@ Done:
 
 To do:
 - [ ] Email for thread replies and keywords (only mentions and direct messages are emailed today)
-- [ ] Mobile push notifications
+- [x] Mobile push notifications (Web Push; iPhone needs the app added to the Home Screen) — done 2026-12-05. Still open: push for thread replies and keywords (like email, only mentions and DMs today); badge counts on the icon.
 
 ## 4. Apps
-- [ ] Native mobile apps
+- [x] Installable web app (PWA): app icon, full-screen, offline page, and Web Push notifications for mentions and direct messages — done 2026-12-05 (README → Phones and the installable app)
+- [ ] Native mobile apps (App Store / Google Play listings: wrap the web app with Capacitor, or build native)
 - [ ] Native desktop apps (today there is only the responsive web page)
 
 ## 5. Calls

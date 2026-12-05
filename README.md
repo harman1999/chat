@@ -446,6 +446,30 @@ OAuth tokens) names the key it was encrypted with, so rotation needs no downtime
 
 Never lose the current secret: without it nothing stored can be read, and the two-factor secrets are gone.
 
+## Phones and the installable app
+
+Helix can be **installed as an app** on a phone or computer (a "progressive web app"): its own icon on the home screen, opens
+full-screen, shows a friendly page when offline, and sends **push notifications** for mentions and direct messages even when
+it is closed. There is nothing to set up on the server and no third-party service to sign up for.
+
+- **Install:** Android / Chrome / Edge: **Settings → Notifications → Install** (or the browser's menu → *Install app*).
+  iPhone and iPad (iOS 16.4 or newer): in Safari tap **Share → Add to Home Screen**, then open Helix from the home screen.
+  The page has to be served over **https** (the setup script does that) for browsers to offer it.
+- **Notifications:** in the installed app (or any modern browser), **Settings → Notifications → On your phone and computer →
+  Notifications on this device**. The person is asked for permission by their browser; **Send a test** checks it works. People
+  get a push for a mention, or a direct message, following their existing quiet hours (Do not disturb) and levels
+  ("Mentions", "Nothing"…). If the app is open and visible, no banner is shown on top of it. Each notification replaces the
+  previous one from the same conversation.
+- **On iPhone, notifications only work from the installed app** (a Safari tab cannot receive them): the settings page says so.
+- **How it works:** the browser's own push service (Google's for Chrome, Mozilla's, Apple's, Microsoft's) carries an
+  *encrypted* message from this server to the device, signed with a key this server makes the first time (stored encrypted in the
+  database). The push service cannot read the text. The server only sends to those services' addresses (an endpoint pointing anywhere
+  else is refused, so a subscription cannot aim the server at internal addresses); `PUSH_EXTRA_HOSTS` adds more.
+- **Privacy:** the notification shows the sender and the first ~140 characters of the message on the lock screen, like email
+  notifications do. Signing out, "sign out everywhere", and deactivating a person all turn their devices' notifications off.
+- **Not included:** a store listing (App Store / Google Play) — that needs a native wrapper; and badges/counts on the icon.
+  Notifications are for mentions and direct messages only (the same people as email).
+
 ## Logs
 
 In production every line the web app and the gateway write is **one JSON object**, so a log collector

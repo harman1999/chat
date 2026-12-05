@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { usePreferences } from "@/hooks";
+import { PushSettings } from "./push-settings";
 import type { NotificationLevel } from "@/types";
 import {
   SegmentedControl,
@@ -85,6 +86,8 @@ export function NotificationSettings() {
 
   return (
     <>
+      <PushSettings />
+
       <SettingSection title="Desktop notifications" description="Alerts shown outside the app.">
         <SettingRow
           label="Enable desktop notifications"

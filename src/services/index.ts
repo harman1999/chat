@@ -6,6 +6,7 @@ export { fileService } from "./fileService";
 export { inviteService } from "./inviteService";
 export { messageService } from "./messageService";
 export { notificationService } from "./notificationService";
+export { pushService, type PushDevice } from "./pushService";
 export { searchService } from "./searchService";
 export { teamService } from "./teamService";
 export type { TeamChannel } from "./teamService";

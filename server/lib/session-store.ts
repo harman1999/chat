@@ -9,6 +9,9 @@ import { redis, sessionKey } from "./redis";
 
 /** Ends every session a person has, on every device. */
 export async function revokeAllSessions(userId: string): Promise<number> {
+  // Notifications to this person's devices stop with their sessions: a phone that is signed out
+  // everywhere (or whose owner was deactivated) must not keep lighting up with messages.
+  await query(`DELETE FROM push_subscriptions WHERE user_id = $1`, [userId]);
   const revoked = await query<{ id: string }>(`DELETE FROM sessions WHERE user_id = $1 RETURNING id`, [userId]);
   if (revoked.length) await redis.del(...revoked.map((session) => sessionKey(session.id)));
   return revoked.length;

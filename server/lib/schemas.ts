@@ -30,6 +30,15 @@ export const twoFactorPasswordSchema = z.object({ password: z.string().min(1).ma
 export const twoFactorCodeSchema = z.object({ code: secondFactorCode });
 export const twoFactorConfirmSchema = z.object({ password: z.string().min(1).max(512), code: secondFactorCode });
 
+/* Notifications on a phone or browser (Web Push). The browser's subscription, as it makes it. */
+export const pushSubscribeSchema = z.object({
+  subscription: z.object({
+    endpoint: z.string().url().max(1000),
+    keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+  }),
+});
+export const pushRemoveSchema = z.object({ endpoint: z.string().url().max(1000) });
+
 /* Passkeys. The browser's WebAuthn response is a nested object the library checks in full. */
 const webauthnResponse = z.record(z.string(), z.unknown());
 const passkeyName = z.string().trim().min(1).max(60);

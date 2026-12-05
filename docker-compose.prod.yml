@@ -59,6 +59,8 @@ x-app: &app
     UPLOAD_SCAN_ON_ERROR: ${UPLOAD_SCAN_ON_ERROR:-closed}
     # Optional: check new passwords against the public breach lists (hibp) — see README → Passwords.
     PASSWORD_BREACH_CHECK: ${PASSWORD_BREACH_CHECK:-}
+    # Extra hosts accepted as push services (comma-separated); empty = only Google, Mozilla, Apple and Microsoft's.
+    PUSH_EXTRA_HOSTS: ${PUSH_EXTRA_HOSTS:-}
     # json (default in production) or text; LOG_REQUESTS = off | errors | all.
     LOG_FORMAT: ${LOG_FORMAT:-}
     LOG_LEVEL: ${LOG_LEVEL:-}

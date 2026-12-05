@@ -89,3 +89,4 @@ Thumbs.db
 /.tmp-test-storage/
 /.next-test-build.log
 /.next-test-server.log
+/.next-test-push/

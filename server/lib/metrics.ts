@@ -23,6 +23,8 @@ export type MetricName =
   | "upload.infected"
   | "upload.scan_failed"
   | "upload.blocked_type"
+  | "push.sent"
+  | "push.failed"
   | "audit.written"
   | "audit.failed"
   | "webhook.delivered"
