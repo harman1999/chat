@@ -387,12 +387,6 @@ export function LoginForm({
         )}
 
         {/* Seeded credentials, shown only while running against local fixtures. */}
-        {!USE_MOCK_TRANSPORT && (
-          <p className="mt-4 rounded-md border border-border bg-surface-subtle px-3 py-2 text-center text-2xs text-fg-muted">
-            Demo account: <span className="font-mono">harman.singh@northwind.io</span> ·{" "}
-            <span className="font-mono">helix-demo-password</span>
-          </p>
-        )}
       </div>
     </main>
   );
