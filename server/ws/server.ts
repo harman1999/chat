@@ -38,6 +38,12 @@ const MAX_FRAME_BYTES = 4 * 1024;
 const MAX_FRAMES_PER_SECOND = 20;
 const MAX_SOCKETS_PER_USER = 10;
 const MAX_SOCKETS_TOTAL = 5_000;
+/**
+ * How often dead sockets are dropped and every open one's session is re-checked, so signing out or
+ * deactivating someone ends their live connection within this long. 30 s unless told otherwise; the
+ * tests shorten it. Never below one second.
+ */
+const HEARTBEAT_MS = Math.max(1_000, Number(process.env.WS_HEARTBEAT_MS) || 30_000);
 
 /** Browsers always send Origin on a WebSocket handshake; tools may not. */
 function originAllowed(origin: string | undefined): boolean {
@@ -283,6 +289,10 @@ async function main() {
     } catch {
       return;
     }
+    // Valid JSON is not necessarily an event: `null`, a number or a list would throw on the first property read.
+    if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) return;
+    if (envelope.audience !== undefined && (!envelope.audience || typeof envelope.audience !== "object" || Array.isArray(envelope.audience))) return;
+    if (envelope.audience?.userIds !== undefined && !Array.isArray(envelope.audience.userIds)) return;
 
     // Membership is cached for the life of a connection, so a member added to a
     // channel would receive nothing from it until they reloaded. Re-read the
@@ -328,7 +338,7 @@ async function main() {
         })
         .catch(() => undefined);
     }
-  }, 30_000);
+  }, HEARTBEAT_MS);
 
   httpServer.listen(env.wsPort, () => {
     console.log(`[ws] listening on :${env.wsPort}`);

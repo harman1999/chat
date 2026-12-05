@@ -55,14 +55,18 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout "$PUSH_DIR/key.pem" -out "$PUS
   -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" >/dev/null 2>&1
 export NODE_EXTRA_CA_CERTS="$PWD/$PUSH_DIR/cert.pem" PUSH_EXTRA_HOSTS=localhost TEST_PUSH_DIR="$PWD/$PUSH_DIR" TEST_PUSH_PORT=13443
 export WS_PORT=3399
+# The gateway's log, which the gateway tests read to be sure it never crashed.
+export TEST_WS_LOG="$PWD/.next-test-ws.log"
 export NEXT_DIST_DIR=.next-test
 export NEXT_TELEMETRY_DISABLED=1
 export TEST_BASE_URL=http://localhost:$PORT
 export TEST_MAILPIT_URL=http://localhost:8027
 
 APP_PID=""
+WS_PID=""
 cleanup() {
   [ -n "$APP_PID" ] && kill "$APP_PID" 2>/dev/null && wait "$APP_PID" 2>/dev/null
+  [ -n "$WS_PID" ] && kill "$WS_PID" 2>/dev/null && wait "$WS_PID" 2>/dev/null
   if [ -z "${KEEP_STACK:-}" ]; then $COMPOSE down -v >/dev/null 2>&1; fi
   rm -rf "${PUSH_DIR:-.next-test-push}"
 }
@@ -90,8 +94,19 @@ for _ in $(seq 1 60); do
 done
 curl -fs "http://localhost:$PORT/api/v1/health" >/dev/null || { echo "the app did not start:"; cat .next-test-server.log; exit 1; }
 
+echo "▸ starting the live-connection gateway on :$WS_PORT"
+# A one-second heartbeat (30 s in production) so the tests can see a signed-out connection close quickly.
+WS_HEARTBEAT_MS=1000 node_modules/.bin/tsx server/ws/server.ts > .next-test-ws.log 2>&1 &
+WS_PID=$!
+for _ in $(seq 1 40); do
+  curl -fs "http://localhost:$WS_PORT/health" >/dev/null 2>&1 && break
+  kill -0 "$WS_PID" 2>/dev/null || { echo "the gateway exited:"; cat .next-test-ws.log; exit 1; }
+  sleep 1
+done
+curl -fs "http://localhost:$WS_PORT/health" >/dev/null || { echo "the gateway did not start:"; cat .next-test-ws.log; exit 1; }
+
 echo "▸ running the tests"
 npx vitest run --project integration "$@"
 STATUS=$?
-[ $STATUS -eq 0 ] || { echo; echo "── app log (tail) ──"; tail -25 .next-test-server.log; }
+[ $STATUS -eq 0 ] || { echo; echo "── app log (tail) ──"; tail -25 .next-test-server.log; echo "── gateway log (tail) ──"; tail -15 .next-test-ws.log; }
 exit $STATUS

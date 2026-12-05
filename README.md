@@ -632,6 +632,19 @@ Three layers, each answering a different question.
 
 `npm run test:all` runs all of them.
 
+**The integration tests also start the live-connection gateway** (`:3399`, with a one-second heartbeat instead of 30 s so a
+signed-out connection closes quickly) and use two stand-ins: a fake OpenID Connect provider
+(`tests/integration/fake-oidc-idp.ts`: discovery, signing keys, authorize and token endpoints that check PKCE and the client
+secret, and ID tokens that can be forged — wrong nonce, audience or issuer, expired, signed with a stranger's key, unsigned,
+or HMAC-signed with the public key) and a SAML provider. `gateway.test.ts` covers who may connect (no cookie, bad cookie, a token
+in the address, a foreign Origin), what clients may send (4 KiB frame limit, 20 frames a second, typing relayed to channel
+members only with the sender taken from the session, garbage ignored), the 10-connections-per-person cap, who receives what the
+server publishes (channel, named people, workspace, nobody for no audience, no echo to the sender, membership changes picked up
+without a reconnect), that signing out, deactivation and a removed session each close the live connection, and presence.
+`oidc.test.ts` covers the settings, starting a sign-in (PKCE, state, nonce, the cookie), signing in and linking, auto-created
+accounts and domain limits, deactivated accounts, forged tokens, the state cookie and one-time use, open redirects, and
+"single sign-on required".
+
 **The integration tests start a real OpenLDAP directory** (with its own throwaway certificates) for the LDAP sign-in tests, and **run a production build** on `:3300` (`NEXT_DIST_DIR=.next-test`, so it
 can sit next to your dev server on `:3000`), against a private Postgres (`:5435`), Redis
 (`:6382`), Mailpit (`:1027`/`:8027`) and OpenLDAP (`:1389`/`:1636`) from `docker-compose.test.yml` — nothing on disk, torn

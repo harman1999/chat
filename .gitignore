@@ -89,6 +89,7 @@ Thumbs.db
 /.tmp-test-storage/
 /.next-test-build.log
 /.next-test-server.log
+/.next-test-ws.log
 /.next-test-push/
 
 # credentials for off-site backup copies
