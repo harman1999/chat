@@ -72,6 +72,7 @@ export function ChannelDetailsPanel({ onClose }: { onClose?: () => void }) {
   const membersQuery = useQuery({
     queryKey: ["channel-members", conversationId],
     queryFn: () => channelService.members(conversationId),
+    enabled: Boolean(conversationId),
   });
 
   if (isConversationPending) {

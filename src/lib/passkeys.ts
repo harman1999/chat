@@ -66,6 +66,10 @@ export async function getPasskeyFromAutofill(options: PublicKeyCredentialRequest
     if (!credential) throw new PasskeyCancelled();
     return (credential as PublicKeyCredential).toJSON();
   } catch (error) {
+    // This runs by itself when the page opens, so nobody asked for it: a browser or device that cannot do it
+    // (Chrome without a platform authenticator says "Resident credentials ... are not supported") is not an
+    // error to show, just a sign-in page without the autofill extra.
+    if (error instanceof DOMException && error.name === "NotSupportedError") throw new PasskeyCancelled();
     return explain(error);
   }
 }

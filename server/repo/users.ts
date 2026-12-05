@@ -148,14 +148,26 @@ export const usersRepo = {
         : { ok: false, reason: "username_taken", username };
     }
 
+    // Channels named by the caller; or, when none are named at all, the workspace's default channels
+    // (Administration → System). Naming an empty list means "none". Without this a new person belonged
+    // to no channel and opened the app to nothing.
     const wanted = input.channels ?? [];
-    const channels = wanted.length
-      ? await query<{ id: string; name: string }>(
-          `SELECT id, name FROM channels
-           WHERE workspace_id = $1 AND kind = 'public' AND name = ANY($2::text[])`,
-          [input.workspaceId, wanted],
-        )
-      : [];
+    const channels =
+      input.channels === undefined
+        ? await query<{ id: string; name: string }>(
+            `SELECT c.id, c.name FROM channels c
+             WHERE c.workspace_id = $1 AND c.kind = 'public' AND NOT c.is_archived
+               AND c.id IN (SELECT jsonb_array_elements_text(COALESCE(w.settings->'defaultChannelIds', '[]'::jsonb))
+                            FROM workspaces w WHERE w.id = $1)`,
+            [input.workspaceId],
+          )
+        : wanted.length
+          ? await query<{ id: string; name: string }>(
+              `SELECT id, name FROM channels
+               WHERE workspace_id = $1 AND kind = 'public' AND name = ANY($2::text[])`,
+              [input.workspaceId, wanted],
+            )
+          : [];
     const missing = wanted.filter((name) => !channels.some((channel) => channel.name === name));
     if (missing.length) return { ok: false, reason: "unknown_channels", names: missing };
 

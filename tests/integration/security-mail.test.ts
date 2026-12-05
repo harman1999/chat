@@ -116,7 +116,8 @@ describe.skipIf(!up)("security emails", () => {
     });
   });
 
-  describe("alerts to administrators", () => {
+  // Each of these locks accounts on purpose (ten failed password hashes apiece) and waits for mail: 25-30 s alone, so the default 30 s was luck.
+  describe("alerts to administrators", { timeout: 90_000 }, () => {
     const admins = [OWNER.email];
 
     it("are NOT sent for one lockout (usually a typo)", async () => {

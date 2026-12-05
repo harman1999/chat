@@ -65,6 +65,35 @@ jobs:
           echo "--- build ---";  tail -60 .next-test-build.log || true
           echo "--- server ---"; tail -120 .next-test-server.log || true
 
+  # What the integration tests cannot see: the pages as a real browser draws and runs them. A Chromium against a
+  # production build, the gateway, Postgres and Redis (`npm run test:e2e`, the same stack as the integration tests,
+  # with a build of its own that points at the gateway). Traces and screenshots of a failure are kept.
+  e2e:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        run: npm run test:e2e
+      - name: Keep the traces of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failures
+          path: |
+            test-results/
+            .next-test-server.log
+            .next-test-ws.log
+          retention-days: 7
+
   # A backup is only worth anything if it restores. This takes one, destroys the
   # database and the files, and restores them.
   backup-restore:

@@ -183,6 +183,7 @@ status line means, the log files, and a troubleshooting table.
 | `node tests/load/load.mjs` | Load test: 500 simulated people sign in, connect, open the app, chat and survive a gateway restart, against a real production stack; reports latency, delivery and CPU/memory (`tests/load/README.md`; not part of CI). | Docker, ~15 min |
 | `npm run test:integration` | Integration tests against a real production build, Postgres, Redis and a mail catcher — see Testing |
 | `npm run test:backup` | Backup and restore drill: destroys a throwaway database and recovers it |
+| `npm run test:e2e` | Browser tests: a real Chromium against the production build (first time: `npx playwright install chromium`) |
 | `npm run test:offsite` | Off-site copy: encrypted upload, read-back, trimming, fetch with the right and wrong key, alerts |
 | `npm run db:up` / `db:down` | Start / stop Postgres and Redis |
 | `npm run db:migrate` | Apply pending migrations |
@@ -627,10 +628,14 @@ Three layers, each answering a different question.
 |---|---|---|
 | `npm test` | The pure rules: two-factor (RFC 6238 test vectors, replay window), who may act on whom, session-token hashing, the script policy, colour contrast, password hashing and legacy hashes, private-address blocking, upload sniffing, input validation, escaping in emails, request-body limits, start-up safety checks, client-address handling. About 170 tests, 2 seconds. | nothing |
 | `npm run test:integration` | The real application, over HTTP: sign-in, sessions, lockout and unlock, two-factor end to end, password reset, security emails and admin alerts (read from a mail catcher), who may do what (including escalation attempts and a second workspace), uploads that must not run as the app, cross-origin and oversized requests, security headers and nonces, preferences, health, first-run setup — and a **route-surface test** that walks every route in the source tree and checks it refuses an anonymous caller (and every `/admin` route an ordinary member), so a route added later without a login check fails the build. About 270 tests plus about 200 generated route checks, 5 minutes (most of it the build and starting the directory). | Docker |
+| `npm run test:e2e` | What only a browser sees: a real Chromium against the production build, the gateway, Postgres and Redis. Signing in and out (and that the form starts empty and shows one plain message for a wrong password), sending a message and finding it after a reload, **live delivery and "is typing" between two browsers**, markup in a message shown as text with nothing executed, **every screen loading with no script error, no failed request and no Content-Security-Policy violation**, who is offered Administration (and that typing its address as a member shows nothing), deactivating a person while they are signed in, a phone-sized screen with no sideways scrolling, and the installable app's manifest, icons and offline page. | Docker, Chromium |
 | `npm run test:backup` | A backup restores: takes one, destroys the database and the files, restores them, and checks people, files (byte for byte), schema and that everyone is signed out; also that a damaged or unmigrated dump is refused. | Docker |
 | `npm run test:offsite` | The off-site copy works: files reach the remote only encrypted, are read back and compared, old sets are trimmed, a fetch with the right key restores a verified set (the wrong key does not), a damaged set is reported without blocking newer ones, and a failed job raises an alert. | Docker |
 
-`npm run test:all` runs all of them.
+`npm run test:all` runs the unit, integration, backup, off-site and preflight tests; `npm run test:e2e` is separate because it needs a browser
+(`npx playwright install --with-deps chromium` once). It uses the same throwaway stack as the integration tests, with its own build in `.next-e2e` that points at
+the gateway. Never run `playwright test` directly: the specs create accounts and refuse to start unless the runner started them. On a failure, open the trace:
+`npx playwright show-trace test-results/<test>/trace.zip`.
 
 **The integration tests also start the live-connection gateway** (`:3399`, with a one-second heartbeat instead of 30 s so a
 signed-out connection closes quickly) and use two stand-ins: a fake OpenID Connect provider

@@ -42,7 +42,7 @@ export function LoginForm({
   /** From `?sso_error=` after a failed single sign-on attempt. */
   ssoError?: string;
 }) {
-  const [email, setEmail] = useState("harman.singh@northwind.io");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(ssoError ? (SSO_ERRORS[ssoError] ?? SSO_ERRORS.failed) : null);

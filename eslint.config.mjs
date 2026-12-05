@@ -17,6 +17,10 @@ const eslintConfig = defineConfig([
     "dist/**",
     // The integration tests' own build and file storage.
     ".next-test/**",
+    // The browser tests' own build, and what a Playwright run leaves behind.
+    ".next-e2e/**",
+    "test-results/**",
+    "playwright-report/**",
     ".tmp-test-storage/**",
   ]),
   {

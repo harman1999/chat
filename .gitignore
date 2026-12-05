@@ -94,3 +94,6 @@ Thumbs.db
 
 # credentials for off-site backup copies
 /offsite.env
+/.next-e2e/
+/test-results/
+/playwright-report/

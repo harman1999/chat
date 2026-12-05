@@ -42,9 +42,36 @@ export function useRealtimeBridge() {
       }, 500);
     };
 
+    // People coming and going: the status next to a name, in the member lists and on the signed-in
+    // person's own account button (which read "Offline" until a reload, because the page asks before the
+    // live connection has marked them online). Bursts are folded into one refetch.
+    let presenceTimer: ReturnType<typeof setTimeout> | undefined;
+    const refreshPresence = () => {
+      clearTimeout(presenceTimer);
+      presenceTimer = setTimeout(() => {
+        void queryClient.invalidateQueries({ queryKey: ["current-user"] });
+        void queryClient.invalidateQueries({ queryKey: ["users"] });
+        void queryClient.invalidateQueries({ queryKey: ["channel-members"] });
+      }, 400);
+    };
+
     const unsubscribes = [
+      realtimeClient.on("user.online", refreshPresence),
+      realtimeClient.on("user.offline", refreshPresence),
       realtimeClient.on<Message>("message.created", ({ payload }) => {
-        if (payload.threadRootId) store().addReply(payload.threadRootId, payload);
+        // The sender is told about their own message too, and that can arrive before the reply to the request
+        // that sent it. Both would then be on screen — the grey pending copy and the real one — until the reply
+        // lands. Recognise the pending copy (same channel, author, text and thread) and swap it now.
+        const pending = Object.values(store().byId).find(
+          (candidate) =>
+            candidate.id.startsWith("pending_") &&
+            candidate.channelId === payload.channelId &&
+            candidate.authorId === payload.authorId &&
+            candidate.body === payload.body &&
+            (candidate.threadRootId ?? null) === (payload.threadRootId ?? null),
+        );
+        if (pending) store().replaceOptimistic(pending.id, payload);
+        else if (payload.threadRootId) store().addReply(payload.threadRootId, payload);
         else store().upsert(payload);
         store().setTyping(payload.channelId, payload.authorId, false);
         refreshCounts();
@@ -107,6 +134,7 @@ export function useRealtimeBridge() {
 
     return () => {
       clearTimeout(countsTimer);
+      clearTimeout(presenceTimer);
       unsubscribes.forEach((unsubscribe) => unsubscribe());
     };
   }, [queryClient]);

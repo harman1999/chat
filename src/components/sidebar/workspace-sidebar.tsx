@@ -49,11 +49,14 @@ export function WorkspaceSidebar({
   const channelsQuery = useQuery({
     queryKey: ["channels", workspaceId],
     queryFn: () => channelService.listChannels(workspaceId),
+    // The workspace id arrives a moment after the first render; without this the request goes out with no id and is a 404.
+    enabled: Boolean(workspaceId),
   });
 
   const dmQuery = useQuery({
     queryKey: ["dms", workspaceId],
     queryFn: () => channelService.listDirectMessages(workspaceId),
+    enabled: Boolean(workspaceId),
   });
 
   // Channels that belong to a team sit under that team's name, so what a team

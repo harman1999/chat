@@ -58,6 +58,13 @@ export WS_PORT=3399
 # The gateway's log, which the gateway tests read to be sure it never crashed.
 export TEST_WS_LOG="$PWD/.next-test-ws.log"
 export NEXT_DIST_DIR=.next-test
+# E2E=1 (npm run test:e2e) runs the browser tests instead of the integration tests, on the same throwaway
+# stack. They need the live connection, which is baked into the browser bundle at build time, so they get
+# a build of their own (.next-e2e) that points at the gateway; the integration build is left alone.
+if [ -n "${E2E:-}" ]; then
+  export NEXT_DIST_DIR=.next-e2e
+  export NEXT_PUBLIC_WS_URL=ws://localhost:$WS_PORT
+fi
 export NEXT_TELEMETRY_DISABLED=1
 export TEST_BASE_URL=http://localhost:$PORT
 export TEST_MAILPIT_URL=http://localhost:8027
@@ -78,7 +85,7 @@ $COMPOSE up -d --wait >/dev/null || { echo "could not start the test containers"
 echo "▸ applying migrations"
 npm run --silent db:migrate || exit 1
 
-if [ -z "${SKIP_BUILD:-}" ] || [ ! -d .next-test ]; then
+if [ -z "${SKIP_BUILD:-}" ] || [ ! -d "$NEXT_DIST_DIR" ]; then
   echo "▸ building the app (production mode)"
   npm run --silent build > .next-test-build.log 2>&1 || { tail -30 .next-test-build.log; exit 1; }
 fi
@@ -106,7 +113,15 @@ done
 curl -fs "http://localhost:$WS_PORT/health" >/dev/null || { echo "the gateway did not start:"; cat .next-test-ws.log; exit 1; }
 
 echo "▸ running the tests"
-npx vitest run --project integration "$@"
+if [ -n "${E2E:-}" ]; then
+  # The integration tests make their own workspace in a global setup; the browser tests are started by
+  # Playwright, which cannot load that, so the same workspace and owner are made here.
+  node_modules/.bin/tsx scripts/bootstrap.ts --workspace "Helix Test" --email owner@test.helix.invalid \
+    --name "Test Owner" --password owner-test-password-1 >/dev/null || { echo "could not create the test workspace"; exit 1; }
+  npx playwright test "$@"
+else
+  npx vitest run --project integration "$@"
+fi
 STATUS=$?
 [ $STATUS -eq 0 ] || { echo; echo "── app log (tail) ──"; tail -25 .next-test-server.log; echo "── gateway log (tail) ──"; tail -15 .next-test-ws.log; }
 exit $STATUS

@@ -76,10 +76,12 @@ export function useConversationMap(): Record<ID, Channel> {
   const channels = useQuery<Channel[]>({
     queryKey: ["channels", workspaceId],
     queryFn: () => channelService.listChannels(workspaceId),
+    enabled: Boolean(workspaceId),
   });
   const dms = useQuery<Channel[]>({
     queryKey: ["dms", workspaceId],
     queryFn: () => channelService.listDirectMessages(workspaceId),
+    enabled: Boolean(workspaceId),
   });
 
   return useMemo(() => {
