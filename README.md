@@ -392,6 +392,23 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d --bui
 3. Fill in `SMTP_*` and `MAIL_FROM`, or password reset, invitations and security emails are off.
 4. Build needs internet access (the web app fetches its fonts from Google while building).
 
+**Check the configuration first.** `scripts/preflight.sh` reads `.env.production` and reports everything wrong at once,
+in plain words, before anything is built (`setup-production.sh` runs it for you and stops on a problem):
+
+- **Fails** (blocks the deploy): a domain that cannot get a certificate (`localhost`, `example.com`, an IP address),
+  `PUBLIC_URL` not `https://` or on a different host from `SITE_ADDRESS`, `PUBLIC_WS_URL` not `wss://…/ws`, a missing,
+  short, default or reused `POSTGRES_PASSWORD` / `ENCRYPTION_SECRET`, a database password containing characters that break
+  the database address (`/ @ : # %`), `TRUSTED_PROXY_HOPS=0` (everyone would appear to come from the proxy, so lockouts and
+  rate limits would hit all people together), off-site copies without an encryption key, mock mode on.
+- **Warns** (decide on purpose): no mail server (no password reset or security emails), no off-site copies, no alert
+  webhook, `TRUSTED_PROXY_HOPS` other than 1 with the bundled Caddy, a key rotation left on, the private-address and insecure-LDAP
+  switches, a scanner configured but not started, a world-readable `.env.production`.
+- `--online` also checks that the domain resolves and the mail server answers; `--live` probes the running site over HTTPS
+  (valid certificate and days left, http→https redirect, HSTS, the Content-Security-Policy, readiness of the app, database and
+  Redis, that `/ws` reaches the gateway, that the metrics are not public). `--strict` makes warnings fail, for automation.
+  It prints no secret and talks only to your own domain and mail server. The app also refuses to start on the worst of these
+  (see below); this tells you before you build.
+
 **First start: create the workspace and its owner.** A new database has the tables but
 no workspace, roles or people, so nobody can sign in yet (the demo seed refuses to run in
 production). Once the stack is up:

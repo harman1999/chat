@@ -35,6 +35,8 @@ jobs:
         run: npx tsc --noEmit
       - name: Unit tests
         run: npm test
+      - name: Production configuration checklist (preflight)
+        run: npm run test:preflight
       # Production dependencies only; the remaining findings are in lint tooling.
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
