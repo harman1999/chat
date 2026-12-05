@@ -90,3 +90,6 @@ Thumbs.db
 /.next-test-build.log
 /.next-test-server.log
 /.next-test-push/
+
+# credentials for off-site backup copies
+/offsite.env

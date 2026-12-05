@@ -31,21 +31,13 @@ npm install
 cp .env.example .env.local     # defaults work as-is for local development
 npm run db:up                  # Postgres + Redis in Docker, waits for health
 npm run db:migrate             # applies server/db/migrations/*.sql in order
-npm run db:seed                # loads the demo workspace
+npm run bootstrap -- --workspace "Acme" --email you@acme.com --name "Your Name" --password "a long password"
 npm run dev:all                # web on :3000, WebSocket gateway on :3101
 ```
 
-Open <http://localhost:3000> and sign in:
-
-| | |
-|---|---|
-| Email | `harman.singh@northwind.io` |
-| Password | `helix-demo-password` |
-
-Every seeded account shares that password. Wiping the database leaves only the
-owner account, which is the way to try a fresh setup. `alice.johnson@northwind.io` is an
-administrator and `bob.smith@northwind.io` an ordinary member — useful for
-seeing the permission boundaries from both sides.
+Open <http://localhost:3000> and sign in with the owner account you created with
+`npm run bootstrap`. More people can be added under Administration → Users, or with
+`npm run create-user`.
 
 ### Prerequisites
 
@@ -191,6 +183,7 @@ status line means, the log files, and a troubleshooting table.
 | `node tests/load/load.mjs` | Load test: 500 simulated people sign in, connect, open the app, chat and survive a gateway restart, against a real production stack; reports latency, delivery and CPU/memory (`tests/load/README.md`; not part of CI). | Docker, ~15 min |
 | `npm run test:integration` | Integration tests against a real production build, Postgres, Redis and a mail catcher — see Testing |
 | `npm run test:backup` | Backup and restore drill: destroys a throwaway database and recovers it |
+| `npm run test:offsite` | Off-site copy: encrypted upload, read-back, trimming, fetch with the right and wrong key, alerts |
 | `npm run db:up` / `db:down` | Start / stop Postgres and Redis |
 | `npm run db:migrate` | Apply pending migrations |
 | `npm run db:seed` | Load the demo workspace (idempotent) |
@@ -550,6 +543,57 @@ backup. Sets are kept 14 days (the newest three are never removed).
 - **Development stack:** `PG_DOCKER_CONTAINER=helix-postgres scripts/backup.sh` (and
   `restore.sh --drill`) work against `docker-compose.yml` and `./.storage`.
 
+### Off-site copies
+
+Set `OFFSITE_REMOTE` and the `backup` service copies every finished set off the machine at 03:00 UTC
+(30 minutes after the backup), **encrypted first** with [age](https://age-encryption.org). Anything with
+rclone support works as the destination: S3 and compatible (Backblaze B2, Wasabi, MinIO, R2), SFTP, Google Drive, Azure…
+
+1. **Make a key pair, once, on your own computer** (not the server): `age-keygen -o helix-backup.key`. It prints the
+   public key (`age1…`). Put the public key in `.env.production` as `OFFSITE_AGE_RECIPIENT`.
+   **Keep `helix-backup.key` somewhere else** (password manager, a safe): it is the only thing that opens the copies.
+   The server holds only the public key, so someone who breaks into it cannot read old backups. Without the key
+   the copies are useless; sets are never sent unencrypted (the script refuses).
+2. **Describe the destination** in `.env.production`: `OFFSITE_REMOTE=offsite:my-bucket/helix`, and give rclone its
+   credentials in `offsite.env` next to the compose file (not committed). The remote is always called `offsite`:
+
+   ```
+   # S3-compatible
+   RCLONE_CONFIG_OFFSITE_TYPE=s3
+   RCLONE_CONFIG_OFFSITE_PROVIDER=Other          # AWS, Backblaze, Wasabi, Cloudflare… (see rclone docs)
+   RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID=…
+   RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY=…
+   RCLONE_CONFIG_OFFSITE_ENDPOINT=https://s3.example.com
+   # or SFTP to a second host
+   RCLONE_CONFIG_OFFSITE_TYPE=sftp
+   RCLONE_CONFIG_OFFSITE_HOST=backup.example.com
+   RCLONE_CONFIG_OFFSITE_USER=helix
+   RCLONE_CONFIG_OFFSITE_KEY_FILE=…
+   ```
+
+   Give the credentials **write, read, list and delete** on that one bucket or folder and nothing else (delete is
+   needed to trim old sets; for ransomware resistance turn on bucket versioning or object lock on the provider side).
+3. **Test it.** Start the service (`docker compose -f docker-compose.prod.yml --env-file .env.production up -d backup`), then
+   `docker compose -f docker-compose.prod.yml exec backup sh -c '. /etc/backup.env; /scripts/offsite.sh --check'`.
+   It writes, reads back and deletes a small encrypted file on the remote. The first real copy happens at 03:00 UTC, or
+   run `… exec backup sh -c '. /etc/backup.env; /scripts/run-job.sh offsite /scripts/offsite.sh'` to send now.
+
+Each copy is read back from the remote and compared before it counts, and a set only counts as complete once its
+checksum file (uploaded last) is there. The newest `OFFSITE_KEEP` (default 30) sets are kept remotely.
+
+**Getting a backup back** (the machine is gone): on a new host with Helix installed, run
+`AGE_IDENTITY=/path/to/helix-backup.key scripts/offsite.sh --fetch [TIME]` (with the same `OFFSITE_REMOTE` and
+`RCLONE_CONFIG_OFFSITE_*` set, and rclone and age installed). It downloads, decrypts and verifies a set into `BACKUP_DIR`;
+then continue with `scripts/restore.sh --yes` as above. `scripts/offsite.sh --list` shows what the remote holds.
+Practise this once; it is the real recovery path.
+
+**Alerts.** Every scheduled job (backup, weekly restore drill, off-site copy) runs through `scripts/run-job.sh`: a failure
+writes `JOB FAILED: …` to the log and, with `ALERT_WEBHOOK` set (a Slack-style incoming webhook; also works with
+Mattermost, Discord's `/slack` URL and most alerting tools), posts it there. The next success posts "recovered", so a
+quiet channel means all is well. A daily `backup-watch` (08:00 UTC) also raises an alert if no new backup, or no new
+off-site copy, has appeared for `OFFSITE_MAX_AGE_HOURS` (36) — it catches the case where the scheduler itself has died, which a
+job's own error report cannot.
+
 ## Testing
 
 Three layers, each answering a different question.
@@ -559,8 +603,9 @@ Three layers, each answering a different question.
 | `npm test` | The pure rules: two-factor (RFC 6238 test vectors, replay window), who may act on whom, session-token hashing, the script policy, colour contrast, password hashing and legacy hashes, private-address blocking, upload sniffing, input validation, escaping in emails, request-body limits, start-up safety checks, client-address handling. About 170 tests, 2 seconds. | nothing |
 | `npm run test:integration` | The real application, over HTTP: sign-in, sessions, lockout and unlock, two-factor end to end, password reset, security emails and admin alerts (read from a mail catcher), who may do what (including escalation attempts and a second workspace), uploads that must not run as the app, cross-origin and oversized requests, security headers and nonces, preferences, health, first-run setup — and a **route-surface test** that walks every route in the source tree and checks it refuses an anonymous caller (and every `/admin` route an ordinary member), so a route added later without a login check fails the build. About 270 tests plus about 200 generated route checks, 5 minutes (most of it the build and starting the directory). | Docker |
 | `npm run test:backup` | A backup restores: takes one, destroys the database and the files, restores them, and checks people, files (byte for byte), schema and that everyone is signed out; also that a damaged or unmigrated dump is refused. | Docker |
+| `npm run test:offsite` | The off-site copy works: files reach the remote only encrypted, are read back and compared, old sets are trimmed, a fetch with the right key restores a verified set (the wrong key does not), a damaged set is reported without blocking newer ones, and a failed job raises an alert. | Docker |
 
-`npm run test:all` runs all three.
+`npm run test:all` runs all of them.
 
 **The integration tests start a real OpenLDAP directory** (with its own throwaway certificates) for the LDAP sign-in tests, and **run a production build** on `:3300` (`NEXT_DIST_DIR=.next-test`, so it
 can sit next to your dev server on `:3000`), against a private Postgres (`:5435`), Redis

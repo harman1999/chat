@@ -1,6 +1,6 @@
 # Pending tasks — what Helix lacks
 
-Started 2026-11-12, last updated 2026-12-04. Not every item was re-checked against
+Started 2026-11-12, last updated 2026-12-05. Not every item was re-checked against
 the code, so confirm before starting one. `[x]` = done, `[ ]` = still to do.
 
 ## 1. Before real users (production readiness)
@@ -10,7 +10,7 @@ public or enterprise launch. Do these first, in this order.
 
 - [x] **Deployment path** — done 2026-12-04. `Dockerfile` (standalone web build, bundled gateway and tools, non-root), `docker-compose.prod.yml` (Caddy HTTPS front on 80/443, web, ws, migrate-before-start, Postgres, Redis, capped logs), `Caddyfile`, `.env.production.example`, `/api/v1/health`, Prometheus metrics, `scripts/bootstrap.ts` for the first workspace and owner. Ported from `production-hardening` by hand rather than merged (that branch split off long before the security work). Tested end to end on a throwaway stack. README → Deploying to production.
 - [x] **Backups with a tested restore** — done 2026-12-04. `scripts/backup.sh` / `restore.sh`, nightly `backup` service, weekly automatic restore drill, real restore tested (database and files destroyed, then recovered). README → Backups and restore.
-- [ ] **Off-site copies.** Backups land in `BACKUP_PATH` on the same machine. Automate copying them elsewhere (rclone / S3 / second host) and encrypt them; today that is a manual step. Also alert when a backup or a drill fails (it is only in the container log).
+- [x] **Off-site copies** — done 2026-12-05. Each backup is encrypted with `age` (public key only on the server) and copied with rclone to any S3 / SFTP / cloud remote, read back and compared, trimmed to `OFFSITE_KEEP` sets; `offsite.sh --fetch` brings one back with the private key. Every scheduled job runs through `run-job.sh`, which posts failures (and recovery) to `ALERT_WEBHOOK`; a daily `backup-watch` alerts when backups or copies stop arriving. `npm run test:offsite` (in CI). README → Off-site copies. **Still yours to do:** pick a destination, make the key pair, run `--check` against it, and practise one `--fetch` restore on a real remote (tested here against a folder, not a real S3/SFTP service).
 - [x] Structured JSON logging with request ids, secret masking, and a request log for errors and slow calls — done 2026-12-05 (README → Logs)
 - [ ] **A real run on the target host**: real domain and certificate, real SMTP, then the mail tests (see "Security emails").
 - [x] **Automated tests and CI** — done 2026-12-04, at your request (they were removed on purpose on 2026-11-12). ~120 unit tests, ~150 integration tests against a real production build, a backup-restore drill, and `.github/workflows/ci.yml` (lint, types, unit, audit, integration, backup drill, image build). Break-it checks: five deliberate regressions were all caught. README → Testing.
