@@ -51,7 +51,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     const body = (await response.json().catch(() => null)) as Partial<ApiError> | null;
     const error: ApiError = {
       code: body?.code ?? `http_${response.status}`,
-      message: body?.message ?? response.statusText ?? "Request failed",
+      // The proxy's own rate limit answers 429 with no body (and HTTP/2 has no status text).
+      message: body?.message || (response.status === 429 ? "Too many attempts. Wait a minute and try again." : response.statusText) || "Request failed",
       status: response.status,
       details: body ?? undefined,
     };

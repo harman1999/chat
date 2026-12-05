@@ -98,6 +98,10 @@ jobs:
           docker compose -f docker-compose.test.yml config --quiet
       - name: Build the production image
         run: docker build --build-arg NEXT_PUBLIC_WS_URL=wss://chat.example.com/ws -t helix-ci:latest .
+      - name: Build Caddy with the rate limit and validate the Caddyfile
+        run: |
+          docker build -t helix-caddy-ci caddy
+          docker run --rm -e SITE_ADDRESS=chat.example.com -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" helix-caddy-ci caddy validate --config /etc/caddy/Caddyfile
       - name: The image carries what the stack runs
         run: |
           docker run --rm --entrypoint sh helix-ci:latest -c '

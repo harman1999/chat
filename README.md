@@ -410,6 +410,14 @@ database.) Add everyone else in Administration → Users, by invitation, or with
 **Good to know**
 - Secrets are read when the server *starts*, not when it is built, and a start with a missing, placeholder or short secret, an `http://` `PUBLIC_URL`, or the default database password is **refused** (`server/lib/production-check.ts`).
 - `PUBLIC_WS_URL` and `PUBLIC_API_URL` are baked into the browser bundle: changing either means `up -d --build`.
+- **Sign-in flood limit at the proxy.** Caddy (built with a rate-limit module, `caddy/Dockerfile`; the first `up --build` needs internet for that)
+  lets each client address make `AUTH_RATE_LIMIT` (default 60) a minute of sign-in, second-step, password-reset, passkey and
+  single sign-on requests, and answers `429` with `Retry-After` beyond that, before the request reaches the app. Password hashing is
+  deliberately expensive (about 10 a second), so without this a flood of sign-ins from one address could keep everyone else from
+  signing in. Reading the session, signing out and the SAML metadata are not counted. It adds to the app's own account lockout and
+  limits. The count is per connection address, so it is only right when Caddy faces the internet directly; behind a load balancer,
+  change `{remote_host}` in the `Caddyfile` to the header it sets. A flood from *many* addresses is not stopped by this, only by
+  your provider's DDoS protection or a CDN.
 - `TRUSTED_PROXY_HOPS` is `1` because Caddy is the one proxy in front; it discards any `X-Forwarded-For` a client sends. With your own proxy, set it to the real number.
 - Health: `GET /api/v1/health` (liveness) and `/api/v1/health?ready=1` (checks Postgres and Redis); the gateway answers `/health`. Prometheus text metrics, for an administrator or bot token: `/api/v1/admin/metrics/prometheus`.
 - Logs are capped (10 MB x 5 per container) so they cannot fill the disk.

@@ -24,7 +24,7 @@ public or enterprise launch. Do these first, in this order.
 - [x] `ENCRYPTION_SECRET` rotation: versioned ciphertext, `ENCRYPTION_SECRET_PREVIOUS`, and `rotate-secrets` to re-encrypt — done 2026-12-05 (README → Rotating ENCRYPTION_SECRET)
 - [x] Password check: common words (with substitutions), runs/repeats/digits-only, own name/email — always on; breached-password lookup (Have I Been Pwned, k-anonymity) optional with `PASSWORD_BREACH_CHECK=hibp` — done 2026-12-05
 - [x] Malware scanning of uploads with ClamAV (`--scan`; refuses when the scanner is down unless told otherwise), plus a real "block programs and scripts" rule; the storage page no longer has decorative switches — done 2026-12-05. Still open: rescanning files already stored; scanning profile photos/logos (they must be real images).
-- [ ] Rate-limit `/api/v1/auth/*` at the proxy as well (a flood of sign-ins can use up hashing capacity).
+- [x] Rate-limit `/api/v1/auth/*` at the proxy — done 2026-12-05. Caddy is built with a rate-limit module (`caddy/Dockerfile`); each client address gets `AUTH_RATE_LIMIT` (60) a minute on sign-in, second step, reset, passkey and SSO endpoints, then `429` + `Retry-After`; the sign-in form shows a readable message. Tested against the real Caddyfile (limit applies, `/auth/me` and pages unaffected, resets after a minute) and the Caddyfile is validated in CI. Still open: attacks from many addresses need provider/CDN protection, and the limit has not been tried behind a real load balancer.
 - [x] Re-run `npm audit --omit=dev` before each release — now a CI step (fails on high). First run found `ws` (gateway library); fixed 2026-12-04. 0 production issues; moderate ones remain in ESLint tooling only.
 
 ## 2. Sign-in and security

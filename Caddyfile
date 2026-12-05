@@ -10,8 +10,32 @@
 # throws away any X-Forwarded-For a client sends and writes the address it really
 # saw, which is what lets the app trust the last entry.
 
+{
+	# The rate_limit directive comes from the module built in caddy/Dockerfile.
+	order rate_limit before basic_auth
+}
+
 {$SITE_ADDRESS:localhost} {
 	encode zstd gzip
+
+	# Sign-in endpoints are expensive on purpose (password hashing, ~10 a second in all),
+	# so a flood of them could keep real people from signing in. Each client address gets
+	# AUTH_RATE_LIMIT of them a minute; past that Caddy answers 429 itself and the app
+	# never sees the request. This is on top of the app's own per-account lockout and
+	# limits, not instead of them. Reading the session (/auth/me), signing out and the
+	# SAML metadata are not counted. Offices behind one shared address: raise the number.
+	# {remote_host} is the connection Caddy sees, which is the real client only when Caddy
+	# is the first thing facing the internet; behind a load balancer, key on the header it sets.
+	rate_limit {
+		zone auth {
+			match {
+				path /api/v1/auth/login /api/v1/auth/forgot-password /api/v1/auth/reset-password /api/v1/auth/two-factor/* /api/v1/auth/passkey/* /api/v1/auth/sso/* /api/v1/auth/saml/start /api/v1/auth/saml/acs
+			}
+			key    {remote_host}
+			events {$AUTH_RATE_LIMIT:60}
+			window 1m
+		}
+	}
 
 	# The live connection (WebSocket). NEXT_PUBLIC_WS_URL is wss://<domain>/ws.
 	@socket path /ws /ws/*

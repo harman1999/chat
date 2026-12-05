@@ -66,7 +66,7 @@ run from a scratch folder.
 ## Remaining risks / recommendations
 
 - ~~`script-src` allows inline scripts~~ — fixed 2026-11-14: per-request nonce + `'strict-dynamic'` (`src/proxy.ts`, `src/lib/csp.ts`). `style-src` allowed inline (React `style` attributes) — also fixed 2026-12-05: production allows no inline style elements or attributes except a few fixed hashes (README → Security → Content Security Policy; checked on every page by `tests/integration/csp-styles.test.ts`).
-- Expensive password hashing means a distributed attacker can saturate sign-in capacity (~10/s) and delay legitimate sign-ins; rate-limit `/api/v1/auth/*` at the proxy too.
+- Expensive password hashing means a distributed attacker can saturate sign-in capacity (~10/s) and delay legitimate sign-ins; rate-limit `/api/v1/auth/*` at the proxy too. (Done 2026-12-05: Caddy limits each address, `AUTH_RATE_LIMIT` a minute; many-address floods still need provider-level protection.)
 - Until each person signs in once after the hashing upgrade, an old-hash account answers a wrong password ~40 ms slower than an unknown address.
 - Two-factor sign-in was added afterwards (2026-11-14, README → Two-factor sign-in). Account lockout and security-event emails were added the same day (README → Security emails and account lockout).
 - Set `TRUSTED_PROXY_HOPS` correctly in production; too high lets clients choose their address.
