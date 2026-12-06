@@ -26,6 +26,19 @@ export async function query<T extends QueryResultRow>(
   return result.rows;
 }
 
+/**
+ * The database is too busy to hand out a connection (every one in the pool is in use and the wait ran
+ * out), or is restarting or unreachable: a moment of trouble, not a bug. Request handlers answer these
+ * with a retryable 503 rather than a 500, so clients back off instead of reporting a failure.
+ */
+export function isDatabaseBusy(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { message = "", code = "" } = error as { message?: string; code?: string };
+  // pg-pool's own wait timeout; 53300 too many connections, 57P01/57P03 shutting down / starting up
+  if (/timeout exceeded when trying to connect|Connection terminated|remaining connection slots|the database system is (starting up|shutting down)/i.test(String(message))) return true;
+  return /^(53300|57P01|57P03|ECONNREFUSED|ECONNRESET)$/.test(String(code));
+}
+
 /** Returns the first row, or null — the common shape for lookups by id. */
 export async function queryOne<T extends QueryResultRow>(
   text: string,

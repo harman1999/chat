@@ -5,6 +5,7 @@ import { BusyError } from "./busy";
 import { clientIpFromHeaders } from "./client-ip";
 import { log, requestLogging, safePath } from "./log";
 import { increment, logThrottled } from "./metrics";
+import { isDatabaseBusy } from "../db/client";
 import { isRedisUnavailable } from "./redis";
 import { consume, DEFAULT_RULE, type RateLimitRule } from "./rate-limit";
 import { discardBody, readBytes } from "./body";
@@ -123,6 +124,12 @@ export function handler<A extends unknown[]>(
         increment("redis.unavailable", "request");
         logThrottled("redis-unavailable-request", 60_000, () => `[redis] unreachable while handling a request: ${String(error)}`);
         return problem(503, "unavailable", "This is temporarily unavailable. Please try again in a minute.", { "Retry-After": "10" });
+      }
+      // Every database connection busy for too long, or the database restarting: retryable, not a bug.
+      if (isDatabaseBusy(error)) {
+        increment("database.busy", "request");
+        logThrottled("database-busy-request", 30_000, () => `[db] no connection available while handling a request: ${error instanceof Error ? error.message : String(error)}`);
+        return problem(503, "busy", "The server is busy. Please try again in a moment.", { "Retry-After": "2" });
       }
       if (error instanceof UnauthorizedError) {
         return problem(401, "unauthorized", "Not signed in");

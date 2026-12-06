@@ -18,6 +18,7 @@ export type MetricName =
   | "ratelimit.degraded"
   | "ratelimit.unavailable"
   | "redis.unavailable"
+  | "database.busy"
   | "realtime.dropped"
   | "upload.scanned"
   | "upload.infected"
