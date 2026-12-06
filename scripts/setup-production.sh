@@ -260,7 +260,10 @@ fi
 step "Building and starting (the first build takes several minutes)"
 dc config -q || die "The compose file or $ENV_FILE has a problem (see above)."
 # The configuration checklist: stops here, before a long build, if something would break or be unsafe.
-if ! scripts/preflight.sh --env "$ENV_FILE"; then
+# A trial on this machine (--domain localhost) is allowed; the domain and certificate checks are warnings then.
+PREFLIGHT_ARGS=(--env "$ENV_FILE")
+[ "$DOMAIN" = "localhost" ] && PREFLIGHT_ARGS+=(--local)
+if ! scripts/preflight.sh "${PREFLIGHT_ARGS[@]}"; then
   die "Fix the problems above in $ENV_FILE and run this again (it keeps your secrets)."
 fi
 dc up -d --build

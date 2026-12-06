@@ -9,6 +9,8 @@
 #   scripts/preflight.sh --live                also: probe the running site over HTTPS (certificate,
 #                                              redirect, HSTS, readiness, the live connection)
 #   scripts/preflight.sh --strict              treat warnings as failures (for CI / automation)
+#   scripts/preflight.sh --local               a trial on this machine (SITE_ADDRESS=localhost): the domain and
+#                                              certificate checks become warnings. Never for a real deployment.
 #
 # Exit status: 0 = nothing blocking, 1 = at least one FAIL. A FAIL is something that would
 # break the deployment or leave it unsafe; a WARN is something you should have decided on.
@@ -21,14 +23,15 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-ENV_FILE=".env.production"; ONLINE=""; LIVE=""; STRICT=""
+ENV_FILE=".env.production"; ONLINE=""; LIVE=""; STRICT=""; LOCAL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --env) ENV_FILE=${2:?--env needs a file}; shift ;;
     --online) ONLINE=1 ;;
     --live) LIVE=1; ONLINE=1 ;;
     --strict) STRICT=1 ;;
-    -h|--help) sed -n 2,19p "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --local) LOCAL=1 ;;
+    -h|--help) sed -n 2,21p "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -71,7 +74,8 @@ SITE_HOST=${SITE%%:*}
 if [ -z "$SITE" ]; then fail "SITE_ADDRESS is not set (your domain, e.g. chat.example.com)"
 elif printf '%s' "$SITE" | grep -q '://\|/'; then fail "SITE_ADDRESS must be a bare domain (chat.example.com), not a URL"
 elif [ "$SITE_HOST" = localhost ] || printf '%s' "$SITE_HOST" | grep -Eq '^[0-9.]+$|(^|\.)example\.(com|org|net)$|\.local$|\.test$'; then
-  fail "SITE_ADDRESS is '$SITE', which cannot get a real certificate. Use the domain people will type."
+  if [ -n "$LOCAL" ]; then warn "SITE_ADDRESS is '$SITE': fine for a trial on this machine (a locally trusted certificate), not for a real deployment."
+  else fail "SITE_ADDRESS is '$SITE', which cannot get a real certificate. Use the domain people will type."; fi
 else ok "domain: $SITE"; fi
 if [ -z "$URL" ]; then fail "PUBLIC_URL is not set"
 elif ! printf '%s' "$URL" | grep -Eq '^https://'; then fail "PUBLIC_URL must start with https:// (it is used in emailed links and single sign-on); it is '$URL'"

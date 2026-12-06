@@ -57,6 +57,10 @@ warns() {
 
 bad "placeholder domain"            's/^SITE_ADDRESS=.*/SITE_ADDRESS=chat.example.com/'            "cannot get a real certificate"
 bad "localhost"                     's/^SITE_ADDRESS=.*/SITE_ADDRESS=localhost/'                    "cannot get a real certificate"
+# ...but a trial on this machine may use it (the load test and the README's local trial do).
+sed -E 's/^SITE_ADDRESS=.*/SITE_ADDRESS=localhost/; s#^PUBLIC_URL=.*#PUBLIC_URL=https://localhost#; s#^PUBLIC_WS_URL=.*#PUBLIC_WS_URL=wss://localhost/ws#' "$GOOD" > "$WORK/local.env"; chmod 600 "$WORK/local.env"
+scripts/preflight.sh --env "$WORK/local.env" --local >/dev/null 2>&1 && pass "--local lets a trial on localhost through" || fail "--local lets a trial on localhost through"
+scripts/preflight.sh --env "$WORK/local.env" >/dev/null 2>&1 && fail "localhost is still refused without --local" || pass "localhost is still refused without --local"
 bad "domain written as a URL"       's#^SITE_ADDRESS=.*#SITE_ADDRESS=https://chat.acme-corp.io#'    "bare domain"
 bad "http PUBLIC_URL"               's#^PUBLIC_URL=https#PUBLIC_URL=http#'                          "must start with https://"
 bad "PUBLIC_URL on another host"    's#^PUBLIC_URL=.*#PUBLIC_URL=https://other.acme-corp.io#'       "different host"
