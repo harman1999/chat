@@ -16,6 +16,7 @@ interface AttachmentRow {
   uploaded_by: string;
   channel_id: string | null;
   size_bytes: string;
+  scan_status: string | null;
 }
 
 /** Hard ceiling, independent of what the ticket declared. */
@@ -23,7 +24,7 @@ const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 async function load(id: string) {
   return queryOne<AttachmentRow>(
-    `SELECT storage_key, mime_type, name, uploaded_by, channel_id, size_bytes
+    `SELECT storage_key, mime_type, name, uploaded_by, channel_id, size_bytes, scan_status
      FROM attachments WHERE id = $1`,
     [id],
   );
@@ -38,6 +39,9 @@ export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id:
   if (attachment.uploaded_by !== user.id) {
     return problem(403, "forbidden", "This upload belongs to someone else");
   }
+
+  // One upload per reservation: a second PUT would replace a file others may already be reading.
+  if (await storage.exists(attachment.storage_key)) return problem(409, "already_uploaded", "This file was already uploaded");
 
   // The 50 MB cap at ticket time applies to a client-*declared* size, so the
   // bytes actually sent are counted as they arrive (a chunked body declares no
@@ -69,7 +73,14 @@ export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id:
 
   await storage.put(attachment.storage_key, data);
   // Record what actually landed, so storage totals reflect bytes on disk.
-  await query(`UPDATE attachments SET size_bytes = $2 WHERE id = $1`, [id, data.byteLength]);
+  // and whether it was actually scanned (not with the scanner off, or failing open), so a later rescan knows.
+  await query(
+    `UPDATE attachments SET size_bytes = $2,
+            scan_status = CASE WHEN $3::boolean THEN 'clean' END,
+            scanned_at  = CASE WHEN $3::boolean THEN now() END
+     WHERE id = $1`,
+    [id, data.byteLength, verdict.scanned],
+  );
   return noContent();
 }, { rateLimit: UPLOAD_RULE });
 
@@ -97,6 +108,11 @@ export const GET = handler(async (_request: Request, ctx: { params: Promise<{ id
     if (!member) return problem(403, "forbidden", "You cannot access this file");
   } else if (attachment.uploaded_by !== user.id) {
     return problem(403, "forbidden", "You cannot access this file");
+  }
+
+  // Flagged by a later scan (scripts/rescan-files.ts): kept for the administrator to look at, served to no one.
+  if (attachment.scan_status === "infected") {
+    return problem(403, "malware_detected", "This file was blocked because it appears to contain malware.");
   }
 
   if (!(await storage.exists(attachment.storage_key))) {

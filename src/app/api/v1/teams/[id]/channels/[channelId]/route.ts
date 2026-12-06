@@ -13,7 +13,7 @@ export const PUT = handler(async (request: Request, ctx: Ctx) => {
   await requirePermission(user.id, "p_team_manage");
   const { id, channelId } = await ctx.params;
 
-  const result = await teamsRepo.attachChannel(workspaceId, id, channelId);
+  const result = await teamsRepo.attachChannel(workspaceId, id, channelId, user.id);
   if (!result.ok) return problem(404, "not_found", "Team or channel not found");
 
   if (result.addedUserIds.length) {

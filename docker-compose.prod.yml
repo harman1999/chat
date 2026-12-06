@@ -49,6 +49,8 @@ x-app: &app
     SMTP_USER: ${SMTP_USER:-}
     SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     MAIL_FROM: ${MAIL_FROM:-Helix <no-reply@localhost>}
+    # A scraper's bearer secret for /api/v1/admin/metrics/prometheus (32+ characters; empty = off).
+    METRICS_TOKEN: ${METRICS_TOKEN:-}
     # Unset means blocked in production. Only set this if the integrations are
     # genuinely on the private network.
     OUTBOUND_ALLOW_PRIVATE: ${OUTBOUND_ALLOW_PRIVATE:-}

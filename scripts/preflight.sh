@@ -116,9 +116,17 @@ RL=$(get AUTH_RATE_LIMIT)
 if [ -n "$RL" ] && { ! is_int "$RL" || [ "$RL" -lt 1 ]; }; then fail "AUTH_RATE_LIMIT must be a positive whole number"; fi
 
 # ---------------------------------------------------------------------------------------
+MT=$(get METRICS_TOKEN)
+if [ -n "$MT" ] && [ "${#MT}" -lt 32 ]; then fail "METRICS_TOKEN is only ${#MT} characters; use 32 or more random ones (it is a password for the metrics endpoint), or leave it empty"; fi
+
 head_ "Mail"
 SMTP=$(get SMTP_HOST); PORT=$(get SMTP_PORT); SEC=$(get SMTP_SECURE); FROM=$(get MAIL_FROM)
-if [ -z "$SMTP" ]; then warn "SMTP_HOST is not set: password reset, invitations and security emails (new device, lockout) are OFF. People who forget a password cannot recover it."
+MAIL_OFF=$(get MAIL_DISABLED)
+if [ -z "$SMTP" ] && [ "$MAIL_OFF" = true ]; then
+  ok "mail is off on purpose (MAIL_DISABLED=true): nobody is emailed; an administrator resets passwords (Administration → People) and invitations are links to share"
+elif [ -n "$SMTP" ] && [ "$MAIL_OFF" = true ]; then
+  warn "MAIL_DISABLED=true but SMTP_HOST is set: remove one of them (mail is sent as long as SMTP_HOST is set)"
+elif [ -z "$SMTP" ]; then warn "SMTP_HOST is not set (to run without mail on purpose, set MAIL_DISABLED=true): password reset, invitations and security emails (new device, lockout) are OFF. People who forget a password cannot recover it."
 else
   ok "mail server: $SMTP:${PORT:-587}"
   is_int "${PORT:-587}" || fail "SMTP_PORT must be a number"

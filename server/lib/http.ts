@@ -9,6 +9,7 @@ import { isDatabaseBusy } from "../db/client";
 import { isRedisUnavailable } from "./redis";
 import { consume, DEFAULT_RULE, type RateLimitRule } from "./rate-limit";
 import { discardBody, readBytes } from "./body";
+import { oauthTokenMayWrite } from "./oauth-scope";
 import { ForbiddenError, UnauthorizedError } from "./session";
 
 // Re-exported: callers have always imported these from here.
@@ -101,6 +102,10 @@ export function handler<A extends unknown[]>(
       }
       if (incoming && !options.allowCrossOrigin && isCrossOriginChange(incoming)) {
         return problem(403, "cross_origin", "Requests from another origin are not allowed");
+      }
+      // An app that was only granted to read must not be able to change anything as the person who granted it.
+      if (incoming && !READ_ONLY_METHODS.has(incoming.method) && !(await oauthTokenMayWrite(incoming.headers.get("authorization")))) {
+        return problem(403, "insufficient_scope", "This token was only granted read access");
       }
       const rule = options.rateLimit === undefined ? DEFAULT_RULE : options.rateLimit;
       if (rule) {

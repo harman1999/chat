@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { query, queryOne, transaction } from "../db/client";
+import { storage } from "../lib/storage";
 import type { Attachment, Message, MessageKind, Paginated } from "../../src/types";
 
 export const MESSAGE_PAGE_SIZE = 40;
@@ -198,9 +199,12 @@ export const messagesRepo = {
       // Mentions are resolved server-side: the client sends text, never ids it
       // could forge. Usernames are unique only per workspace, so they resolve
       // in the channel's — "@alice" must not notify every Alice everywhere.
+      // And only people who are in the channel: a mention otherwise sends the first
+      // words of a private message (and a live alert) to someone who cannot read it.
       await client.query(
         `INSERT INTO message_mentions (message_id, user_id)
          SELECT $1, u.id FROM users u
+         JOIN channel_members cm ON cm.user_id = u.id AND cm.channel_id = $3
          WHERE u.username = ANY($2::text[])
            AND u.workspace_id = (SELECT workspace_id FROM channels WHERE id = $3)
          ON CONFLICT DO NOTHING`,
@@ -245,10 +249,15 @@ export const messagesRepo = {
   async remove(id: string, authorId: string): Promise<boolean> {
     const rows = await query<{ id: string }>(
       `UPDATE messages SET deleted_at = now(), body = ''
-       WHERE id = $1 AND author_id = $2 RETURNING id`,
+       WHERE id = $1 AND author_id = $2 AND deleted_at IS NULL RETURNING id`,
       [id, authorId],
     );
-    return rows.length > 0;
+    if (rows.length === 0) return false;
+    // Deleting a message deletes what it carried: otherwise the file stays downloadable by every
+    // member (Files tab, search, or the address) after someone removes a document posted by mistake.
+    const gone = await query<{ storage_key: string }>(`DELETE FROM attachments WHERE message_id = $1 RETURNING storage_key`, [id]);
+    await Promise.all(gone.map((file) => storage.remove(file.storage_key)));
+    return true;
   },
 
   async addReaction(id: string, userId: string, emoji: string, name: string): Promise<void> {

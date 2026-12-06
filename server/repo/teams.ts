@@ -214,12 +214,15 @@ export const teamsRepo = {
   async channels(
     workspaceId: string,
     teamId: string,
+    viewerId: string,
   ): Promise<{ id: string; name: string; kind: "public" | "private"; memberCount: number }[]> {
     const rows = await query<{ id: string; name: string; kind: "public" | "private"; member_count: number }>(
       `SELECT id, name, kind, member_count FROM channels
         WHERE team_id = $1 AND workspace_id = $2 AND kind IN ('public','private') AND NOT is_archived
+          -- a private channel's name and size are for its members only
+          AND (kind = 'public' OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = channels.id AND cm.user_id = $3))
         ORDER BY name LIMIT 500`,
-      [teamId, workspaceId],
+      [teamId, workspaceId, viewerId],
     );
     return rows.map((row) => ({ id: row.id, name: row.name, kind: row.kind, memberCount: row.member_count }));
   },
@@ -233,13 +236,16 @@ export const teamsRepo = {
     workspaceId: string,
     teamId: string,
     channelId: string,
+    actorId: string,
   ): Promise<{ ok: true; addedUserIds: string[] } | { ok: false; reason: "not_found" }> {
     return transaction(async (client) => {
       const found = await client.query(
         `SELECT 1 FROM teams t, channels c
           WHERE t.id = $1 AND t.workspace_id = $3 AND c.id = $2 AND c.workspace_id = $3
-            AND c.kind IN ('public','private')`,
-        [teamId, channelId, workspaceId],
+            AND c.kind IN ('public','private')
+            -- adding a team's people to a private channel takes being in it: managing teams must not be a way into other people's channels
+            AND (c.kind = 'public' OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $4))`,
+        [teamId, channelId, workspaceId, actorId],
       );
       if (found.rowCount === 0) return { ok: false as const, reason: "not_found" as const };
 

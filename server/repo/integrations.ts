@@ -299,8 +299,14 @@ export const integrationsRepo = {
     return queryOne<{
       id: string; channel_id: string; bot_user_id: string; workspace_id: string; is_enabled: boolean;
     }>(
-      `SELECT id, channel_id, bot_user_id, workspace_id, is_enabled
-       FROM incoming_webhooks WHERE secret_hash = $1`,
+      // Enabled only if the bot behind it is still active and the channel is not archived: deactivating a
+      // compromised bot must also stop its (possibly leaked) webhook URL.
+      `SELECT w.id, w.channel_id, w.bot_user_id, w.workspace_id,
+              (w.is_enabled AND u.account_status = 'active' AND NOT c.is_archived) AS is_enabled
+       FROM incoming_webhooks w
+       JOIN users u ON u.id = w.bot_user_id
+       JOIN channels c ON c.id = w.channel_id
+       WHERE w.secret_hash = $1`,
       [hashSecret(secret)],
     );
   },

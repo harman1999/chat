@@ -110,6 +110,29 @@ export async function runRetention(
   return results;
 }
 
+/**
+ * Uploads that were never attached to a message. A file is stored when it is uploaded and attached when the
+ * message is sent, so one that is abandoned (the person changed their mind, or the page closed) would stay
+ * on disk for ever, and a script could fill the volume with them. Removes those older than `maxAgeHours`.
+ */
+export async function sweepOrphanUploads(maxAgeHours = 24): Promise<number> {
+  let removed = 0;
+  for (let batch = 0; batch < MAX_BATCHES; batch += 1) {
+    const gone = await query<{ storage_key: string }>(
+      `DELETE FROM attachments WHERE id IN (
+         SELECT id FROM attachments
+          WHERE message_id IS NULL AND uploaded_at < now() - make_interval(hours => $1::int)
+          LIMIT $2)
+       RETURNING storage_key`,
+      [maxAgeHours, BATCH],
+    );
+    await Promise.all(gone.map((file) => storage.remove(file.storage_key)));
+    removed += gone.length;
+    if (gone.length < BATCH) break;
+  }
+  return removed;
+}
+
 /** How many messages a retention of `days` would delete right now. */
 export async function countDue(workspaceId: string, days: number, now = new Date()): Promise<number> {
   const cutoff = cutoffFor(days, now);
@@ -142,6 +165,8 @@ export function startRetentionJob(): () => void {
       const results = await runRetention();
       const messages = Object.values(results).reduce((sum, r) => sum + r.messages, 0);
       if (messages > 0) console.log(`[jobs] retention removed ${messages} messages`);
+      const orphans = await sweepOrphanUploads();
+      if (orphans > 0) console.log(`[jobs] removed ${orphans} uploads that were never attached to a message`);
     } catch (error) {
       console.error("[jobs] retention failed", error);
     }

@@ -437,7 +437,7 @@ database.) Add everyone else in Administration → Users, by invitation, or with
   change `{remote_host}` in the `Caddyfile` to the header it sets. A flood from *many* addresses is not stopped by this, only by
   your provider's DDoS protection or a CDN.
 - `TRUSTED_PROXY_HOPS` is `1` because Caddy is the one proxy in front; it discards any `X-Forwarded-For` a client sends. With your own proxy, set it to the real number.
-- Health: `GET /api/v1/health` (liveness) and `/api/v1/health?ready=1` (checks Postgres and Redis); the gateway answers `/health`. Prometheus text metrics, for an administrator or bot token: `/api/v1/admin/metrics/prometheus`.
+- Health: `GET /api/v1/health` (liveness) and `/api/v1/health?ready=1` (checks Postgres and Redis); the gateway answers `/health`. Prometheus text metrics, for an administrator's session or a scraper with `Authorization: Bearer $METRICS_TOKEN` (set `METRICS_TOKEN` to 32+ random characters in `.env.production`; bot tokens cannot read it): `/api/v1/admin/metrics/prometheus`.
 - Logs are capped (10 MB x 5 per container) so they cannot fill the disk.
 - Operator tools run inside the image, with no TypeScript loader (`bootstrap`, `create-user`, `reset-two-factor`, plus `dist/db/migrate.mjs`): `docker compose -f docker-compose.prod.yml exec web node dist/scripts/create-user.mjs --email … --name … --password …` and `… node dist/scripts/reset-two-factor.mjs --email …`. The demo seed refuses to run in production.
 - Uploaded files live in the `storage` volume (one machine only). More than one web instance needs object storage: `server/lib/storage.ts` is the single place to swap in an S3 adapter.
@@ -536,7 +536,13 @@ file is refused (422, "appears to contain malware"), never lands on disk, and th
 - Files bigger than clamd's `StreamMaxLength` (25 MB by default) are answered with an error; raise it in clamd's config or
   they are refused (or stored unscanned with `open`). The app's own limit is 50 MB.
 - Only attachments are scanned (not profile photos and logos, which must be real PNG/JPEG/WebP images anyway). Files already
-  stored are not rescanned; counters `upload.scanned`, `upload.infected`, `upload.scan_failed` are in the metrics.
+  stored are checked with the rescan tool below; counters `upload.scanned`, `upload.infected`, `upload.scan_failed` are in the metrics.
+- **Scanning files that were stored before** (scanning switched on later, or the scanner was allowed to fail open): every file
+  records whether it was scanned (`scan_status`). Run `docker compose -f docker-compose.prod.yml --env-file .env.production exec web node dist/scripts/rescan-files.mjs`
+  to look (nothing changes), add `--apply` to record the results and **block** any infected file (kept on disk, served to no one),
+  `--apply --delete` to remove infected files instead, `--all` to scan everything again (new signatures know more). It is safe beside the
+  running app and can be stopped and re-run; files the scanner cannot judge (clamd refuses streams over its `StreamMaxLength`, 25 MB by
+  default) are listed and left alone. It exits 1 if anything was infected or could not be scanned.
 - **Administration → File storage** shows whether scanning is on, and has the real **Block programs and scripts** switch (on
   by default): `.exe`, `.msi`, `.bat`, `.sh`, `.jar`, `.apk` and similar are refused by name and by their first bytes (so renaming does not help).
 
@@ -821,6 +827,13 @@ Helix sends mail over SMTP (`SMTP_*` in `.env.local`). Locally that goes to
 machine, and everything the app sends can be read at <http://localhost:8026>.
 In production, point `SMTP_HOST` at your provider. With no host set, features
 that need mail say so instead of pretending to send.
+
+**Running without email (no SMTP credentials).** Everything works except the emails themselves: sign-in, channels and files
+need no mail. Forgot-password says to ask an administrator, who resets it under **Administration → Users**; an invitation
+created without addresses is a link you copy and share; security alerts and notification emails are simply not sent (the
+in-app bell and push still work). Set up with `./scripts/setup-production.sh --no-mail` (or `MAIL_DISABLED=true` in
+`.env.production`) so the configuration checklist (`scripts/preflight.sh`) accepts it instead of warning. The mail tests
+(`tests/integration/*mail*`, password reset) use a built-in test mail catcher, so they need no credentials and run in CI as usual.
 
 **Forgot password** on the sign-in page emails a link to
 `/reset-password?token=…`. The link works once and expires after an hour, only

@@ -31,6 +31,9 @@ export const POST = handler(async (request: Request, ctx: { params: Promise<{ id
   if (!(await channelsRepo.isMember(id, user.id))) {
     throw new ForbiddenError("You are not a member of this channel");
   }
+  if (await channelsRepo.isArchived(id)) {
+    return problem(403, "channel_archived", "This channel is archived. Unarchive it to post.");
+  }
 
   const body = await parseBody(request, messageBodySchema);
   const text = body.body.trim();

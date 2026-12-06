@@ -46,6 +46,7 @@ export NEXT_PUBLIC_USE_MOCK=false NEXT_PUBLIC_API_URL=/api/v1 NEXT_PUBLIC_WS_URL
 export POW_MIN_BITS=10
 # Uploads are scanned: by a stand-in for clamd that the test run starts (tests/integration/fake-clamd.ts).
 export CLAMAV_HOST=127.0.0.1 CLAMAV_PORT=13310
+export METRICS_TOKEN=test-metrics-token-test-metrics-token-0001
 # Push notifications are delivered to a stand-in push service started by the tests (an https server on
 # this machine, with a throwaway certificate the app is told to trust). Real endpoints are only accepted
 # for the known push services; PUSH_EXTRA_HOSTS adds this one.

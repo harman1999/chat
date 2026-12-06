@@ -80,6 +80,11 @@ bad "mock mode on"                  '$a NEXT_PUBLIC_USE_MOCK=true'              
 bad "bad rate limit"                '$a AUTH_RATE_LIMIT=lots'                                       "AUTH_RATE_LIMIT"
 
 warns "no mail server"              '/^SMTP_/d'                                                     "password reset"
+# Running without email on purpose is accepted: no warning (so --strict does not fail on it).
+sed -E '/^SMTP_/d; /^MAIL_DISABLED=/d' "$GOOD" > "$WORK/nomail.env"; echo "MAIL_DISABLED=true" >> "$WORK/nomail.env"; chmod 600 "$WORK/nomail.env"
+out=$(scripts/preflight.sh --env "$WORK/nomail.env" 2>&1)
+if printf '%s' "$out" | grep -q "mail is off on purpose" && ! printf '%s' "$out" | grep -qi "SMTP_HOST is not set"; then pass "mail off on purpose: accepted, no warning"; else fail "mail off on purpose: accepted, no warning"; fi
+warns "mail off AND an SMTP host"       '$a MAIL_DISABLED=true'                                          "remove one of them"
 warns "no off-site copies"          '/^OFFSITE_/d'                                                  "do not survive losing it"
 warns "no alert webhook"            '/^ALERT_WEBHOOK=/d'                                            "ALERT_WEBHOOK is not set"
 warns "TRUSTED_PROXY_HOPS=2"        '$a TRUSTED_PROXY_HOPS=2'                                       "exactly 2 proxies"

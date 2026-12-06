@@ -132,6 +132,11 @@ describe("the live-connection gateway", () => {
     it("closes a connection with a cookie that is not a session (4001)", async () => {
       expect((await connect({ cookie: "helix_session=not-a-real-token" }).closed).code).toBe(4001);
     });
+    it("closes a connection whose cookie header is malformed, instead of leaving it open", async () => {
+      // "a=%" used to throw while reading the cookie, leaving the socket open and uncounted.
+      const closed = await Promise.race([connect(null, { headers: { cookie: "a=%; helix_session=%E0%A4%A" } }).closed, new Promise<{ code: number }>((resolve) => setTimeout(() => resolve({ code: -1 }), 4_000))]);
+      expect(closed.code).toBe(4001);
+    });
     it("does not accept a session token in the address (it would end up in logs and history)", async () => {
       const raw = aliceIn.cookie.split("=")[1];
       expect((await connect(null, { path: `/?token=${raw}&session=${raw}&access_token=${raw}` }).closed).code).toBe(4001);

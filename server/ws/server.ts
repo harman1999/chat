@@ -43,6 +43,8 @@ const MAX_SOCKETS_TOTAL = 5_000;
  * deactivating someone ends their live connection within this long. 30 s unless told otherwise; the
  * tests shorten it. Never below one second.
  */
+/** How long a new connection may take to prove who it is before it is closed. */
+const AUTH_DEADLINE_MS = 5_000;
 const HEARTBEAT_MS = Math.max(1_000, Number(process.env.WS_HEARTBEAT_MS) || 30_000);
 
 /** Browsers always send Origin on a WebSocket handshake; tools may not. */
@@ -60,7 +62,9 @@ function parseCookies(header: string | undefined): Record<string, string> {
   return Object.fromEntries(
     header.split(";").map((part) => {
       const [name, ...rest] = part.trim().split("=");
-      return [name, decodeURIComponent(rest.join("="))];
+      const raw = rest.join("=");
+      // A cookie header is the client's to write: "a=%" must not throw (it used to leave the socket open and unaccounted for).
+      try { return [name, decodeURIComponent(raw)]; } catch { return [name, raw]; }
     }),
   );
 }
@@ -150,7 +154,15 @@ async function main() {
     // must be absorbed too. The library closes the socket itself (1009 for too
     // big, 1002 for a protocol error) after emitting.
     socket.on("error", (error) => console.error("[ws] socket error:", (error as Error).message));
-    const auth = await authenticate(request.headers.cookie);
+    // Sign-in has a deadline, and any failure closes the socket: one that is neither authenticated nor
+    // counted must never be left open (a script could otherwise hold thousands of them).
+    const auth = await Promise.race([
+      authenticate(request.headers.cookie).catch((error) => {
+        console.error("[ws] sign-in check failed:", String(error));
+        return null;
+      }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), AUTH_DEADLINE_MS)),
+    ]);
 
     if (!auth) {
       socket.close(4001, "Unauthorized");

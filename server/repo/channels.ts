@@ -131,25 +131,29 @@ export const channelsRepo = {
     // there are exactly as many as expected. So a group DM that includes both
     // is never mistaken for their private one, and your note-to-self is never
     // mistaken for a conversation you merely belong to.
-    const existing = await queryOne<{ id: string }>(
-      `SELECT c.id
-         FROM channels c
-         JOIN channel_members m ON m.channel_id = c.id
-        WHERE c.workspace_id = $1 AND c.kind = 'dm'
-        GROUP BY c.id
-       HAVING count(*) = $3
-          AND bool_and(m.user_id = ANY($2::text[]))
-        LIMIT 1`,
-      [workspaceId, memberIds, memberIds.length],
-    );
-    if (existing) return channelsRepo.get(existing.id, userId, workspaceId);
+    // Looked up and created under one lock keyed by the pair, so two people opening a conversation with each
+    // other at the same moment end up in the same channel instead of two (a split history).
+    const lockKey = [...memberIds].sort().join("|");
+    const id = await transaction(async (client) => {
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`dm:${workspaceId}:${lockKey}`]);
+      const found = await client.query<{ id: string }>(
+        `SELECT c.id
+           FROM channels c
+           JOIN channel_members m ON m.channel_id = c.id
+          WHERE c.workspace_id = $1 AND c.kind = 'dm'
+          GROUP BY c.id
+         HAVING count(*) = $3
+            AND bool_and(m.user_id = ANY($2::text[]))
+          LIMIT 1`,
+        [workspaceId, memberIds, memberIds.length],
+      );
+      if (found.rows[0]) return { id: found.rows[0].id, isNew: false };
 
-    const id = `ch_${randomUUID()}`;
-    await transaction(async (client) => {
+      const newId = `ch_${randomUUID()}`;
       await client.query(
         `INSERT INTO channels (id, workspace_id, kind, name, purpose, description, member_count, created_by)
          VALUES ($1,$2,'dm','','','',0,$3)`,
-        [id, workspaceId, userId],
+        [newId, workspaceId, userId],
       );
       // member_count follows from the trigger in migration 0003.
       await client.query(
@@ -161,15 +165,17 @@ export const channelsRepo = {
          SELECT $1, u.id, now() FROM users u
           WHERE u.id = ANY($2::text[]) AND u.workspace_id = $3
             AND u.account_status <> 'deactivated'`,
-        [id, memberIds, workspaceId],
+        [newId, memberIds, workspaceId],
       );
+      return { id: newId, isNew: true };
     });
+    if (!id.isNew) return channelsRepo.get(id.id, userId, workspaceId);
 
     // A deactivated or absent counterpart inserts fewer members than asked for
     // — a conversation with nobody on the other end.
-    const created = await channelsRepo.get(id, userId, workspaceId);
+    const created = await channelsRepo.get(id.id, userId, workspaceId);
     if (created && created.memberCount < memberIds.length) {
-      await query(`DELETE FROM channels WHERE id = $1`, [id]);
+      await query(`DELETE FROM channels WHERE id = $1`, [id.id]);
       return null;
     }
     return created;
@@ -196,6 +202,11 @@ export const channelsRepo = {
       [channelIds, userId, workspaceId],
     );
     return new Map(rows.map((row) => [row.id, mapChannel(row, workspaceId)]));
+  },
+
+  async isArchived(channelId: string): Promise<boolean> {
+    const row = await queryOne<{ is_archived: boolean }>(`SELECT is_archived FROM channels WHERE id = $1`, [channelId]);
+    return Boolean(row?.is_archived);
   },
 
   async isMember(channelId: string, userId: string): Promise<boolean> {

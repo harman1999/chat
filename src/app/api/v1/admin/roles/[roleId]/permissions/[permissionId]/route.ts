@@ -2,6 +2,7 @@ import { handler, noContent, problem } from "@server/lib/http";
 import { queryOne } from "@server/db/client";
 import { audit } from "@server/lib/audit";
 import { requirePermission } from "@server/lib/permissions";
+import { OWNER_RANK, permissionsHeldBy, rankOfRole, rankOfUser } from "@server/lib/rank";
 import { requireSession } from "@server/lib/session";
 import { adminRepo } from "@server/repo/admin";
 
@@ -22,6 +23,25 @@ async function guard(workspaceId: string, roleId: string) {
   return null;
 }
 
+/**
+ * The same rules as saving the whole matrix (admin/permissions): only the Owner edits a role as high as
+ * their own, and nobody grants a permission they do not hold. Without this, an administrator could write
+ * themselves any permission one request at a time.
+ */
+async function mayChange(workspaceId: string, userId: string, roleId: string, permissionId: string, granting: boolean) {
+  const actorRank = await rankOfUser(workspaceId, userId);
+  if (!actorRank) return problem(403, "forbidden", "Not permitted");
+  if (actorRank === OWNER_RANK) return null;
+  const roleRank = await rankOfRole(workspaceId, roleId);
+  if (roleRank && roleRank >= actorRank) {
+    return problem(403, "above_your_level", "Only the owner can change the permissions of the Administrator role");
+  }
+  if (granting && !(await permissionsHeldBy(userId)).has(permissionId)) {
+    return problem(403, "above_your_level", "You can only grant permissions you hold yourself");
+  }
+  return null;
+}
+
 export const PUT = handler(async (_request: Request, ctx: Ctx) => {
   const { user, workspaceId } = await requireSession();
   await requirePermission(user.id, "p_user_manage_roles");
@@ -29,6 +49,10 @@ export const PUT = handler(async (_request: Request, ctx: Ctx) => {
 
   const blocked = await guard(workspaceId, roleId);
   if (blocked) return blocked;
+
+  const denied = await mayChange(workspaceId, user.id, roleId, permissionId, true);
+  if (denied) return denied;
+  if (!(await queryOne(`SELECT 1 FROM permissions WHERE id = $1`, [permissionId]))) return problem(422, "unknown_permission", `No such permission: ${permissionId}`);
 
   await adminRepo.setRolePermission(roleId, permissionId, true);
   await audit({
@@ -48,6 +72,10 @@ export const DELETE = handler(async (_request: Request, ctx: Ctx) => {
 
   const blocked = await guard(workspaceId, roleId);
   if (blocked) return blocked;
+
+  const denied = await mayChange(workspaceId, user.id, roleId, permissionId, false);
+  if (denied) return denied;
+  if (!(await queryOne(`SELECT 1 FROM permissions WHERE id = $1`, [permissionId]))) return problem(422, "unknown_permission", `No such permission: ${permissionId}`);
 
   await adminRepo.setRolePermission(roleId, permissionId, false);
   await audit({

@@ -77,18 +77,18 @@ export function scanBuffer(data: Buffer, config: Pick<ScanConfig, "host" | "port
   });
 }
 
-export type UploadVerdict = { allow: true } | { allow: false; reason: "infected"; signature: string } | { allow: false; reason: "unavailable" };
+export type UploadVerdict = { allow: true; scanned: boolean } | { allow: false; reason: "infected"; signature: string } | { allow: false; reason: "unavailable" };
 
 /**
  * What to do with an upload. With scanning off, always allow. Counts outcomes in the metrics
  * (`upload.scanned`, `upload.infected`, `upload.scan_failed`).
  */
 export async function checkUpload(data: Buffer, config: ScanConfig | null = scanConfig()): Promise<UploadVerdict> {
-  if (!config) return { allow: true };
+  if (!config) return { allow: true, scanned: false };
   const result = await scanBuffer(data, config);
   if (result.status === "clean") {
     increment("upload.scanned", "clean");
-    return { allow: true };
+    return { allow: true, scanned: true };
   }
   if (result.status === "infected") {
     increment("upload.infected", result.signature);
@@ -96,5 +96,5 @@ export async function checkUpload(data: Buffer, config: ScanConfig | null = scan
   }
   increment("upload.scan_failed", config.onError);
   log.warn(`[scan] malware scan failed (${config.onError === "open" ? "the file was stored unscanned" : "the upload was refused"}): ${result.reason}`);
-  return config.onError === "open" ? { allow: true } : { allow: false, reason: "unavailable" };
+  return config.onError === "open" ? { allow: true, scanned: false } : { allow: false, reason: "unavailable" };
 }

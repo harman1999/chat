@@ -41,6 +41,8 @@ export function bucketKey(rule: RateLimitRule, identity: string): string {
  * the `handler()` wrapper rather than Next middleware because middleware runs on
  * the Edge runtime, where ioredis cannot connect.
  */
+const COUNT_AND_EXPIRE = "local c = redis.call('INCR', KEYS[1]); if c == 1 or redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end; return c";
+
 export async function consume(
   request: Request | undefined,
   rule: RateLimitRule,
@@ -52,8 +54,9 @@ export async function consume(
   const bucket = bucketKey(rule, identity);
 
   try {
-    const count = await redis.incr(bucket);
-    if (count === 1) await redis.expire(bucket, rule.windowSeconds);
+    // One atomic step: counted and given its expiry together. As two calls, a crash between them left a
+    // counter that never expired, blocking that person or address for good.
+    const count = Number(await redis.eval(COUNT_AND_EXPIRE, 1, bucket, rule.windowSeconds));
 
     if (count > rule.limit) {
       const ttl = await redis.ttl(bucket);

@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { handler } from "@server/lib/http";
 import { snapshot } from "@server/lib/metrics";
 import { requirePermission } from "@server/lib/permissions";
@@ -11,12 +12,26 @@ import { requireSession } from "@server/lib/session";
  * and a dashboard should not have to parse exposition format.
  *
  * Still authenticated: these counts describe traffic and rejection patterns,
- * which is not something to publish. Scrapers use a bot token.
+ * which is not something to publish. Either an administrator's session, or — for a
+ * scraper, which has no session — `Authorization: Bearer <METRICS_TOKEN>` with the
+ * secret from `.env.production` (32+ characters; unset means this way is off). An
+ * integration (bot) token cannot reach any administration route, by design.
  */
+function presentedMetricsToken(request: Request | undefined): boolean {
+  const secret = process.env.METRICS_TOKEN ?? "";
+  const header = request?.headers.get("authorization") ?? "";
+  if (secret.length < 32 || !header.startsWith("Bearer ")) return false;
+  const given = Buffer.from(header.slice("Bearer ".length).trim());
+  const wanted = Buffer.from(secret);
+  return given.length === wanted.length && timingSafeEqual(given, wanted);
+}
+
 export const GET = handler(
-  async () => {
-    const { user } = await requireSession();
-    await requirePermission(user.id, "p_admin_settings");
+  async (request?: Request) => {
+    if (!presentedMetricsToken(request)) {
+      const { user } = await requireSession();
+      await requirePermission(user.id, "p_admin_settings");
+    }
 
     const metrics = snapshot();
     const lines: string[] = [];

@@ -91,6 +91,7 @@ export const POST = handler(
       const row = await queryOne<{ id: string; user_id: string; scopes: string[]; app_id: string }>(
         `UPDATE oauth_access_tokens SET revoked_at = now()
           WHERE refresh_token_hash = $1 AND revoked_at IS NULL
+            AND created_at > now() - interval '30 days' -- a refresh token does not live for ever
         RETURNING id, user_id, scopes, app_id`,
         [hashSecret(presented)],
       );

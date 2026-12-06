@@ -18,6 +18,8 @@ export const PATCH = handler(async (request: Request, ctx: { params: Promise<{ i
   const { user } = await requireSession();
   const { id } = await ctx.params;
   const { body: text } = await parseBody(request, messageEditSchema);
+  // Someone removed from a channel can no longer change what they wrote there (the edit is announced to its members).
+  await requireMessageAccess(id, user.id);
 
   // Ownership is enforced in the UPDATE itself, so a miss means not yours.
   if (!(await messagesRepo.update(id, user.id, text))) {
@@ -32,7 +34,7 @@ export const PATCH = handler(async (request: Request, ctx: { params: Promise<{ i
 export const DELETE = handler(async (_request: Request, ctx: { params: Promise<{ id: string }> }) => {
   const { user } = await requireSession();
   const { id } = await ctx.params;
-  const channelId = await messagesRepo.channelOf(id);
+  const channelId = await requireMessageAccess(id, user.id);
   if (!(await messagesRepo.remove(id, user.id))) {
     return problem(403, "forbidden", "You can only delete your own messages");
   }

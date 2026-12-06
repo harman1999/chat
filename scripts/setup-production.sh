@@ -27,7 +27,7 @@ WORKSPACE=""
 OWNER_EMAIL=""
 OWNER_NAME=""
 OWNER_PASSWORD=""
-SMTP_HOST="" SMTP_PORT="587" SMTP_SECURE="false" SMTP_USER="" SMTP_PASSWORD="" MAIL_FROM=""
+MAIL_DISABLED="" SMTP_HOST="" SMTP_PORT="587" SMTP_SECURE="false" SMTP_USER="" SMTP_PASSWORD="" MAIL_FROM=""
 HTTP_PORT="80"
 HTTPS_PORT="443"
 ASSUME_YES=""
@@ -53,6 +53,8 @@ Anything not given as an option is asked for (unless --yes, which then needs the
   --smtp-host smtp.example.com  outgoing mail, for password reset, invitations and security emails
   --smtp-port 587  --smtp-secure true|false  --smtp-user …  --smtp-password …  --mail-from "Helix <no-reply@acme.com>"
   --no-smtp                     do not ask about mail (set it up later in .env.production)
+  --no-mail                     run WITHOUT email on purpose (no SMTP credentials): setup stops mentioning it and
+                                the checklist accepts it. Administrators reset passwords; invitations are links.
 
   --http-port 80  --https-port 443   host ports for the entrance (change only if these are taken)
   --project name                docker compose project name (default: helix-prod)
@@ -80,6 +82,7 @@ while [ $# -gt 0 ]; do
     --smtp-password) SMTP_PASSWORD="${2:-}"; shift 2 ;;
     --mail-from) MAIL_FROM="${2:-}"; shift 2 ;;
     --no-smtp) ASK_SMTP=""; shift ;;
+    --no-mail) ASK_SMTP=""; MAIL_DISABLED="true"; shift ;;
     --http-port) HTTP_PORT="${2:-}"; shift 2 ;;
     --https-port) HTTPS_PORT="${2:-}"; shift 2 ;;
     --project) PROJECT="${2:-}"; shift 2 ;;
@@ -236,9 +239,11 @@ ENCRYPTION_SECRET=$(random 48)
 SMTP_HOST=$SMTP_HOST
 SMTP_PORT=$SMTP_PORT
 SMTP_SECURE=$SMTP_SECURE
-SMTP_USER=$SMTP_USER
-SMTP_PASSWORD=$SMTP_PASSWORD
-MAIL_FROM=$MAIL_FROM
+SMTP_USER=${SMTP_USER//\$/\$\$}
+SMTP_PASSWORD=${SMTP_PASSWORD//\$/\$\$}
+MAIL_FROM=${MAIL_FROM//\$/\$\$}
+# true = no email on purpose (the checklist then does not warn). Ignored by the app: it sends mail whenever SMTP_HOST is set.
+MAIL_DISABLED=$MAIL_DISABLED
 
 BACKUP_PATH=./backups
 BACKUP_RETENTION_DAYS=14
@@ -344,6 +349,6 @@ cat <<EOF
     $HINT logs -f web     follow the log
     ./scripts/setup-production.sh${PROJECT:+ --project $PROJECT}    update after a git pull (re-run safe)
 EOF
-[ -z "$SMTP_HOST" ] && [ -z "$(env_value SMTP_HOST)" ] && printf '\n  %s!%s Mail is not set up: password reset, invitations and security emails are off. Fill in SMTP_* in %s and re-run this script.\n' "$Y" "$N" "$ENV_FILE"
+[ -z "$SMTP_HOST" ] && [ -z "$(env_value SMTP_HOST)" ] && [ "$MAIL_DISABLED" != true ] && [ "$(env_value MAIL_DISABLED)" != true ] && printf '\n  %s!%s Mail is not set up: password reset, invitations and security emails are off. Fill in SMTP_* in %s and re-run this script.\n' "$Y" "$N" "$ENV_FILE"
 [ -n "$IS_LOCAL" ] && printf '\n  %s!%s This was a local trial (self-signed certificate). For production use your real domain.\n' "$Y" "$N"
 echo

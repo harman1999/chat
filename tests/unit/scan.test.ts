@@ -55,11 +55,11 @@ describe("malware scanning client (clamd INSTREAM)", () => {
     const live = await scanner();
     const closed = { ...live, onError: "closed" as const };
     const open = { ...live, onError: "open" as const };
-    expect(await checkUpload(Buffer.from("fine"), null)).toEqual({ allow: true });
-    expect(await checkUpload(Buffer.from("fine"), closed)).toEqual({ allow: true });
+    expect(await checkUpload(Buffer.from("fine"), null)).toEqual({ allow: true, scanned: false });
+    expect(await checkUpload(Buffer.from("fine"), closed)).toEqual({ allow: true, scanned: true });
     expect(await checkUpload(Buffer.from(EICAR), closed)).toEqual({ allow: false, reason: "infected", signature: "Eicar-Test-Signature" });
     expect(await checkUpload(Buffer.from(EICAR), open)).toMatchObject({ allow: false, reason: "infected" }); // open is only about errors
     expect(await checkUpload(Buffer.from(SCANNER_ERROR_MARKER), closed)).toEqual({ allow: false, reason: "unavailable" });
-    expect(await checkUpload(Buffer.from(SCANNER_ERROR_MARKER), open)).toEqual({ allow: true });
+    expect(await checkUpload(Buffer.from(SCANNER_ERROR_MARKER), open)).toEqual({ allow: true, scanned: false });
   });
 });
