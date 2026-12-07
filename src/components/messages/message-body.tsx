@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { useConversationMap, useCurrentUserId, useUsers } from "@/hooks";
+import { useConversationMap, useCurrentUserId, useCustomEmoji, useUsers } from "@/hooks";
 import { isJumboEmoji, parseMessage, type InlineToken } from "@/lib/message-format";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/store";
@@ -46,6 +46,17 @@ function ChannelRef({ name }: { name: string }) {
     >
       #{channel.name}
     </button>
+  );
+}
+
+/** A custom emoji as an image — or, if the workspace has no such emoji, exactly what was typed. */
+export function CustomEmojiImage({ name, className }: { name: string; className?: string }) {
+  const { byName } = useCustomEmoji();
+  const emoji = byName.get(name);
+  if (!emoji) return <span>:{name}:</span>;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- a small same-origin image from our own API, already sized
+    <img src={emoji.url} alt={`:${name}:`} title={`:${name}:`} draggable={false} className={cn("inline-block size-[1.25em] -translate-y-px object-contain align-middle", className)} />
   );
 }
 
@@ -99,6 +110,8 @@ function Inline({ tokens }: { tokens: InlineToken[] }) {
             return <Mention key={index} username={token.username} />;
           case "channel":
             return <ChannelRef key={index} name={token.name} />;
+          case "emoji":
+            return <CustomEmojiImage key={index} name={token.name} />;
           default:
             return null;
         }

@@ -1192,6 +1192,21 @@ Waiting reminders are listed, and can be removed, under the clock in the compose
   person, up to a year ahead. A reminder ignores quiet hours: you asked for that time.
 - It is delivered by the same gateway job as scheduled messages (`SCHEDULED_MESSAGES=off` stops both).
 
+### Custom emoji
+
+In the emoji picker, **Add custom emoji…** takes a name (2–32 lowercase letters, digits or underscores) and a
+small PNG, JPEG or WebP image (up to 256 KB). Anyone in the workspace can then type `:name:` in a message, or
+react with it from the picker's **Custom** section. Up to 500 per workspace.
+
+- Any member may add one; **the person who added it, or an administrator** (permission *Manage workspace settings*)
+  may remove it. Removing it also removes every reaction made with it.
+- Images are checked by their bytes (never by the name or the type the browser claims), **SVG is refused**
+  (it can carry script), and each is **scanned for malware** like any upload. They are served only to members of
+  the same workspace, with `nosniff` and a locked-down content policy.
+- `:name:` is shown as the image only where the workspace has an emoji by that name; otherwise it stays as typed.
+  A time such as `10:30:45` is never mistaken for one. A reaction with `:name:` is refused unless the emoji exists.
+- Audit log: `emoji.added`, `emoji.removed`. Not done: animated GIFs, and renaming (remove it and add it again).
+
 ### Inviting people
 
 **Invite people** (app menu) makes a link that expires after 1, 7 or 30 days and

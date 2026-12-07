@@ -106,8 +106,9 @@ export const messageEditSchema = z.object({
 });
 
 export const reactionSchema = z.object({
-  // A single grapheme cluster, so the column cannot become a text dump.
-  emoji: z.string().min(1).max(16),
+  // A single grapheme cluster, so the column cannot become a text dump — or `:name:` for a custom emoji
+  // (which the route checks exists in this workspace).
+  emoji: z.string().min(1).max(34),
   name: z.string().trim().min(1).max(64).optional(),
 });
 

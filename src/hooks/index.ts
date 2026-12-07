@@ -9,6 +9,7 @@ export {
   useUserMap,
   useUsers,
 } from "./useDirectory";
+export { useCustomEmoji, CUSTOM_EMOJI_KEY } from "./useCustomEmoji";
 export { useElementWidth } from "./useElementWidth";
 export { useHotkeys } from "./useHotkeys";
 export { useJumpToMessage } from "./useJumpToMessage";

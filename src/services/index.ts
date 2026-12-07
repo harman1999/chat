@@ -1,6 +1,7 @@
 export { adminService } from "./adminService";
 export { authService } from "./authService";
 export { commandService } from "./commandService";
+export { emojiService, type CustomEmoji } from "./emojiService";
 export { channelService } from "./channelService";
 export { fileService } from "./fileService";
 export { inviteService } from "./inviteService";

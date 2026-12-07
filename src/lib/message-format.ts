@@ -17,7 +17,9 @@ export type InlineToken =
   | { type: "strike"; value: string }
   | { type: "link"; href: string; label: string }
   | { type: "mention"; username: string }
-  | { type: "channel"; name: string };
+  | { type: "channel"; name: string }
+  /** `:name:` — shown as an image when the workspace has a custom emoji by that name, else left as text. */
+  | { type: "emoji"; name: string };
 
 export type BlockToken =
   | { type: "paragraph"; tokens: InlineToken[] }
@@ -41,6 +43,8 @@ const INLINE_PATTERN = new RegExp(
     "(https?://[^\\s<>]+)", // 7 bare link
     "@([a-z0-9._-]+)", // 8 mention
     "#([a-z0-9-]+)", // 9 channel
+    // 10 custom emoji. Not inside a word or a time like 10:30:45 (a letter or digit on either side).
+    "(?<![a-z0-9]):([a-z0-9_]{2,32}):(?![a-z0-9])",
   ].join("|"),
   "gi",
 );
@@ -57,7 +61,7 @@ export function parseInline(input: string): InlineToken[] {
       tokens.push({ type: "text", value: input.slice(lastIndex, match.index) });
     }
 
-    const [, code, bold, strike, italic, linkHref, linkLabel, bareLink, mention, channel] = match;
+    const [, code, bold, strike, italic, linkHref, linkLabel, bareLink, mention, channel, emoji] = match;
 
     if (code !== undefined) tokens.push({ type: "code", value: code });
     else if (bold !== undefined) tokens.push({ type: "bold", value: bold });
@@ -67,6 +71,7 @@ export function parseInline(input: string): InlineToken[] {
     else if (bareLink !== undefined) tokens.push({ type: "link", href: bareLink, label: bareLink });
     else if (mention !== undefined) tokens.push({ type: "mention", username: mention });
     else if (channel !== undefined) tokens.push({ type: "channel", name: channel });
+    else if (emoji !== undefined) tokens.push({ type: "emoji", name: emoji.toLowerCase() });
 
     lastIndex = match.index + match[0].length;
   }
