@@ -17,3 +17,5 @@ export type { ThreadInboxEntry } from "./threadService";
 export { userService, type PasskeySummary } from "./userService";
 export { workspaceService } from "./workspaceService";
 export { realtimeClient } from "./realtimeClient";
+export { boardService } from "./boardService";
+export type { BoardCard, BoardColumn } from "./boardService";

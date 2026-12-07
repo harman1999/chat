@@ -6,6 +6,7 @@ import {
   BellOff,
   Hash,
   Info,
+  KanbanSquare,
   Loader2,
   LogOut,
   Lock,
@@ -21,6 +22,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/common";
+import { BoardDialog } from "./board-dialog";
 import { CategoryMenu } from "./category-menu";
 import {
   DropdownMenu,
@@ -51,6 +53,7 @@ export function ChannelHeader({ conversation }: { conversation: Channel }) {
 
   const [isFavorite, setIsFavorite] = useState(conversation.isFavorite);
   const [isMuted, setIsMuted] = useState(conversation.isMuted);
+  const [isBoardOpen, setBoardOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<"archive" | "leave" | null>(null);
 
   const refreshChannels = () => queryClient.invalidateQueries({ queryKey: ["channels"] });
@@ -176,6 +179,11 @@ export function ChannelHeader({ conversation }: { conversation: Channel }) {
             </Button>
           </span>
         </Hint>
+        <Hint label="Task board">
+          <Button variant="ghost" size="icon-sm" aria-label="Task board" onClick={() => setBoardOpen(true)}>
+            <KanbanSquare />
+          </Button>
+        </Hint>
         <Hint label="Pinned messages">
           <Button
             variant="ghost"
@@ -264,6 +272,7 @@ export function ChannelHeader({ conversation }: { conversation: Channel }) {
           </Button>
         </Hint>
       </div>
+      <BoardDialog conversation={conversation} open={isBoardOpen} onOpenChange={setBoardOpen} />
     </header>
   );
 }

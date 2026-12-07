@@ -34,6 +34,9 @@ function ThemedToaster() {
 }
 
 export function AppProviders({ children, nonce }: { children: React.ReactNode; nonce?: string }) {
+  // Dialogs lock page scrolling by adding a <style> element, which the Content-Security-Policy only
+  // allows with this request's nonce. The library that does it looks for the nonce in this global.
+  if (typeof window !== "undefined" && nonce) (window as unknown as { __webpack_nonce__?: string }).__webpack_nonce__ = nonce;
   return (
     // The theme library writes one inline script to avoid a flash of the wrong theme.
     <ThemeProvider nonce={nonce} attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
