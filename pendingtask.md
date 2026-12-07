@@ -84,7 +84,7 @@ To do:
 
 ## 6. Messaging extras
 - [x] Scheduled messages (text; files and editing a scheduled message are not done)
-- [ ] Reminders
+- [x] Reminders ("remind me about this message"; free-text `/remind` reminders and custom times are not done)
 - [ ] Custom emoji
 - [ ] Link previews
 - [ ] Sidebar categories

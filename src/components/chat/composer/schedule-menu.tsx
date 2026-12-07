@@ -148,7 +148,7 @@ export function ScheduleMenu({
               setListOpen(true);
             }}
           >
-            Scheduled messages{count + failedCount > 0 ? ` (${count + failedCount})` : ""}
+            Scheduled and reminders{count + failedCount > 0 ? ` (${count + failedCount})` : ""}
           </Button>
         </PopoverContent>
       </Popover>
@@ -160,6 +160,16 @@ export function ScheduleMenu({
 function ScheduledList({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const queryClient = useQueryClient();
   const { data, isPending } = useQuery({ queryKey: SCHEDULED_KEY, queryFn: () => messageService.scheduled(), enabled: open });
+  const { data: reminders } = useQuery({ queryKey: ["reminders"], queryFn: () => messageService.reminders(), enabled: open });
+
+  const removeReminder = async (id: ID) => {
+    try {
+      await messageService.cancelReminder(id);
+    } catch (error) {
+      toast.error("Could not remove it", { description: isApiError(error) ? error.message : undefined });
+    }
+    await queryClient.invalidateQueries({ queryKey: ["reminders"] });
+  };
 
   const cancel = async (id: ID, failed: boolean) => {
     try {
@@ -176,12 +186,12 @@ function ScheduledList({ open, onOpenChange }: { open: boolean; onOpenChange: (o
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Scheduled messages</DialogTitle>
-          <DialogDescription>Sent as you at the time shown, even if you are not signed in then.</DialogDescription>
+          <DialogTitle>Scheduled messages and reminders</DialogTitle>
+          <DialogDescription>Messages are sent as you at the time shown, even if you are not signed in then. Reminders come to your notifications.</DialogDescription>
         </DialogHeader>
         <div className="max-h-[60vh] divide-y divide-border overflow-y-auto">
           {isPending && <p className="px-5 py-4 text-sm text-fg-subtle">Loading…</p>}
-          {data?.length === 0 && <p className="px-5 py-6 text-center text-sm text-fg-subtle">Nothing is scheduled.</p>}
+          {data?.length === 0 && reminders?.length === 0 && <p className="px-5 py-6 text-center text-sm text-fg-subtle">Nothing is scheduled.</p>}
           {data?.map((item) => (
             <div key={item.id} className="flex items-start justify-between gap-3 px-5 py-3">
               <div className="min-w-0 space-y-0.5">
@@ -195,6 +205,22 @@ function ScheduledList({ open, onOpenChange }: { open: boolean; onOpenChange: (o
               </div>
               <Button variant="ghost" size="sm" disabled={item.status === "sending"} onClick={() => void cancel(item.id, item.status === "failed")}>
                 {item.status === "failed" ? "Remove" : "Cancel"}
+              </Button>
+            </div>
+          ))}
+          {reminders?.map((item) => (
+            <div key={item.id} className="flex items-start justify-between gap-3 px-5 py-3">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs text-fg-subtle">
+                  Reminder · {item.channelKind === "dm" || item.channelKind === "group_dm" ? "Direct message" : `#${item.channelName}`} · {when(item.remindAt)}
+                </p>
+                <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm text-fg">
+                  <span className="text-fg-subtle">{item.authorName}: </span>
+                  {item.preview}
+                </p>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => void removeReminder(item.id)}>
+                Remove
               </Button>
             </div>
           ))}

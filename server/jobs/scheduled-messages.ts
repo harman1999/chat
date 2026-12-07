@@ -1,4 +1,9 @@
 import { query } from "../db/client";
+import { publish } from "../lib/events";
+import { sendPush } from "../lib/push";
+import { channelsRepo } from "../repo/channels";
+import { notificationsRepo } from "../repo/notifications";
+import { remindersRepo } from "../repo/reminders";
 import { postMessage } from "../lib/post-message";
 import { scheduledRepo } from "../repo/scheduled";
 import { usersRepo } from "../repo/users";
@@ -45,14 +50,58 @@ export async function sendDueMessages(): Promise<{ sent: number; failed: number 
   return { sent, failed };
 }
 
+/**
+ * Delivers reminders that have come due: a notice in the person's notifications (live, if they are
+ * here) and a push to their devices, pointing back at the message. Nothing is delivered — and it is
+ * quietly dropped — if the message was deleted, they have left the conversation, or their account
+ * is not active: a reminder must never show what they could no longer open.
+ */
+export async function deliverDueReminders(): Promise<{ delivered: number; dropped: number }> {
+  await remindersRepo.retryInterrupted();
+  let delivered = 0;
+  let dropped = 0;
+  for (const due of await remindersRepo.claimDue(BATCH)) {
+    try {
+      const rows = await query<{ body: string; author_name: string | null; channel_name: string; channel_kind: string; status: string }>(
+        `SELECT m.body, a.display_name AS author_name, c.name AS channel_name, c.kind AS channel_kind, u.account_status AS status
+           FROM messages m JOIN channels c ON c.id = m.channel_id JOIN users u ON u.id = $2
+           LEFT JOIN users a ON a.id = m.author_id
+          WHERE m.id = $1 AND m.deleted_at IS NULL`,
+        [due.messageId, due.userId],
+      );
+      const message = rows[0];
+      if (!message || message.status !== "active" || !(await channelsRepo.isMember(due.channelId, due.userId))) {
+        await remindersRepo.done(due.id);
+        dropped++;
+        continue;
+      }
+      const where = message.channel_kind === "dm" || message.channel_kind === "group_dm" ? "a direct message" : `#${message.channel_name}`;
+      const preview = `${message.author_name ?? "Someone"}: ${message.body.replace(/\s+/g, " ").trim().slice(0, 140)}`;
+      const notification = await notificationsRepo.createSystem({
+        userId: due.userId, channelId: due.channelId, messageId: due.messageId, title: `Reminder · ${where}`, preview,
+      });
+      await publish("notification.created", notification, { userIds: [due.userId] });
+      await sendPush([due.userId], { title: `Reminder · ${where}`, body: preview, url: "/workspace", tag: `reminder-${due.messageId}` });
+      await remindersRepo.done(due.id);
+      delivered++;
+    } catch (error) {
+      // left claimed: it is tried again after ten minutes
+      console.error("[reminders] could not deliver", due.id, String(error));
+    }
+  }
+  return { delivered, dropped };
+}
+
 export function startScheduledMessagesJob(): () => void {
   if (process.env.SCHEDULED_MESSAGES === "off") return () => undefined;
   let running = false;
   const tick = () => {
     if (running) return;
     running = true;
-    sendDueMessages()
-      .catch((error) => console.error("[scheduled] pass failed:", String(error)))
+    Promise.all([
+      sendDueMessages().catch((error) => console.error("[scheduled] pass failed:", String(error))),
+      deliverDueReminders().catch((error) => console.error("[reminders] pass failed:", String(error))),
+    ])
       .finally(() => {
         running = false;
       });

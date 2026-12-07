@@ -14,6 +14,17 @@ export interface ScheduledMessage {
   failure: string | null;
 }
 
+export interface Reminder {
+  id: ID;
+  messageId: ID;
+  channelId: ID;
+  channelName: string;
+  channelKind: string;
+  authorName: string;
+  preview: string;
+  remindAt: string;
+}
+
 export interface SendMessageInput {
   channelId: ID;
   body: string;
@@ -101,6 +112,22 @@ export const messageService = {
       method: "POST",
       body: { body: input.body, sendAt: input.sendAt, threadRootId: input.threadRootId ?? null },
     });
+  },
+
+  /** "Remind me about this message" at an ISO time. Needs the real server. */
+  async remind(messageId: ID, remindAt: string): Promise<{ id: ID; remindAt: string }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ id: `rm_mock_${Date.now()}`, remindAt }, 150);
+    return request<{ id: ID; remindAt: string }>(`/messages/${encodeURIComponent(messageId)}/remind`, { method: "POST", body: { remindAt } });
+  },
+
+  async reminders(): Promise<Reminder[]> {
+    if (USE_MOCK_TRANSPORT) return mockResolve([], 100);
+    return (await request<{ items: Reminder[] }>("/reminders")).items;
+  },
+
+  async cancelReminder(id: ID): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 100);
+    return request<void>(`/reminders/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   async scheduled(): Promise<ScheduledMessage[]> {

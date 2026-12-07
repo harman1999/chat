@@ -1178,6 +1178,20 @@ has: the live update, mentions, email and push, thread and watch-word notices, a
 - `SCHEDULED_MESSAGES=off` turns the job off for a process; `SCHEDULED_MESSAGES_SECONDS` (default 15) is how
   often it looks.
 
+### Reminders
+
+In a message's **⋮ menu → Remind me about this**, choose *In 20 minutes*, *In 1 hour*, *In 3 hours*,
+*Tomorrow at 9:00* or *Monday at 9:00*. At that time the message comes back as a **notification** (the bell,
+live if the person is in the app) and a **push** to their devices, saying who wrote it and where.
+Waiting reminders are listed, and can be removed, under the clock in the composer → **Scheduled and reminders**.
+
+- Only for a message you can see; one in a conversation you are not in is the same as one that does not exist.
+- **Nothing is revealed late:** if the message was deleted, you have left the conversation, or the account is
+  no longer active by the time it is due, the reminder is quietly dropped, never delivered.
+- One interrupted mid-delivery is tried again (a reminder twice is better than none). Up to 100 waiting per
+  person, up to a year ahead. A reminder ignores quiet hours: you asked for that time.
+- It is delivered by the same gateway job as scheduled messages (`SCHEDULED_MESSAGES=off` stops both).
+
 ### Inviting people
 
 **Invite people** (app menu) makes a link that expires after 1, 7 or 30 days and

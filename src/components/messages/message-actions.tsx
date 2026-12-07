@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  AlarmClock,
   Bookmark,
   BookmarkCheck,
   Copy,
@@ -20,9 +21,16 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Hint } from "@/components/ui/tooltip";
+import { messageService } from "@/services";
+import { isApiError } from "@/services/http";
+import { toast } from "sonner";
+import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import type { Message } from "@/types";
 import { EmojiPicker } from "./emoji-picker";
@@ -57,6 +65,31 @@ const ToolbarButton = React.forwardRef<
   );
 });
 
+/** When "remind me" lands: counted from now, or the next 9:00 (tomorrow, or Monday). */
+const REMINDER_CHOICES: { label: string; at: () => Date }[] = [
+  { label: "In 20 minutes", at: () => new Date(Date.now() + 20 * 60_000) },
+  { label: "In 1 hour", at: () => new Date(Date.now() + 60 * 60_000) },
+  { label: "In 3 hours", at: () => new Date(Date.now() + 3 * 60 * 60_000) },
+  {
+    label: "Tomorrow at 9:00",
+    at: () => {
+      const date = new Date();
+      date.setDate(date.getDate() + 1);
+      date.setHours(9, 0, 0, 0);
+      return date;
+    },
+  },
+  {
+    label: "Monday at 9:00",
+    at: () => {
+      const date = new Date();
+      date.setDate(date.getDate() + (((8 - date.getDay()) % 7) || 7));
+      date.setHours(9, 0, 0, 0);
+      return date;
+    },
+  },
+];
+
 export interface MessageActionHandlers {
   onReact: (emoji: string, name: string) => void;
   onReply: () => void;
@@ -90,6 +123,7 @@ export function MessageActions({
   onMenuOpenChange: (open: boolean) => void;
   handlers: MessageActionHandlers;
 }) {
+  const queryClient = useQueryClient();
   return (
     <div
       className={cn(
@@ -145,6 +179,31 @@ export function MessageActions({
             <Link2 />
             Copy link
           </DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <AlarmClock />
+              Remind me about this
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-48">
+              {REMINDER_CHOICES.map((choice) => (
+                <DropdownMenuItem
+                  key={choice.label}
+                  onSelect={() => {
+                    const at = choice.at();
+                    messageService.remind(message.id, at.toISOString()).then(
+                      () => {
+                        void queryClient.invalidateQueries({ queryKey: ["reminders"] });
+                        toast.success("Reminder set", { description: `You will be reminded ${at.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}.` });
+                      },
+                      (error: unknown) => toast.error("Could not set the reminder", { description: isApiError(error) ? error.message : undefined }),
+                    );
+                  }}
+                >
+                  {choice.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
           <DropdownMenuItem onSelect={handlers.onMarkUnread}>
             <MailOpen />
             Mark unread from here
