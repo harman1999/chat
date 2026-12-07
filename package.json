@@ -23,6 +23,7 @@
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
     "db:migrate": "tsx server/db/migrate.ts",
+    "migrate-storage": "tsx scripts/migrate-storage-to-s3.ts",
     "db:seed": "tsx server/db/seed.ts",
     "create-user": "tsx scripts/create-user.ts",
     "reset-two-factor": "tsx scripts/reset-two-factor.ts",

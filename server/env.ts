@@ -12,6 +12,16 @@ export const env = {
   sessionCookie: "helix_session",
   sessionTtlSeconds: 60 * 60 * 24 * 30,
   storageDir: process.env.STORAGE_DIR ?? "./.storage",
+  /** Set S3_BUCKET (and the keys) to store files in S3 instead of on this disk. S3_ENDPOINT is for S3-compatible servers. */
+  s3: process.env.S3_BUCKET
+    ? {
+        bucket: process.env.S3_BUCKET,
+        region: process.env.S3_REGION || "us-east-1",
+        accessKeyId: process.env.S3_ACCESS_KEY_ID ?? "",
+        secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? "",
+        endpoint: process.env.S3_ENDPOINT || undefined,
+      }
+    : undefined,
   /**
    * Encrypts outgoing OAuth client secrets and tokens at rest.
    *

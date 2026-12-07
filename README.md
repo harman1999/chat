@@ -1295,6 +1295,22 @@ Administration → Users → the row's menu → **Passkey only**. The account's 
 - Their password still confirms sensitive actions in Settings (adding a passkey); only sign-in refuses it. This also applies to directory (LDAP) sign-in for that person.
 - `PUT /api/v1/admin/users/{id}/passkey-only` with `{"enabled": true}`; audited as `user.passkey_only_on` / `_off`. Needs the sign-in settings permission.
 
+### File storage on S3
+
+By default uploads (files, avatars, logos, custom emoji) are kept on this server's disk (`STORAGE_DIR`). Set these in `.env` to keep them in S3 instead:
+
+```
+S3_BUCKET=helix-data
+S3_REGION=eu-west-2            # the bucket's region (default us-east-1)
+S3_ACCESS_KEY_ID=…
+S3_SECRET_ACCESS_KEY=…
+# S3_ENDPOINT=https://minio.internal:9000   # only for an S3-compatible server (MinIO, R2, Spaces)
+```
+
+The key needs `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:ListBucket` on the bucket (the last one so a missing file reads as "not found", not "forbidden"). Restart the web server and gateway after changing it; with a bucket set but no keys the server refuses to start.
+
+Requests are signed in `server/lib/s3.ts` (AWS Signature V4, no SDK). Files uploaded before you switched stay readable from the old disk; copy them across with `npm run migrate-storage` (a dry run), then `npm run migrate-storage -- --apply` (add `--delete-local` to remove each local file once S3 has it). Antivirus scanning, size limits and who may download a file are unchanged: the app still serves every download itself, so the bucket should stay private (no public access).
+
 ### Inviting people
 
 **Invite people** (app menu) makes a link that expires after 1, 7 or 30 days and

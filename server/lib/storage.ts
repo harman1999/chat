@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { env } from "../env";
+import { createS3Storage, withFallback } from "./s3";
 
 /**
  * Object storage behind a narrow interface.
@@ -47,7 +48,13 @@ export const localStorage: ObjectStorage = {
   },
 };
 
-export const storage = localStorage;
+/** S3 when S3_BUCKET is set (local files from before keep being read), otherwise the local disk. */
+if (env.s3 && (!env.s3.accessKeyId || !env.s3.secretAccessKey)) {
+  throw new Error("S3_BUCKET is set but S3_ACCESS_KEY_ID or S3_SECRET_ACCESS_KEY is missing");
+}
+export const storage: ObjectStorage = env.s3
+  ? withFallback(createS3Storage(env.s3), localStorage)
+  : localStorage;
 
 /** Sharded by hash so one directory never holds a million files. */
 export function storageKeyFor(attachmentId: string, fileName: string): string {
