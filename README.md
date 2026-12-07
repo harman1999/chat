@@ -1304,12 +1304,12 @@ S3_BUCKET=helix-data
 S3_REGION=eu-west-2            # the bucket's region (default us-east-1)
 S3_ACCESS_KEY_ID=…
 S3_SECRET_ACCESS_KEY=…
-# S3_ENDPOINT=https://minio.internal:9000   # only for an S3-compatible server (MinIO, R2, Spaces)
+# S3_ENDPOINT=https://blr1.digitaloceanspaces.com   # only for an S3-compatible server (DigitalOcean Spaces: region = its code, e.g. blr1; MinIO, R2)
 ```
 
 The key needs `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:ListBucket` on the bucket (the last one so a missing file reads as "not found", not "forbidden"). Restart the web server and gateway after changing it; with a bucket set but no keys the server refuses to start.
 
-Requests are signed in `server/lib/s3.ts` (AWS Signature V4, no SDK). Files uploaded before you switched stay readable from the old disk; copy them across with `npm run migrate-storage` (a dry run), then `npm run migrate-storage -- --apply` (add `--delete-local` to remove each local file once S3 has it). Antivirus scanning, size limits and who may download a file are unchanged: the app still serves every download itself, so the bucket should stay private (no public access).
+`npm run check-s3` writes, reads and deletes a small test object to prove the settings work. Requests are signed in `server/lib/s3.ts` (AWS Signature V4, no SDK). Files uploaded before you switched stay readable from the old disk; copy them across with `npm run migrate-storage` (a dry run), then `npm run migrate-storage -- --apply` (add `--delete-local` to remove each local file once S3 has it). Antivirus scanning, size limits and who may download a file are unchanged: the app still serves every download itself, so the bucket should stay private (no public access).
 
 ### Inviting people
 
