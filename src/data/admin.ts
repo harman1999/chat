@@ -131,6 +131,7 @@ function generateDirectory(): AdminUser[] {
     createdAt: daysAgo(400 - index * 17),
     messageCount: 2400 - index * 137,
     twoFactorEnabled: index % 2 === 0,
+    passkeyOnly: false,
     locked: false,
   }));
 
@@ -165,6 +166,7 @@ function generateDirectory(): AdminUser[] {
       createdAt: daysAgo(360 - index * 6),
       messageCount: status === "invited" ? 0 : 40 + ((index * 53) % 900),
       twoFactorEnabled: index % 3 === 0,
+      passkeyOnly: false,
       locked: false,
     };
   });

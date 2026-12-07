@@ -279,10 +279,10 @@ export const usersRepo = {
    */
   async accountsForSignIn(email: string, workspaceSlug?: string) {
     return query<UserRow & {
-      password_hash: string | null; account_status: string;
+      password_hash: string | null; account_status: string; passkey_only: boolean;
       workspace_id: string; workspace_slug: string; workspace_name: string;
     }>(
-      `SELECT ${USER_COLUMNS}, u.password_hash, u.account_status,
+      `SELECT ${USER_COLUMNS}, u.password_hash, u.account_status, u.passkey_only,
               w.id AS workspace_id, w.slug AS workspace_slug, w.name AS workspace_name
          FROM users u JOIN workspaces w ON w.id = u.workspace_id
         WHERE lower(u.email) = lower($1) AND NOT u.is_bot

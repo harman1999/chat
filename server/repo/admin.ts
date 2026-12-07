@@ -87,9 +87,10 @@ export const adminRepo = {
         message_count: string;
         member_role_id: string | null;
         two_factor: boolean;
+        passkey_only: boolean;
       }
     >(
-      `SELECT ${USER_COLUMNS}, u.account_status, u.role_id, u.last_sign_in_at,
+      `SELECT ${USER_COLUMNS}, u.account_status, u.role_id, u.last_sign_in_at, u.passkey_only,
               (EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id)
                OR EXISTS (SELECT 1 FROM user_passkeys k WHERE k.user_id = u.id)) AS two_factor,
               u.created_at,
@@ -111,6 +112,7 @@ export const adminRepo = {
       createdAt: row.created_at.toISOString(),
       messageCount: Number(row.message_count),
       twoFactorEnabled: row.two_factor,
+      passkeyOnly: row.passkey_only,
     }));
   },
 

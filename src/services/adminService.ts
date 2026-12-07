@@ -302,6 +302,12 @@ export const adminService = {
     return request<void>(`/admin/users/${userId}/two-factor`, { method: "DELETE" });
   },
 
+  /** Passkey only: the password is refused at sign-in. Needs a passkey already; ends their sessions. */
+  async setPasskeyOnly(userId: ID, enabled: boolean): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 300);
+    return request<void>(`/admin/users/${userId}/passkey-only`, { method: "PUT", body: { enabled } });
+  },
+
   async setUserStatus(userId: ID, status: AdminUser["status"]): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 260);
     return request<void>(`/admin/users/${userId}/status`, { method: "PUT", body: { status } });

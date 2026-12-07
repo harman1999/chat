@@ -1279,6 +1279,16 @@ Applies to messages, edits, incoming-webhook posts (refused with 422) and in-cha
 
 Not covered: file contents and file names, and messages from before a rule was added.
 
+### Passkey-only accounts
+
+Administration → Users → the row's menu → **Passkey only**. The account's password is refused at sign-in (the reply is the same as for a wrong password) and "Forgot password?" sends it nothing, so a leaked password gets nobody in. The person signs in with their passkey.
+
+- Needs a passkey already (409 otherwise), and is not offered for the Owner, who keeps a password as the way back in. Turning it on signs them out everywhere.
+- Their last passkey cannot be removed while it is on. An administrator's "Reset two-factor" removes every factor, so it also switches this off.
+- If someone loses every passkey: switch it off ("Allow password again"), then reset their password.
+- Their password still confirms sensitive actions in Settings (adding a passkey); only sign-in refuses it. This also applies to directory (LDAP) sign-in for that person.
+- `PUT /api/v1/admin/users/{id}/passkey-only` with `{"enabled": true}`; audited as `user.passkey_only_on` / `_off`. Needs the sign-in settings permission.
+
 ### Inviting people
 
 **Invite people** (app menu) makes a link that expires after 1, 7 or 30 days and

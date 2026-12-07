@@ -84,7 +84,7 @@ export const POST = handler(async (request: Request) => {
   const bareUsername = !body.email.includes("@");
   const candidates = bareUsername
     ? []
-    : (await usersRepo.accountsForSignIn(body.email, body.workspace)).filter((row) => row.password_hash);
+    : (await usersRepo.accountsForSignIn(body.email, body.workspace)).filter((row) => row.password_hash && !row.passkey_only);
   // Where a workspace has a directory switched on, it is asked first. For a workspace that
   // requires it, a member's local password is not tried at all (the owner always keeps one).
   const directories = await ldapRepo.activeFor([...new Set(candidates.map((row) => row.workspace_id))]);

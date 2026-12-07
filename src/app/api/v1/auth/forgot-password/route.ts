@@ -49,6 +49,8 @@ async function deliver(email: string): Promise<void> {
     for (const account of accounts) {
       // Where single sign-on is required a password would not get them in, so a
       // reset link would only mislead. The owner can still use one.
+      // A passkey-only account has no password to reset.
+      if (account.passkey_only) continue;
       if (account.role !== "owner" && (await ssoRepo.isEnforced(account.workspace_id))) continue;
       const secret = generateSecret("reset");
       await passwordResetsRepo.create(account.id, secret.hash);

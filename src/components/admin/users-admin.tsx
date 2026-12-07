@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Ban, Check, KeyRound, LockOpen, MoreHorizontal, ShieldCheck, ShieldOff, UserPlus } from "lucide-react";
+import { Ban, Check, Fingerprint, KeyRound, LockOpen, MoreHorizontal, ShieldCheck, ShieldOff, UserPlus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/common";
@@ -128,6 +128,33 @@ export function UsersAdmin() {
     }
   };
 
+  const askToSetPasskeyOnly = (row: AdminUser) =>
+    setConfirm({
+      title: row.passkeyOnly ? `Let ${row.displayName} sign in with a password again?` : `Make ${row.displayName}'s account passkey only?`,
+      destructive: !row.passkeyOnly,
+      confirmLabel: row.passkeyOnly ? "Yes, allow it" : "Yes, passkey only",
+      cancelLabel: "No",
+      description: row.passkeyOnly ? (
+        <>Their password works at sign-in again. If they lost their passkeys, reset their password too.</>
+      ) : (
+        <>
+          Their password stops working at sign-in, so a leaked password gets nobody in. They need a passkey
+          already (they can add one in Settings), and they are signed out everywhere now. If they lose every
+          passkey, switch this off and reset their password.
+        </>
+      ),
+      onConfirm: async () => {
+        try {
+          await adminService.setPasskeyOnly(row.id, !row.passkeyOnly);
+          await usersQuery.refetch();
+          toast.success(row.passkeyOnly ? "Password allowed again" : "Passkey only", { description: row.displayName });
+        } catch (error) {
+          toast.error("Could not change sign-in", { description: isApiError(error) ? error.message : undefined });
+          throw error;
+        }
+      },
+    });
+
   const askToResetTwoFactor = (row: AdminUser) =>
     setConfirm({
       title: `Turn off ${row.displayName}'s two-factor sign-in?`,
@@ -203,6 +230,11 @@ export function UsersAdmin() {
           <Badge variant={STATUS_VARIANT[row.status]} size="sm" className="capitalize">
             {row.status}
           </Badge>
+          {row.passkeyOnly && (
+            <Badge size="sm" title="Signs in with a passkey only; the password is refused">
+              Passkey only
+            </Badge>
+          )}
           {row.locked && (
             <Badge variant="danger" size="sm" title="Locked after too many failed sign-ins">
               Locked
@@ -296,6 +328,10 @@ export function UsersAdmin() {
                 Unlock account
               </DropdownMenuItem>
             )}
+            <DropdownMenuItem onSelect={() => askToSetPasskeyOnly(row)}>
+              <Fingerprint />
+              {row.passkeyOnly ? "Allow password again" : "Passkey only"}
+            </DropdownMenuItem>
             {row.twoFactorEnabled && (
               <DropdownMenuItem disabled={row.id === currentUserId} onSelect={() => askToResetTwoFactor(row)}>
                 <ShieldOff />

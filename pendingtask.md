@@ -54,7 +54,7 @@ To do:
 - [ ] SCIM: test against a real Okta / Entra tenant (it is built to the spec and to their documented quirks, and tested with their request shapes, not with their service)
 - [x] Passkeys (WebAuthn): passwordless sign-in and a second factor, with management in Settings — done 2026-12-04
 - [x] Passkeys: offered during the forced two-factor setup; administrators can require a passkey for everyone — done 2026-12-05
-- [ ] Passkeys: switch passwords off for chosen accounts (passkey-only accounts)
+- [x] Passkeys: switch passwords off for chosen accounts (passkey-only accounts)
 - [x] Passkeys: browser autofill ("conditional UI") — the email field offers the passkey without a button — done 2026-12-05 (listening checked in a real browser; try choosing a passkey from the dropdown once yourself)
 - [x] `'unsafe-inline'` removed from `style-src` in production (no inline style elements or attributes except a short list of fixed hashes) — done 2026-12-05
 - [x] Admin lockout alerts in the app: a banner across Administration with Unlock buttons — done 2026-12-04

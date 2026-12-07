@@ -149,6 +149,8 @@ export const twoFactorRepo = {
       await client.query(`DELETE FROM user_totp WHERE user_id = $1`, [userId]);
       await client.query(`DELETE FROM user_passkeys WHERE user_id = $1`, [userId]);
       await client.query(`DELETE FROM user_recovery_codes WHERE user_id = $1`, [userId]);
+      // Without a passkey there is no way in, so the account goes back to its password.
+      await client.query(`UPDATE users SET passkey_only = false WHERE id = $1`, [userId]);
     });
   },
 

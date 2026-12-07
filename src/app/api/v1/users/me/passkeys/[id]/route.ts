@@ -1,3 +1,4 @@
+import { queryOne } from "@server/db/client";
 import { audit } from "@server/lib/audit";
 import { handler, json, noContent, parseBody, problem } from "@server/lib/http";
 import { PASSWORD_RULE } from "@server/lib/rate-limit";
@@ -34,6 +35,11 @@ export const DELETE = handler(async (request: Request, ctx: { params: Promise<{ 
   if (!passkey) return problem(404, "not_found", "Passkey not found");
 
   const { totp, passkeys } = await twoFactorRepo.methods(user.id);
+  // A passkey-only account signs in with nothing else; removing the last one would lock it out.
+  if (passkeys === 1 && (await queryOne(`SELECT 1 FROM users WHERE id = $1 AND passkey_only`, [user.id]))) {
+    return problem(403, "passkey_only", "Your account signs in with a passkey only, and this is your last one. Add another first.");
+  }
+
   if (!totp && passkeys === 1 && (await twoFactorRepo.isRequired(workspaceId))) {
     return problem(403, "required_by_workspace", "Your workspace requires two-factor sign-in, and this is your only one. Add another first.");
   }
