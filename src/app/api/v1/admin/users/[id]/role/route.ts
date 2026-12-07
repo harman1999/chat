@@ -1,6 +1,7 @@
 import { handler, noContent, parseBody, problem } from "@server/lib/http";
 import { queryOne } from "@server/db/client";
 import { audit } from "@server/lib/audit";
+import { guestsAllowed, isGuestRole } from "@server/lib/guests";
 import { requirePermission } from "@server/lib/permissions";
 import { roleAssignmentSchema } from "@server/lib/schemas";
 import { requireSession } from "@server/lib/session";
@@ -20,6 +21,10 @@ export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id:
     [roleId, workspaceId],
   );
   if (!role) return problem(422, "unknown_role", "That role does not exist in this workspace");
+
+  if ((await isGuestRole(workspaceId, roleId)) && !(await guestsAllowed(workspaceId))) {
+    return problem(422, "guests_not_allowed", "Guest accounts are turned off. Turn them on under Administration → System first.");
+  }
 
   // Nobody changes their own role (that is how an administrator would become
   // Owner), and nobody acts above their own level.

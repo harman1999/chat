@@ -88,7 +88,7 @@ To do:
 - [x] Custom emoji (PNG/JPEG/WebP; animated GIFs and renaming are not done)
 - [ ] Link previews
 - [x] Sidebar categories (personal; menus rather than drag and drop)
-- [ ] Guest accounts
+- [x] Guest accounts (made by an administrator; limited to their channels and the people in them; no invite link or expiry yet)
 - [ ] External shared channels
 
 ## 7. Beyond chat

@@ -1218,6 +1218,26 @@ Direct messages). A conversation is in one category at a time and is shown there
 - Filing needs a conversation you are in and a category that is yours; a channel you leave drops out of your categories by itself.
 - Not done: dragging to reorder or to file (use the menus), and sharing a category with other people.
 
+### Guest accounts
+
+A **guest** is someone from outside the company (a contractor, a client) who gets only the channels they are invited to.
+Turn them on under **Administration → System → Guest accounts** (off by default), then **Add person** with the **Guest** role
+and name the public channels they may use (leave it empty to add them to channels afterwards, private ones included). A guest
+joins **no** channel by default — not even the workspace's default channels.
+
+What makes a guest different is enforced by the server, not by what the screen shows:
+
+- **They see only themselves and the people they share a channel or direct message with.** The company directory, search (by
+  name or email), a person's profile and profile photo, and the list of teams are closed to them. Asking about someone outside
+  those channels gets the same "not found" as for someone who does not exist.
+- **They cannot** start a conversation with someone they cannot see, add people to a channel, or create channels or teams —
+  **whatever permissions their role was given.** Members can still message a guest, and the guest then sees them.
+- **They get no live "online" notices** about the rest of the company.
+- **Only an administrator makes one**, and only while guest accounts are allowed (otherwise creating one, or changing someone's role to
+  Guest, is refused). Turning the setting off later does not remove existing guests; it stops new ones being made.
+- Changing an existing member into a guest does **not** remove them from the channels they are in — remove them from any they should not keep.
+- Not done: guests invited by link or by email, expiry dates for guest access, and per-guest channel limits beyond membership.
+
 ### Inviting people
 
 **Invite people** (app menu) makes a link that expires after 1, 7 or 30 days and

@@ -9,6 +9,7 @@
 import { createServer } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 import { env } from "../env";
+import { isGuest } from "../lib/guests";
 import { installJsonConsole } from "../lib/log";
 import { query, queryOne } from "../db/client";
 import { startDirectorySyncJob } from "../jobs/directory-sync";
@@ -25,6 +26,8 @@ interface Client {
   channelIds: Set<string>;
   /** Their workspace, for events addressed to a whole workspace (presence). */
   workspaceId: string;
+  /** A guest gets nothing addressed to the whole workspace (who is online elsewhere in the company). */
+  isGuest: boolean;
   isAlive: boolean;
   /** Which session opened it, so a revoked session can be cut off. */
   sessionId: string;
@@ -119,7 +122,7 @@ function shouldDeliver(
 ): boolean {
   if (audience.userIds?.includes(client.userId)) return true;
   if (audience.channelId && client.channelIds.has(audience.channelId)) return true;
-  if (audience.workspaceId && audience.workspaceId === client.workspaceId) return true;
+  if (audience.workspaceId && !client.isGuest && audience.workspaceId === client.workspaceId) return true;
   return false;
 }
 
@@ -187,6 +190,7 @@ async function main() {
       userId,
       channelIds: new Set(),
       workspaceId: "",
+      isGuest: false,
       isAlive: true,
       sessionId,
       frames: 0,
@@ -263,9 +267,10 @@ async function main() {
     });
 
     try {
-      const [channelIds, workspaceId] = await Promise.all([channelsFor(userId), workspaceOf(userId)]);
+      const [channelIds, workspaceId, guest] = await Promise.all([channelsFor(userId), workspaceOf(userId), isGuest(userId)]);
       client.channelIds = channelIds;
       client.workspaceId = workspaceId;
+      client.isGuest = guest;
       // Gone already? The close handler has run; announcing "online" now would
       // leave them shown as online with nobody connected.
       if (socket.readyState !== socket.OPEN) return;

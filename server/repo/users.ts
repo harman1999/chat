@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { query, queryOne, transaction } from "../db/client";
+import { visibleToGuest } from "../lib/guests";
 import { hashPassword } from "../lib/password";
 import { defaultPreferences } from "../../src/config";
 import { roleIdFor } from "./roles";
@@ -107,13 +108,14 @@ export const usersRepo = {
    * whoever fell off the end. Past this size the directory needs a different
    * shape — search-on-demand rather than a full list.
    */
-  async list(workspaceId: string, limit = 1_000): Promise<User[]> {
+  /** With `guestViewer`, only the people that guest may see (themselves and those they share a channel with). */
+  async list(workspaceId: string, limit = 1_000, guestViewer: string | null = null): Promise<User[]> {
     const rows = await query<UserRow>(
       `SELECT ${USER_COLUMNS} FROM users u
-       WHERE u.workspace_id = $1 AND u.account_status <> 'deactivated'
+       WHERE u.workspace_id = $1 AND u.account_status <> 'deactivated' AND ${visibleToGuest("$3", "u.id")}
        ORDER BY u.display_name
        LIMIT $2`,
-      [workspaceId, limit],
+      [workspaceId, limit, guestViewer],
     );
     return rows.map(mapUser);
   },
@@ -151,9 +153,10 @@ export const usersRepo = {
     // Channels named by the caller; or, when none are named at all, the workspace's default channels
     // (Administration → System). Naming an empty list means "none". Without this a new person belonged
     // to no channel and opened the app to nothing.
+    // A guest gets only what is named: never the workspace's default channels.
     const wanted = input.channels ?? [];
     const channels =
-      input.channels === undefined
+      input.channels === undefined && role.kind !== "guest"
         ? await query<{ id: string; name: string }>(
             `SELECT c.id, c.name FROM channels c
              WHERE c.workspace_id = $1 AND c.kind = 'public' AND NOT c.is_archived

@@ -3,15 +3,16 @@ import { audit } from "@server/lib/audit";
 import { publish } from "@server/lib/events";
 import { requirePermission } from "@server/lib/permissions";
 import { addTeamMembersSchema } from "@server/lib/schemas";
+import { isGuest } from "@server/lib/guests";
 import { requireSession } from "@server/lib/session";
 import { teamsRepo } from "@server/repo/teams";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export const GET = handler(async (_request: Request, ctx: Ctx) => {
-  const { workspaceId } = await requireSession();
+  const { user, workspaceId } = await requireSession();
   const { id } = await ctx.params;
-  if (!(await teamsRepo.exists(workspaceId, id))) return problem(404, "not_found", "Team not found");
+  if ((await isGuest(user.id)) || !(await teamsRepo.exists(workspaceId, id))) return problem(404, "not_found", "Team not found");
   return json(await teamsRepo.members(workspaceId, id));
 });
 

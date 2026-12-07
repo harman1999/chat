@@ -305,6 +305,22 @@ describe("the live-connection gateway", () => {
       a.socket.close();
     });
 
+    it("does not tell a guest who is online elsewhere in the company — only members hear it", async () => {
+      const guest = await createUser("member", "Gw Guest");
+      const role = (await db().query(`SELECT id FROM roles WHERE kind = 'guest' AND workspace_id = $1`, [workspaceId])).rows[0].id;
+      await db().query(`UPDATE users SET role_id = $2, role = 'guest' WHERE id = $1`, [guest.id, role]);
+      const guestIn = await guest.signIn();
+      const g = connect({ cookie: guestIn.cookie });
+      await until(() => g.socket.readyState === WebSocket.OPEN, "the guest's connection to open");
+      const a = await connected({ cookie: aliceIn.cookie, userId: alice.id });
+      await sleep(1_000); // the gateway has finished setting the guest's connection up
+      const b = await connected({ cookie: bobIn.cookie, userId: bob.id });
+      await until(() => heard(a, "user.online", (payload) => payload.userId === bob.id), "a member to hear Bob come online");
+      await sleep(400);
+      expect(heard(g, "user.online"), "a guest hears about people elsewhere in the company").toBe(false);
+      for (const conn of [g, a, b]) conn.socket.close();
+    });
+
     it("delivers an event with no audience to nobody", async () => {
       const a = await connected({ cookie: aliceIn.cookie, userId: alice.id });
       await publish({ event: "oops.everyone", payload: {} });

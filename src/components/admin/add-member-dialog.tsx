@@ -61,6 +61,9 @@ export function AddMemberDialog({
   // known until the roles load, and differs between workspaces.
   const [chosenRoleId, setRoleId] = useState<string | null>(null);
   const roleId = chosenRoleId ?? roles?.find((role) => role.kind === "member")?.id ?? "";
+  const isGuestRole = roles?.find((role) => role.id === roleId)?.kind === "guest";
+  // For a guest: the public channels (by name) they are let into. They join no others, and not #general by default.
+  const [guestChannels, setGuestChannels] = useState("");
   const [password, setPassword] = useState(generatePassword);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +96,7 @@ export function AddMemberDialog({
     setUsername("");
     setTitle("");
     setRoleId(null);
+    setGuestChannels("");
     setPassword(generatePassword());
     setError(null);
   };
@@ -120,7 +124,9 @@ export function AddMemberDialog({
         username: effectiveUsername,
         roleId: roleId || undefined,
         title: title.trim(),
-        channels: ["general"],
+        channels: isGuestRole
+          ? guestChannels.split(/[\s,]+/).map((name) => name.replace(/^#/, "").toLowerCase()).filter(Boolean)
+          : ["general"],
       });
       await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
       await queryClient.invalidateQueries({ queryKey: ["users"] });
@@ -245,6 +251,23 @@ export function AddMemberDialog({
                 />
               </div>
             </div>
+
+            {isGuestRole && (
+              <div className="space-y-1.5">
+                <Label htmlFor="member-guest-channels">Channels they can use</Label>
+                <Input
+                  id="member-guest-channels"
+                  value={guestChannels}
+                  maxLength={300}
+                  placeholder="e.g. project-x, vendors"
+                  onChange={(event) => setGuestChannels(event.target.value)}
+                />
+                <p className="text-2xs text-fg-subtle">
+                  A guest sees only these channels, and only the people in them. Leave it empty to add them to channels afterwards (including
+                  private ones). Guest accounts must be allowed under Administration → System.
+                </p>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <Label htmlFor="member-password">First password</Label>

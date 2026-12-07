@@ -1,5 +1,6 @@
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { openDirectMessageSchema } from "@server/lib/schemas";
+import { canSeePerson } from "@server/lib/guests";
 import { requireSession } from "@server/lib/session";
 import { channelsRepo } from "@server/repo/channels";
 
@@ -17,7 +18,8 @@ export const POST = handler(async (request: Request) => {
   const { user, workspaceId } = await requireSession();
   const { userId } = await parseBody(request, openDirectMessageSchema);
 
-  const conversation = await channelsRepo.openDirect(workspaceId, user.id, userId);
+  // A guest can only talk to someone they can already see.
+  const conversation = (await canSeePerson(user.id, userId)) ? await channelsRepo.openDirect(workspaceId, user.id, userId) : null;
   if (!conversation) {
     // Covers an unknown id, someone in another workspace, and a deactivated
     // account — all of which are "no such person to talk to" from here.

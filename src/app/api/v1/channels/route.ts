@@ -3,13 +3,16 @@ import { audit } from "@server/lib/audit";
 import { publish } from "@server/lib/events";
 import { requirePermission } from "@server/lib/permissions";
 import { createChannelSchema } from "@server/lib/schemas";
-import { requireSession } from "@server/lib/session";
+import { isGuest } from "@server/lib/guests";
+import { ForbiddenError, requireSession } from "@server/lib/session";
 import { channelsRepo } from "@server/repo/channels";
 import { teamsRepo } from "@server/repo/teams";
 
 export const POST = handler(async (request: Request) => {
   const { user, workspaceId } = await requireSession();
   const body = await parseBody(request, createChannelSchema);
+  // Whatever permissions their role was given: a guest only joins channels others create.
+  if (await isGuest(user.id)) throw new ForbiddenError("Guests cannot create channels");
 
   await requirePermission(
     user.id,

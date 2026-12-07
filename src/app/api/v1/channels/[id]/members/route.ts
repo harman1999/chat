@@ -2,6 +2,7 @@ import { handler, json, parseBody, problem } from "@server/lib/http";
 import { audit } from "@server/lib/audit";
 import { publish } from "@server/lib/events";
 import { addMembersSchema } from "@server/lib/schemas";
+import { isGuest } from "@server/lib/guests";
 import { ForbiddenError, requireSession } from "@server/lib/session";
 import { channelsRepo } from "@server/repo/channels";
 
@@ -24,6 +25,9 @@ export const POST = handler(async (request: Request, ctx: { params: Promise<{ id
   if (!(await channelsRepo.isMember(id, user.id))) {
     throw new ForbiddenError("You are not a member of this channel");
   }
+
+  // A guest is let into a channel; they do not let others in.
+  if (await isGuest(user.id)) throw new ForbiddenError("Guests cannot add people to a channel");
 
   const channel = await channelsRepo.get(id, user.id, workspaceId);
   if (!channel) return problem(404, "not_found", "Channel not found");

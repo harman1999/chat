@@ -1,6 +1,7 @@
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { checkPassword, WEAK_MESSAGES } from "@server/lib/password-policy";
 import { audit } from "@server/lib/audit";
+import { guestsAllowed, isGuestRole } from "@server/lib/guests";
 import { requirePermission } from "@server/lib/permissions";
 import { createUserSchema } from "@server/lib/schemas";
 import { requireSession } from "@server/lib/session";
@@ -33,6 +34,10 @@ export const POST = handler(async (request: Request) => {
     const [actorRank, roleRank] = await Promise.all([rankOfUser(workspaceId, user.id), rankOfRole(workspaceId, body.roleId)]);
     if (!actorRank) return problem(403, "forbidden", "Not permitted");
     if (roleRank) assertMayAssign(actorRank, roleRank);
+  }
+  // Guest accounts are off until an administrator turns them on (Administration → System).
+  if (body.roleId && (await isGuestRole(workspaceId, body.roleId)) && !(await guestsAllowed(workspaceId))) {
+    return problem(422, "guests_not_allowed", "Guest accounts are turned off. Turn them on under Administration → System first.");
   }
   const weak = await checkPassword(body.password, { email: body.email, name: body.fullName });
   if (weak) return problem(422, "weak_password", WEAK_MESSAGES[weak]);
