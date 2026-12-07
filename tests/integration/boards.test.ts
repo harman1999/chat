@@ -66,6 +66,30 @@ describe("task boards", () => {
     expect((await boss.post(`/channels/${channel}/board/cards`, { columnId: todo.id, title: "   " })).status).toBe(400);
   });
 
+  it("tells the person a card is given to, once, and not for yourself, repeats, or people outside", async () => {
+    const [todo] = await board();
+    const mine = async () => ((await memberClient.get("/notifications")).data as { channelId: string | null; title: string; preview: string; actorId: string }[]).filter((n) => n.channelId === channel && n.title.includes("gave you a card"));
+    const before = (await mine()).length;
+    const id = await addCard(todo.id, "Notify me", { assigneeId: member.id });
+    let found = await mine();
+    expect(found).toHaveLength(before + 1);
+    expect(found[0]).toMatchObject({ preview: "Notify me", actorId: boss.userId });
+
+    await boss.patch(`/channels/${channel}/board/cards/${id}`, { title: "Notify me again", assigneeId: member.id }); // same person: nothing new
+    expect(await mine()).toHaveLength(before + 1);
+    await memberClient.patch(`/channels/${channel}/board/cards/${id}`, { assigneeId: member.id }); // themselves
+    await memberClient.patch(`/channels/${channel}/board/cards/${id}`, { assigneeId: null });
+    expect(await mine()).toHaveLength(before + 1);
+    await boss.patch(`/channels/${channel}/board/cards/${id}`, { assigneeId: member.id }); // given again after being cleared
+    found = await mine();
+    expect(found).toHaveLength(before + 2);
+    expect(found[0].preview).toBe("Notify me again");
+    const own = await boss.post(`/channels/${channel}/board/cards`, { columnId: todo.id, title: "Mine", assigneeId: boss.userId });
+    expect(own.status).toBe(201);
+    expect(((await boss.get("/notifications")).data as { title: string }[]).some((n) => n.title.includes("gave you a card"))).toBe(false);
+    expect(((await outsiderClient.get("/notifications")).data as { title: string }[]).some((n) => n.title.includes("gave you a card"))).toBe(false);
+  });
+
   it("moves a card to another column at a position, renumbering both", async () => {
     const [, doing] = await board();
     const a = await addCard(doing.id, "a");

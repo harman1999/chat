@@ -111,10 +111,10 @@ export const boardsRepo = {
   },
 
   /** Changes a card; with `columnId` (and optionally `position`) it is moved, and its neighbours are renumbered. */
-  async updateCard(channelId: string, cardId: string, fields: CardFields, move?: { columnId: string; position?: number }): Promise<BoardResult> {
+  async updateCard(channelId: string, cardId: string, fields: CardFields, move?: { columnId: string; position?: number }): Promise<BoardResult<{ previousAssigneeId: string | null; title: string }>> {
     return transaction(async (client) => {
       await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`board:${channelId}`]);
-      const card = await client.query<{ column_id: string }>(`SELECT column_id FROM board_cards WHERE id = $2 AND channel_id = $1 FOR UPDATE`, [channelId, cardId]);
+      const card = await client.query<{ column_id: string; assignee_id: string | null; title: string }>(`SELECT column_id, assignee_id, title FROM board_cards WHERE id = $2 AND channel_id = $1 FOR UPDATE`, [channelId, cardId]);
       if (!card.rowCount) return fail("not_found");
       if (move && !(await client.query(`SELECT 1 FROM board_columns WHERE id = $2 AND channel_id = $1`, [channelId, move.columnId])).rowCount) return fail("bad_column");
       const sets: string[] = [];
@@ -133,7 +133,7 @@ export const boardsRepo = {
         await client.query(`UPDATE board_cards SET column_id = $2, updated_at = now() WHERE id = $1`, [cardId, move.columnId]);
         for (const [index, id] of ids.entries()) await client.query(`UPDATE board_cards SET position = $2 WHERE id = $1`, [id, index]);
       }
-      return ok(undefined);
+      return ok({ previousAssigneeId: card.rows[0].assignee_id, title: fields.title ?? card.rows[0].title });
     });
   },
 

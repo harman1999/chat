@@ -164,6 +164,20 @@ export const notificationsRepo = {
     return created;
   },
 
+  /** Tells someone a card was given to them. Shown as a system notice that names who did it; opens the channel. */
+  async createCardAssigned(input: { userId: string; actorId: string; channelId: string; title: string; preview: string }): Promise<AppNotification> {
+    const id = `nt_${randomUUID()}`;
+    await query(
+      `INSERT INTO notifications (id, user_id, kind, actor_id, channel_id, message_id, title, preview)
+       VALUES ($1,$2,'system',$3,$4,NULL,$5,$6)`,
+      [id, input.userId, input.actorId, input.channelId, input.title, input.preview],
+    );
+    return {
+      id, kind: "system", actorId: input.actorId, channelId: input.channelId, messageId: null,
+      title: input.title, preview: input.preview, createdAt: new Date().toISOString(), isRead: false,
+    };
+  },
+
   /** A notice from Helix itself to one person (a reminder). Not tied to anyone's action. */
   async createSystem(input: { userId: string; channelId: string; messageId: string; title: string; preview: string }): Promise<AppNotification> {
     const id = `nt_${randomUUID()}`;
