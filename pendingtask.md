@@ -98,7 +98,7 @@ To do:
 
 ## 8. Enterprise
 - [ ] Compliance export
-- [ ] Legal hold
+- [x] Legal hold
 - [ ] Multi-server setup (high availability; today it is one web process and one gateway, ~650 requests/s measured)
 - [ ] Data-loss-prevention tools
 

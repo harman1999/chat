@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { query, queryOne, transaction } from "../db/client";
 import { storage } from "../lib/storage";
+import { heldMessage, legalHoldsRepo } from "./legal-holds";
 import type { Attachment, Message, MessageKind, Paginated } from "../../src/types";
 
 export const MESSAGE_PAGE_SIZE = 40;
@@ -236,6 +237,13 @@ export const messagesRepo = {
   },
 
   async update(id: string, authorId: string, body: string): Promise<boolean> {
+    // Under a legal hold the words before an edit are kept.
+    await query(
+      `INSERT INTO held_message_versions (id, message_id, body, reason)
+       SELECT 'hv_' || gen_random_uuid(), m.id, m.body, 'edited' FROM messages m
+        WHERE m.id = $1 AND m.author_id = $2 AND m.deleted_at IS NULL AND m.body <> $3 AND ${heldMessage("m")}`,
+      [id, authorId, body],
+    );
     const rows = await query<{ id: string }>(
       `UPDATE messages SET body = $3, edited_at = now()
        WHERE id = $1 AND author_id = $2 AND deleted_at IS NULL
@@ -247,6 +255,16 @@ export const messagesRepo = {
 
   /** Soft delete: threads and audit history must survive the message. */
   async remove(id: string, authorId: string): Promise<boolean> {
+    // Under a legal hold it disappears for everyone, but the words and files are kept for the hold.
+    const held = await query<{ id: string }>(
+      `UPDATE messages m SET deleted_at = now()
+       WHERE m.id = $1 AND m.author_id = $2 AND m.deleted_at IS NULL AND ${heldMessage("m")} RETURNING m.id`,
+      [id, authorId],
+    );
+    if (held.length > 0) {
+      await legalHoldsRepo.saveVersion(id, (await queryOne<{ body: string }>(`SELECT body FROM messages WHERE id = $1`, [id]))?.body ?? "", "deleted");
+      return true;
+    }
     const rows = await query<{ id: string }>(
       `UPDATE messages SET deleted_at = now(), body = ''
        WHERE id = $1 AND author_id = $2 AND deleted_at IS NULL RETURNING id`,

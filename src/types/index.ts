@@ -612,3 +612,17 @@ export interface InvitePreview {
   invitedByName: string;
   expiresAt: string;
 }
+
+export interface LegalHold {
+  id: ID;
+  name: string;
+  reason: string;
+  scope: "workspace" | "channels" | "users";
+  channelIds: ID[];
+  userIds: ID[];
+  createdAt: string;
+  createdByName: string | null;
+  releasedAt: string | null;
+  releasedByName: string | null;
+  messages: number;
+}

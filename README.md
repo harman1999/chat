@@ -1252,6 +1252,16 @@ name that is re-pointed at an internal address is still refused), at most three 
   message can ask. Pages are kept for a day (a failed one for an hour) and shared between everyone, so a busy channel does not mean a busy website.
 - `LINK_PREVIEWS=off` turns them off. Images are not fetched or shown, and a card cannot be dismissed one message at a time (yet).
 
+### Legal holds
+
+Administration → System → **Legal holds**. While a hold is active, what it covers cannot be destroyed. A hold covers the whole workspace, chosen channels, or chosen people's messages.
+
+- **Retention** skips held messages, and keeps a thread's first message while any reply in it is held.
+- **Editing** a held message keeps the earlier words; **deleting** it hides it from everyone but keeps the words and its files. Deleting a file on a held message is refused (409).
+- Holds are placed and released by people with the settings permission, and both are in the audit trail. Releasing returns the content to retention at the next hourly run.
+- Not covered: the virus-scan script removes infected files regardless, and a workspace delete (bootstrap only) is not blocked. There is no in-app way to delete an account.
+- Up to 50 active holds per workspace. What a hold has kept is in `held_message_versions`; there is no export screen yet (see Compliance export).
+
 ### Inviting people
 
 **Invite people** (app menu) makes a link that expires after 1, 7 or 30 days and

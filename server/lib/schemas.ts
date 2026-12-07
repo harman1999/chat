@@ -462,3 +462,14 @@ export const acceptInviteSchema = z.object({
 
 /** A sidebar category's name: 1 to 40 characters, no control characters. */
 export const categoryName = z.string().trim().min(1).max(40).regex(/^[^\u0000-\u001f\u007f]+$/, "Remove the control characters");
+
+export const legalHoldSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    reason: z.string().trim().max(1000).default(""),
+    scope: z.enum(["workspace", "channels", "users"]),
+    channelIds: z.array(z.string().min(1).max(200)).max(200).default([]),
+    userIds: z.array(z.string().min(1).max(200)).max(200).default([]),
+  })
+  .refine((v) => v.scope !== "channels" || v.channelIds.length > 0, { message: "Pick at least one channel", path: ["channelIds"] })
+  .refine((v) => v.scope !== "users" || v.userIds.length > 0, { message: "Pick at least one person", path: ["userIds"] });

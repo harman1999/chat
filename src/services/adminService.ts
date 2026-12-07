@@ -1,4 +1,5 @@
 import type {
+  LegalHold,
   AdminUser,
   AuditLogEntry,
   Channel,
@@ -243,6 +244,21 @@ export const adminService = {
   async revokeScimToken(id?: string): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 200);
     return request<void>(id ? `/admin/scim?id=${encodeURIComponent(id)}` : "/admin/scim", { method: "DELETE" });
+  },
+
+  async legalHolds(): Promise<{ holds: LegalHold[]; maxActive: number }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ holds: [], maxActive: 50 }, 100);
+    return request<{ holds: LegalHold[]; maxActive: number }>("/admin/legal-holds");
+  },
+
+  async placeLegalHold(input: { name: string; reason: string; scope: LegalHold["scope"]; channelIds: ID[]; userIds: ID[] }): Promise<{ id: string }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ id: "hold_mock" }, 200);
+    return request<{ id: string }>("/admin/legal-holds", { method: "POST", body: input });
+  },
+
+  async releaseLegalHold(id: ID): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 200);
+    return request<void>(`/admin/legal-holds/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   /** Who is locked out now, and recent lockouts — for the banner across Administration. */

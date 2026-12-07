@@ -1,3 +1,4 @@
+import { heldMessage } from "../repo/legal-holds";
 import { linkPreviewsRepo } from "../repo/link-previews";
 import { randomUUID } from "node:crypto";
 import { query, queryOne } from "../db/client";
@@ -42,8 +43,10 @@ export async function purgeMessages(workspaceId: string, cutoff: Date): Promise<
       `SELECT m.id FROM messages m
          JOIN channels c ON c.id = m.channel_id
         WHERE c.workspace_id = $1 AND m.created_at < $2
+          AND NOT ${heldMessage("m")}
           AND NOT EXISTS (
-            SELECT 1 FROM messages r WHERE r.thread_root_id = m.id AND r.created_at >= $2)
+            SELECT 1 FROM messages r WHERE r.thread_root_id = m.id
+               AND (r.created_at >= $2 OR ${heldMessage("r")}))
         ORDER BY m.created_at
         LIMIT $3`,
       [workspaceId, cutoff, BATCH],
@@ -142,8 +145,10 @@ export async function countDue(workspaceId: string, days: number, now = new Date
     `SELECT count(*) AS n FROM messages m
        JOIN channels c ON c.id = m.channel_id
       WHERE c.workspace_id = $1 AND m.created_at < $2
+        AND NOT ${heldMessage("m")}
         AND NOT EXISTS (
-          SELECT 1 FROM messages r WHERE r.thread_root_id = m.id AND r.created_at >= $2)`,
+          SELECT 1 FROM messages r WHERE r.thread_root_id = m.id
+             AND (r.created_at >= $2 OR ${heldMessage("r")}))`,
     [workspaceId, cutoff],
   );
   return Number(row?.n ?? 0);

@@ -17,6 +17,7 @@ import { useActiveWorkspace } from "@/hooks";
 import { adminService } from "@/services";
 import { isApiError } from "@/services/http";
 import { AdminPage } from "./admin-page";
+import { LegalHoldSettings } from "./legal-hold-settings";
 
 /** Mirrors the server: raster only (SVG can carry script), 1 MB. */
 const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
@@ -380,7 +381,7 @@ export function SystemAdmin() {
 
         </SettingSection>
 
-
+        <LegalHoldSettings />
       </div>
     </AdminPage>
   );
