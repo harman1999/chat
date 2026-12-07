@@ -72,6 +72,7 @@ export interface LdapSettings {
   departmentAttribute: string | null;
   /** Where the groups are, to give roles by group. */
   groupBase: string | null;
+  nestedGroups: boolean;
   roleMappings: { group: string; roleId: string }[];
   defaultRoleId: string | null;
   sessionHours: number;

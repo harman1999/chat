@@ -1003,7 +1003,7 @@ What protects it:
 - **Where a directory may be:** private addresses are normal; link-local and cloud-metadata addresses (169.254.x.x), "this host" and multicast never are; this machine itself only when the install allows private targets. The name is resolved and checked once, and the connection goes to the address that was checked.
 - The service account's password is **encrypted at rest** and never returned; the audit log never contains it.
 
-- **Groups to roles:** set **Where groups are** (the group base, e.g. `ou=groups,dc=example,dc=com`) and add rows of *group DN → role*. At each directory sign-in the person's role is set from the groups they are directly in (`member` or `uniqueMember`; nested groups are not followed). In several mapped groups they get the highest role (Administrator over the rest; among equal roles, the one listed first); in none, they get **People in none of these groups** (or keep their role, if that is left as "keep their role"). Rules that keep this safe:
+- **Groups to roles:** set **Where groups are** (the group base, e.g. `ou=groups,dc=example,dc=com`) and add rows of *group DN → role*. At each directory sign-in the person's role is set from the groups they are in (`member` or `uniqueMember`). Direct groups only, unless you tick **Include groups inside groups**: then the groups those are in count too, up to 10 levels and 1000 groups, and a loop of groups is harmless. This works the same on OpenLDAP and Active Directory because Helix walks the groups itself rather than using AD's chain rule. In several mapped groups they get the highest role (Administrator over the rest; among equal roles, the one listed first); in none, they get **People in none of these groups** (or keep their role, if that is left as "keep their role"). Rules that keep this safe:
   - The **Owner is never changed**, and no group can give the Owner role.
   - Only the Owner can map a group to Administrator; an administrator can map groups to roles below their own, and can leave an existing mapping as it is.
   - If the directory cannot answer the group question (a wrong group base, an outage), the role is **left alone** and sign-in carries on — never read as "left every group".
@@ -1017,7 +1017,7 @@ Trying it locally: `docker compose --profile ldap up -d openldap`, add `LDAP_ALL
 
 Tested against OpenLDAP, including STARTTLS and `ldaps://` with real certificates. **Not tested
 against a real Active Directory** — the preset follows Microsoft's documented attributes; use
-*Try a person* first. Not included: following nested groups (Active Directory's `member:1.2.840.113556.1.4.1941:` rule), a background sync that applies group changes before the next sign-in, and changing a directory
+*Try a person* first. Not included: a background sync that applies group changes before the next sign-in, and changing a directory
 password from Helix.
 
 ### Automatic provisioning (SCIM)

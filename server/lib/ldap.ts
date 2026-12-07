@@ -32,6 +32,8 @@ export interface LdapConfig {
   departmentAttribute: string | null;
   /** Where to look for the groups a person is in (null: groups are not read). */
   groupBase: string | null;
+  /** Also count the groups those groups are in, and so on. */
+  nestedGroups?: boolean;
 }
 
 export type LdapFailure = "config" | "unreachable" | "service_account" | "not_found" | "ambiguous" | "bad_credentials" | "no_email" | "blocked" | "insecure";
@@ -255,21 +257,41 @@ function toEntry(raw: Record<string, unknown>, config: LdapConfig): DirectoryEnt
 
 /**
  * The groups `dn` is a direct member of (`member`, as in Active Directory and groupOfNames, or
- * `uniqueMember`), by searching under the group base. Nested groups are not followed. Null if the
+ * `uniqueMember`), by searching under the group base. With `nestedGroups`, also the groups those are in
+ * (up to 10 levels and 1000 groups; loops are harmless). Null if the
  * directory cannot answer, so that a hiccup never reads as "left every group".
  */
 async function readGroups(client: Client, config: LdapConfig, dn: string): Promise<string[] | null> {
   if (!config.groupBase) return null;
   try {
-    const { searchEntries } = await client.search(config.groupBase, {
-      scope: "sub",
-      filter: `(|(member=${escapeFilterValue(dn)})(uniqueMember=${escapeFilterValue(dn)}))`,
-      attributes: ["dn"],
-      sizeLimit: 1000,
-      timeLimit: 10,
-      derefAliases: "never",
-    });
-    return searchEntries.map((entry) => String(entry.dn));
+    const parentsOf = async (child: string) => {
+      const { searchEntries } = await client.search(config.groupBase as string, {
+        scope: "sub",
+        filter: `(|(member=${escapeFilterValue(child)})(uniqueMember=${escapeFilterValue(child)}))`,
+        attributes: ["dn"],
+        sizeLimit: 1000,
+        timeLimit: 10,
+        derefAliases: "never",
+      });
+      return searchEntries.map((entry) => String(entry.dn));
+    };
+    const found = new Set(await parentsOf(dn));
+    if (config.nestedGroups) {
+      let frontier = [...found];
+      for (let depth = 0; depth < 10 && frontier.length && found.size < 1000; depth += 1) {
+        const next: string[] = [];
+        for (const group of frontier) {
+          for (const parent of await parentsOf(group)) {
+            if (!found.has(parent) && found.size < 1000) {
+              found.add(parent);
+              next.push(parent);
+            }
+          }
+        }
+        frontier = next;
+      }
+    }
+    return [...found];
   } catch (error) {
     console.error(`[ldap] could not read groups: ${String((error as Error)?.message ?? error).split("\n")[0].slice(0, 160)}`);
     return null;

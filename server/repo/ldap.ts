@@ -20,6 +20,7 @@ export interface LdapSettings {
   titleAttribute: string | null;
   departmentAttribute: string | null;
   groupBase: string | null;
+  nestedGroups: boolean;
   roleMappings: RoleMapping[];
   defaultRoleId: string | null;
   sessionHours: number;
@@ -53,6 +54,7 @@ interface Row {
   title_attribute: string | null;
   department_attribute: string | null;
   group_base: string | null;
+  nested_groups: boolean;
   role_mappings: RoleMapping[] | null;
   default_role_id: string | null;
   session_hours: number;
@@ -78,6 +80,7 @@ const toActive = (row: Row): ActiveDirectory => ({
     titleAttribute: row.title_attribute,
     departmentAttribute: row.department_attribute,
     groupBase: row.group_base,
+    nestedGroups: row.nested_groups,
   },
 });
 
@@ -96,6 +99,7 @@ export interface LdapInput {
   titleAttribute: string | null;
   departmentAttribute: string | null;
   groupBase: string | null;
+  nestedGroups: boolean;
   roleMappings: RoleMapping[];
   defaultRoleId: string | null;
   sessionHours: number;
@@ -121,6 +125,7 @@ export const ldapRepo = {
       titleAttribute: row.title_attribute,
       departmentAttribute: row.department_attribute,
       groupBase: row.group_base,
+      nestedGroups: row.nested_groups,
       roleMappings: row.role_mappings ?? [],
       defaultRoleId: row.default_role_id,
       sessionHours: row.session_hours,
@@ -180,17 +185,17 @@ export const ldapRepo = {
     await query(
       `INSERT INTO ldap_providers (workspace_id, enabled, enforced, auto_create, url, start_tls, ca_pem, bind_dn, bind_password_enc,
                                    user_base, user_filter, email_attribute, name_attribute, title_attribute, department_attribute, session_hours,
-                                   group_base, role_mappings, default_role_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19)
+                                   group_base, role_mappings, default_role_id, nested_groups)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,$20)
        ON CONFLICT (workspace_id) DO UPDATE SET
          enabled = $2, enforced = $3, auto_create = $4, url = $5, start_tls = $6, ca_pem = $7, bind_dn = $8, bind_password_enc = $9,
          user_base = $10, user_filter = $11, email_attribute = $12, name_attribute = $13, title_attribute = $14,
          department_attribute = $15, session_hours = $16, group_base = $17, role_mappings = $18::jsonb,
-         default_role_id = $19, updated_at = now()`,
+         default_role_id = $19, nested_groups = $20, updated_at = now()`,
       [
         workspaceId, input.enabled, input.enforced, input.autoCreate, input.url, input.startTls, input.caPem, input.bindDn, secret,
         input.userBase, input.userFilter, input.emailAttribute, input.nameAttribute, input.titleAttribute, input.departmentAttribute, input.sessionHours,
-        input.groupBase, JSON.stringify(input.roleMappings), input.defaultRoleId,
+        input.groupBase, JSON.stringify(input.roleMappings), input.defaultRoleId, input.nestedGroups,
       ],
     );
     return true;

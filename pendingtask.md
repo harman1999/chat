@@ -45,7 +45,7 @@ To do:
 - [ ] SAML: test against a real Okta / Entra / ADFS tenant; add provider-initiated sign-in and single logout only if needed (both are deliberately off)
 - [x] Directory sign-in: LDAP / Active Directory (search, then bind as the person), with test buttons, auto-create, requirement, STARTTLS/ldaps with verification — done 2026-12-05
 - [x] LDAP: group→role mapping — done 2026-12-07
-- [ ] LDAP: test against a real Active Directory (and nested groups, which AD can resolve with its chain rule)
+- [ ] LDAP: test against a real Active Directory (nested groups are done 2026-12-07: opt-in "Include groups inside groups", walked by Helix up to 10 levels / 1000 groups, tested on OpenLDAP; only the real-AD run is left)
 - [x] LDAP: people removed from the directory are signed out within the hour (careful background check with a safety stop; tested against a real OpenLDAP, broken on purpose and caught) — done 2026-12-07
 - [x] LDAP: sign in with a bare username (sAMAccountName), and several servers with failover
 - [x] Automatic provisioning and removal of people (SCIM 2.0, users) — done 2026-12-04

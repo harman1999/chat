@@ -101,6 +101,28 @@ describe.skipIf(!available)("LDAP group to role mapping", () => {
       expect(audit).toHaveLength(3);
     });
 
+    it("follows groups inside groups only when asked, through several levels, and survives a loop", async () => {
+      const { user, person } = await member();
+      const inner = await addGroup(unique("inner"), [person.dn]);
+      const middle = await addGroup(unique("middle"), [inner]);
+      const outer = await addGroup(unique("outer"), [middle]);
+      await setGroupMembers(inner, [person.dn, outer]); // a loop: inner is in outer, outer reaches inner
+      const mappings = { roleMappings: [{ group: outer, roleId: roles.admin }], defaultRoleId: roles.member };
+
+      await configure({ ...mappings, nestedGroups: false });
+      expect((await login(user.email, person.password)).status).toBe(200);
+      expect((await roleOf(user.id)).kind).toBe("member"); // only the direct group counts
+
+      await configure({ ...mappings, nestedGroups: true });
+      expect((await login(user.email, person.password)).status).toBe(200);
+      expect((await roleOf(user.id)).kind).toBe("admin");
+      expect((await boss.get("/admin/ldap")).data.settings.nestedGroups).toBe(true);
+
+      await setGroupMembers(middle, [(await member()).person.dn]); // the chain is cut
+      expect((await login(user.email, person.password)).status).toBe(200);
+      expect((await roleOf(user.id)).kind).toBe("member");
+    });
+
     it("leaves the role alone when they are in no mapped group and there is no default", async () => {
       const { user, person } = await member();
       await db().query(`UPDATE users SET role_id = $2, role = 'admin' WHERE id = $1`, [user.id, roles.admin]);

@@ -45,7 +45,7 @@ const EMPTY: LdapDraft = {
   enabled: false, enforced: false, autoCreate: false, url: "ldaps://", startTls: false, caPem: null, bindDn: "", bindPassword: "",
   userBase: "", userFilter: PRESETS["OpenLDAP / generic"].userFilter as string, emailAttribute: "mail", nameAttribute: "cn",
   titleAttribute: "title", departmentAttribute: "departmentNumber", sessionHours: 24,
-  groupBase: null, roleMappings: [], defaultRoleId: null,
+  groupBase: null, nestedGroups: false, roleMappings: [], defaultRoleId: null,
 };
 
 const message = (error: unknown, fallback: string) => (isApiError(error) ? error.message : fallback);
@@ -189,9 +189,15 @@ function LdapForm({ saved, allowInsecure }: { saved: Saved | null; allowInsecure
           <Label htmlFor="ldap-group-base">Where groups are (optional, to give roles by group)</Label>
           <Input id="ldap-group-base" value={draft.groupBase ?? ""} placeholder="ou=groups,dc=example,dc=com" spellCheck={false} onChange={(event) => set("groupBase", event.target.value)} />
           <p className="text-2xs text-fg-subtle">
-            Someone&apos;s role is set at each sign-in from the groups they are directly in (nested groups are not followed). If they are in several mapped groups they get the highest role. The Owner is never changed, and a group can never give the Owner role.
+            Someone&apos;s role is set at each sign-in from the groups they are in. If they are in several mapped groups they get the highest role. The Owner is never changed, and a group can never give the Owner role.
           </p>
         </div>
+        {draft.groupBase?.trim() && (
+          <label className="flex items-center gap-2 text-sm sm:max-w-xl">
+            <input type="checkbox" checked={draft.nestedGroups} onChange={(event) => set("nestedGroups", event.target.checked)} />
+            Include groups inside groups (a member of a group that is in a mapped group counts)
+          </label>
+        )}
         {draft.groupBase?.trim() && (
           <div className="grid gap-2 sm:max-w-xl" role="group" aria-label="Group to role mappings">
             {draft.roleMappings.map((mapping, index) => (

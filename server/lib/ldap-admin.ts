@@ -80,6 +80,7 @@ export async function configFor(workspaceId: string, input: LdapInput, bindPassw
     titleAttribute: input.titleAttribute,
     departmentAttribute: input.departmentAttribute,
     groupBase: input.groupBase,
+    nestedGroups: input.nestedGroups,
   };
 }
 
