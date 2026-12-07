@@ -174,7 +174,7 @@ export function ScimSettings() {
             Authentication: HTTP header token (Bearer). Supported: create, update, deactivate and search people by email or external id.
             New people are always <span className="font-medium text-fg-muted">Members</span> with no password of their own — they sign in through single
             sign-on, or choose one with “Forgot password”. <span className="font-medium text-fg-muted">Owners and administrators are never changed</span> by the
-            provider, and “delete” only deactivates: messages and history stay. Groups are not synced; roles are managed here.
+            provider, and “delete” only deactivates: messages and history stay. Groups the provider pushes become teams; roles are managed here, never by a group.
           </p>
         </div>
       )}

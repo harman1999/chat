@@ -10,6 +10,7 @@ import { adminService } from "@/services";
 import { isApiError } from "@/services/http";
 import { AdminPage } from "./admin-page";
 import { LdapSettings } from "./ldap-settings";
+import { ScimMappingSettings } from "./scim-mapping";
 import { ScimSettings } from "./scim-settings";
 import { SamlSettings } from "./saml-settings";
 import { SsoSettings } from "./sso-settings";
@@ -119,6 +120,7 @@ export function AuthenticationAdmin() {
         <LdapSettings />
 
         <ScimSettings />
+        <ScimMappingSettings />
 
         <SettingSection
           title="Two-factor authentication"

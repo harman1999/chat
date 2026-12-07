@@ -1,5 +1,6 @@
 import type {
   DlpRule,
+  ScimMapping,
   LegalHold,
   AdminUser,
   AuditLogEntry,
@@ -280,6 +281,22 @@ export const adminService = {
   async deleteDlpRule(id: ID): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 100);
     return request<void>(`/admin/dlp/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  async scimMapping(): Promise<{ mapping: ScimMapping; choices: Record<keyof ScimMapping, string[]> }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ mapping: { displayName: "displayName", fullName: "name", title: "title", department: "department", email: "userName" }, choices: { displayName: [], fullName: [], title: [], department: [], email: [] } }, 100);
+    return request("/admin/scim/mapping");
+  },
+
+  async saveScimMapping(mapping: ScimMapping): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 200);
+    return request<void>("/admin/scim/mapping", { method: "PUT", body: mapping });
+  },
+
+  /** What a sample SCIM user would become under a mapping (or the saved one). Writes nothing. */
+  async previewScimMapping(user: unknown, mapping?: ScimMapping): Promise<{ email: string | null; fullName: string; displayName: string; title: string; department: string }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ email: null, fullName: "", displayName: "", title: "", department: "" }, 100);
+    return (await request<{ fields: { email: string | null; fullName: string; displayName: string; title: string; department: string } }>("/admin/scim/mapping/preview", { method: "POST", body: { user, mapping } })).fields;
   },
 
   /** Who is locked out now, and recent lockouts — for the banner across Administration. */

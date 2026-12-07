@@ -1055,6 +1055,8 @@ How it is protected:
 - Deleting a group deletes the team; its channels stay, and everyone keeps their access to them. A group's people must already exist (create users first); naming someone unknown is a 400. Up to 1,000 people in one request.
 - Audited as `scim.group_created`, `scim.group_updated` and `scim.group_deleted`.
 
+**Attribute mapping.** Administration → Authentication → **Attribute mapping** chooses where in the provider's user each field comes from: the sign-in address (`userName`, or the primary `emails` entry), the display name (`displayName`, `name.formatted` or the first name), the full name, the job title and the department — or "don't use the provider's", which leaves that field to people themselves (a provider's `PUT` then no longer blanks it). The defaults follow the standard. The **Try it** box shows what a sample user, pasted as your provider sends it, would become, without creating anything. A change applies from the provider's next request; nobody is changed retroactively, and it is audited as `scim.mapping_changed`. (`PUT/GET /api/v1/admin/scim/mapping`.) Roles, `active` and `externalId` are not mappable: they are never taken from anything but the standard attributes.
+
 Not included: bulk operations, sorting, ETags and password sync.
 
 ### Passkeys

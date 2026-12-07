@@ -312,3 +312,88 @@ export function applyGroupPatch(body: unknown): GroupOperation[] {
   }
   return out;
 }
+
+/* ----------------------------- attribute mapping ---------------------------- */
+
+/**
+ * Which attribute of a SCIM user fills each field here. The defaults are what the standard says;
+ * a workspace changes them when its provider sends the same thing somewhere else, or when a field
+ * should stay under people's own control ("ignore": the provider's value is never used).
+ */
+export interface ScimMapping {
+  /** What the display name is taken from. */
+  displayName: "displayName" | "formatted" | "givenName" | "ignore";
+  /** What the full name is built from. */
+  fullName: "name" | "displayName" | "ignore";
+  title: "title" | "ignore";
+  department: "department" | "ignore";
+  /** The sign-in address: the userName, or the primary entry of `emails`. */
+  email: "userName" | "emails";
+}
+
+export const DEFAULT_MAPPING: ScimMapping = { displayName: "displayName", fullName: "name", title: "title", department: "department", email: "userName" };
+
+export const MAPPING_CHOICES: { [K in keyof ScimMapping]: ScimMapping[K][] } = {
+  displayName: ["displayName", "formatted", "givenName", "ignore"],
+  fullName: ["name", "displayName", "ignore"],
+  title: ["title", "ignore"],
+  department: ["department", "ignore"],
+  email: ["userName", "emails"],
+};
+
+/** A stored mapping read back: anything missing or no longer valid falls back to the default. */
+export function readMapping(stored: unknown): ScimMapping {
+  const source = stored && typeof stored === "object" ? (stored as Record<string, unknown>) : {};
+  const out = { ...DEFAULT_MAPPING } as Record<string, string>;
+  for (const key of Object.keys(MAPPING_CHOICES) as (keyof ScimMapping)[]) {
+    if ((MAPPING_CHOICES[key] as string[]).includes(source[key] as string)) out[key] = source[key] as string;
+  }
+  return out as unknown as ScimMapping;
+}
+
+/**
+ * What the provider sent, re-pointed by the mapping. `userName` and `email` can both be absent from
+ * a patch, so nothing here invents a value: an attribute is only moved, or dropped.
+ */
+export function applyMapping(input: ScimAttributes, mapping: ScimMapping): ScimAttributes {
+  const out: ScimAttributes = { ...input };
+
+  switch (mapping.displayName) {
+    case "formatted": out.displayName = input.formatted; break;
+    case "givenName": out.displayName = input.givenName; break;
+    case "ignore": out.displayName = undefined; break;
+    default: break;
+  }
+  if (out.displayName === "") out.displayName = undefined;
+
+  if (mapping.fullName === "displayName") {
+    out.formatted = input.displayName;
+    out.givenName = undefined;
+    out.familyName = undefined;
+  } else if (mapping.fullName === "ignore") {
+    out.formatted = undefined;
+    out.givenName = undefined;
+    out.familyName = undefined;
+  }
+
+  if (mapping.title === "ignore") out.title = undefined;
+  if (mapping.department === "ignore") out.department = undefined;
+
+  // The address: with "emails" it ends up in userName, which is what the rest reads, and the
+  // userName the provider sent is not used for it. (With "userName" a request that only has emails
+  // still works, as before.)
+  if (mapping.email === "emails") {
+    out.userName = input.email;
+    out.email = undefined;
+  }
+
+  for (const key of Object.keys(out) as (keyof ScimAttributes)[]) if (out[key] === undefined) delete out[key];
+  return out;
+}
+
+/** What a person would look like if this were created: for the "try it" box beside the mapping. */
+export function previewFields(attributes: ScimAttributes): { email: string | null; fullName: string; displayName: string; title: string; department: string } {
+  const email = attributes.userName ?? attributes.email ?? null;
+  const fullName = attributes.formatted || [attributes.givenName, attributes.familyName].filter(Boolean).join(" ") || attributes.displayName || (email ? email.split("@")[0] : "");
+  return { email, fullName, displayName: attributes.displayName ?? fullName, title: attributes.title ?? "", department: attributes.department ?? "" };
+}

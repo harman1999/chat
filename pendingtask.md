@@ -51,7 +51,7 @@ To do:
 - [x] SCIM: Groups (provider groups become teams; deliberately never roles) — done 2026-12-07
 - [ ] SCIM: bulk operations (`/Bulk`; no major provider uses it)
 - [x] SCIM: more than one token (up to 5, one per provider, each named and removable alone)
-- [ ] SCIM: a per-attribute mapping screen
+- [x] SCIM: a per-attribute mapping screen — done 2026-12-07
 - [ ] SCIM: test against a real Okta / Entra tenant (it is built to the spec and to their documented quirks, and tested with their request shapes, not with their service)
 - [x] Passkeys (WebAuthn): passwordless sign-in and a second factor, with management in Settings — done 2026-12-04
 - [x] Passkeys: offered during the forced two-factor setup; administrators can require a passkey for everyone — done 2026-12-05

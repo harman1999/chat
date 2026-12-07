@@ -1,7 +1,7 @@
 import { query, queryOne } from "../db/client";
 import { audit } from "../lib/audit";
 import { rankOfKind } from "../lib/rank";
-import { splitName, SCHEMA, type ScimAttributes, type ScimFilter } from "../lib/scim";
+import { DEFAULT_MAPPING, MAPPING_CHOICES, readMapping, splitName, SCHEMA, type ScimAttributes, type ScimFilter, type ScimMapping } from "../lib/scim";
 import { randomBytes } from "node:crypto";
 import { revokeAllSessions } from "../lib/session-store";
 import { notifySecurity } from "../lib/security-mail";
@@ -65,6 +65,7 @@ async function ownerOf(workspaceId: string): Promise<string | null> {
 
 /** How many provisioning tokens a workspace may have at once. */
 export const MAX_SCIM_TOKENS = 5;
+export { MAPPING_CHOICES };
 
 export const scimRepo = {
   /* ------------------------------- the token ------------------------------- */
@@ -110,6 +111,15 @@ export const scimRepo = {
       [workspaceId, id ?? null],
     );
     return { revoked: rows.length, label: rows[0]?.label ?? null };
+  },
+
+  async mapping(workspaceId: string): Promise<ScimMapping> {
+    const row = await queryOne<{ mapping: unknown }>(`SELECT settings->'scimMapping' AS mapping FROM workspaces WHERE id = $1`, [workspaceId]);
+    return readMapping(row?.mapping);
+  },
+
+  async setMapping(workspaceId: string, mapping: ScimMapping): Promise<void> {
+    await query(`UPDATE workspaces SET settings = settings || jsonb_build_object('scimMapping', $2::jsonb) WHERE id = $1`, [workspaceId, JSON.stringify(mapping)]);
   },
 
   /** Who actions are recorded against: whoever made the token, or the owner if they have gone. */
@@ -198,7 +208,7 @@ export const scimRepo = {
    * Applies attributes to a person. `replace` is a PUT, where optional attributes that are
    * not mentioned are cleared; otherwise only what was named changes.
    */
-  async update(workspaceId: string, row: ScimRow, attributes: ScimAttributes, replace: boolean, actorId: string | null): Promise<UpdateResult> {
+  async update(workspaceId: string, row: ScimRow, attributes: ScimAttributes, replace: boolean, actorId: string | null, mapping: ScimMapping = DEFAULT_MAPPING): Promise<UpdateResult> {
     const newEmail = attributes.userName ?? attributes.email;
     if (newEmail && newEmail !== row.email.toLowerCase()) {
       if (await queryOne(`SELECT 1 FROM users WHERE workspace_id = $1 AND lower(email) = $2 AND id <> $3`, [workspaceId, newEmail, row.id])) {
@@ -225,8 +235,8 @@ export const scimRepo = {
         newEmail ?? row.email,
         fullName,
         attributes.displayName ?? row.display_name,
-        attributes.title ?? (replace ? "" : row.title),
-        attributes.department ?? (replace ? "" : row.department),
+        attributes.title ?? (replace && mapping.title !== "ignore" ? "" : row.title),
+        attributes.department ?? (replace && mapping.department !== "ignore" ? "" : row.department),
         attributes.externalId === undefined ? row.external_id : attributes.externalId,
       ],
     );

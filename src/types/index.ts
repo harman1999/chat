@@ -638,3 +638,11 @@ export interface DlpRule {
   enabled: boolean;
   createdAt: string;
 }
+
+export interface ScimMapping {
+  displayName: "displayName" | "formatted" | "givenName" | "ignore";
+  fullName: "name" | "displayName" | "ignore";
+  title: "title" | "ignore";
+  department: "department" | "ignore";
+  email: "userName" | "emails";
+}

@@ -1,4 +1,4 @@
-import { applyPatch, extractAttributes, ScimError } from "@server/lib/scim";
+import { applyMapping, applyPatch, extractAttributes, ScimError } from "@server/lib/scim";
 import { readScimBody, scimJson, scimRoute, type ScimContext } from "@server/lib/scim-http";
 import { isProtected, scimRepo, userResource, type ScimRow } from "@server/repo/scim";
 import { noContent } from "@server/lib/http";
@@ -24,7 +24,7 @@ export const GET = scimRoute(async (scim, _request, { params }: Params) => scimJ
 
 async function write(scim: ScimContext, row: ScimRow, attributes: ReturnType<typeof extractAttributes>, replace: boolean) {
   assertManageable(row);
-  const result = await scimRepo.update(scim.workspaceId, row, attributes, replace, scim.actorId);
+  const result = await scimRepo.update(scim.workspaceId, row, attributes, replace, scim.actorId, scim.mapping);
   if (!result.ok) throw new ScimError(409, "uniqueness", result.reason === "external_id_taken" ? "externalId is already in use" : "userName is already in use");
   return scimJson(userResource(result.row, scim.baseUrl));
 }
@@ -32,7 +32,7 @@ async function write(scim: ScimContext, row: ScimRow, attributes: ReturnType<typ
 /** Replaces the person's attributes. */
 export const PUT = scimRoute(async (scim, request, { params }: Params) => {
   const row = await load(scim, params);
-  const attributes = extractAttributes(await readScimBody(request));
+  const attributes = applyMapping(extractAttributes(await readScimBody(request)), scim.mapping);
   if (!attributes.userName && !attributes.email) throw new ScimError(400, "invalidValue", "userName is required");
   return write(scim, row, attributes, true);
 });
@@ -40,7 +40,7 @@ export const PUT = scimRoute(async (scim, request, { params }: Params) => {
 /** Changes some attributes — most often `active`, which is how a provider deactivates someone. */
 export const PATCH = scimRoute(async (scim, request, { params }: Params) => {
   const row = await load(scim, params);
-  return write(scim, row, applyPatch(await readScimBody(request)), false);
+  return write(scim, row, applyMapping(applyPatch(await readScimBody(request)), scim.mapping), false);
 });
 
 /**

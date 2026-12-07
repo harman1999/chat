@@ -488,3 +488,13 @@ export const dlpRulePatchSchema = z.object({
   action: z.enum(["block", "flag"]).optional(),
   enabled: z.boolean().optional(),
 });
+
+export const scimMappingSchema = z.object({
+  displayName: z.enum(["displayName", "formatted", "givenName", "ignore"]),
+  fullName: z.enum(["name", "displayName", "ignore"]),
+  title: z.enum(["title", "ignore"]),
+  department: z.enum(["department", "ignore"]),
+  email: z.enum(["userName", "emails"]),
+});
+
+export const scimPreviewSchema = z.object({ user: z.record(z.string(), z.unknown()), mapping: scimMappingSchema.optional() });

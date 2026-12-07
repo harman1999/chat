@@ -1,4 +1,4 @@
-import { extractAttributes, parseFilter, parsePaging, SCHEMA, ScimError } from "@server/lib/scim";
+import { applyMapping, extractAttributes, parseFilter, parsePaging, SCHEMA, ScimError } from "@server/lib/scim";
 import { readScimBody, scimJson, scimRoute } from "@server/lib/scim-http";
 import { scimRepo, userResource } from "@server/repo/scim";
 
@@ -19,7 +19,7 @@ export const GET = scimRoute(async (scim, request) => {
 
 /** Creates a person: always a Member, with no usable password (they sign in through the provider). */
 export const POST = scimRoute(async (scim, request) => {
-  const attributes = extractAttributes(await readScimBody(request));
+  const attributes = applyMapping(extractAttributes(await readScimBody(request)), scim.mapping);
   if (!attributes.userName && !attributes.email) throw new ScimError(400, "invalidValue", "userName is required");
 
   const result = await scimRepo.create(scim.workspaceId, attributes, scim.actorId);

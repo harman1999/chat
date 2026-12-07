@@ -4,7 +4,7 @@ import { scimRepo } from "../repo/scim";
 import { BusyError } from "./busy";
 import { readBytes } from "./body";
 import { consume, SCIM_AUTH_FAILURE_RULE, SCIM_RULE } from "./rate-limit";
-import { SCHEMA, ScimError } from "./scim";
+import { SCHEMA, ScimError, type ScimMapping } from "./scim";
 import { hashSecret } from "./secrets";
 
 /**
@@ -34,6 +34,8 @@ export interface ScimContext {
   /** Who actions are recorded against (whoever made the token). */
   actorId: string | null;
   baseUrl: string;
+  /** How this workspace maps provider attributes (Administration → Authentication). */
+  mapping: ScimMapping;
 }
 
 async function authenticate(request: Request): Promise<ScimContext> {
@@ -51,7 +53,8 @@ async function authenticate(request: Request): Promise<ScimContext> {
   const allowance = await consume(request, SCIM_RULE, `scim:${token.workspaceId}`);
   if (!allowance.allowed) throw new ScimError(429, undefined, "Too many requests. Slow down and retry.");
   void scimRepo.touchToken(token.id);
-  return { workspaceId: token.workspaceId, actorId: await scimRepo.actor(token.workspaceId, token.createdBy), baseUrl: scimBaseUrl() };
+  const [actorId, mapping] = await Promise.all([scimRepo.actor(token.workspaceId, token.createdBy), scimRepo.mapping(token.workspaceId)]);
+  return { workspaceId: token.workspaceId, actorId, baseUrl: scimBaseUrl(), mapping };
 }
 
 /** Wraps a SCIM endpoint: authenticates, and turns every failure into a SCIM error. */
