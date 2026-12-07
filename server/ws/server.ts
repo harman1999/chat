@@ -13,6 +13,7 @@ import { installJsonConsole } from "../lib/log";
 import { query, queryOne } from "../db/client";
 import { startDirectorySyncJob } from "../jobs/directory-sync";
 import { startRetentionJob } from "../jobs/retention";
+import { startScheduledMessagesJob } from "../jobs/scheduled-messages";
 import { assertProductionConfig } from "../lib/production-check";
 import { sessionIdFor } from "../lib/session-token";
 import { createSubscriber, presenceKey, redis, REALTIME_CHANNEL, sessionKey } from "../lib/redis";
@@ -361,7 +362,9 @@ async function main() {
   // lives here rather than in a separate one nobody would remember to start.
   const stopRetention = startRetentionJob();
   const stopDirectorySync = startDirectorySyncJob();
+  const stopScheduled = startScheduledMessagesJob();
   const stopJobs = () => {
+    stopScheduled();
     stopRetention();
     stopDirectorySync();
   };

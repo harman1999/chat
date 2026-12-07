@@ -83,7 +83,7 @@ To do:
 - [ ] Screen sharing
 
 ## 6. Messaging extras
-- [ ] Scheduled messages
+- [x] Scheduled messages (text; files and editing a scheduled message are not done)
 - [ ] Reminders
 - [ ] Custom emoji
 - [ ] Link previews

@@ -214,7 +214,13 @@ describe.skipIf(!available)("LDAP sign-in", () => {
       const row = (await db().query(`SELECT auth_source, password_hash, display_name, title, department FROM users WHERE id = $1`, [user.id])).rows[0];
       expect(row).toMatchObject({ auth_source: "ldap", display_name: "Linked Person", title: "Analyst", department: "Finance" });
       expect(row.password_hash).toBe(before); // untouched: the directory password was not stored or hashed
-      expect((await db().query(`SELECT 1 FROM audit_log WHERE action = 'auth.ldap_login' AND target = $1`, [user.email])).rowCount).toBe(1);
+      // the audit entry is written just after the reply, so wait for it rather than race it
+      let audited = 0;
+      for (let attempt = 0; attempt < 20 && audited === 0; attempt++) {
+        audited = (await db().query(`SELECT 1 FROM audit_log WHERE action = 'auth.ldap_login' AND target = $1`, [user.email])).rowCount ?? 0;
+        if (audited === 0) await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(audited).toBe(1);
       // the local password still works while LDAP is optional (and is upgraded by THAT sign-in, as usual)
       expect((await user.signIn()).userId).toBe(user.id);
     });

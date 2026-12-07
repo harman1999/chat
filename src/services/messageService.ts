@@ -2,6 +2,18 @@ import type { ID, Message, Paginated } from "@/types";
 import { currentUserId, messagesByChannel, repliesByRootId } from "@/data";
 import { mockResolve, request, USE_MOCK_TRANSPORT } from "./http";
 
+export interface ScheduledMessage {
+  id: ID;
+  channelId: ID;
+  channelName: string;
+  channelKind: string;
+  body: string;
+  threadRootId: ID | null;
+  sendAt: string;
+  status: "pending" | "sending" | "failed";
+  failure: string | null;
+}
+
 export interface SendMessageInput {
   channelId: ID;
   body: string;
@@ -80,6 +92,26 @@ export const messageService = {
   async send(input: SendMessageInput): Promise<Message | null> {
     if (USE_MOCK_TRANSPORT) return mockResolve(null, 240);
     return request<Message>(`/channels/${input.channelId}/messages`, { method: "POST", body: input });
+  },
+
+  /** Writes a message now to be sent later (an ISO time). Needs the real server. */
+  async schedule(input: { channelId: ID; body: string; sendAt: string; threadRootId?: ID | null }): Promise<{ id: ID; sendAt: string }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ id: `sm_mock_${Date.now()}`, sendAt: input.sendAt }, 200);
+    return request<{ id: ID; sendAt: string }>(`/channels/${input.channelId}/scheduled`, {
+      method: "POST",
+      body: { body: input.body, sendAt: input.sendAt, threadRootId: input.threadRootId ?? null },
+    });
+  },
+
+  async scheduled(): Promise<ScheduledMessage[]> {
+    if (USE_MOCK_TRANSPORT) return mockResolve([], 100);
+    return (await request<{ items: ScheduledMessage[] }>("/scheduled")).items;
+  },
+
+  /** Cancels one — or clears one that could not be sent. */
+  async cancelScheduled(id: ID): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 100);
+    return request<void>(`/scheduled/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   async update(id: ID, body: string): Promise<void> {

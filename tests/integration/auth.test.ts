@@ -55,7 +55,7 @@ describe("sign-in and sessions", () => {
   });
 
   it("refuses malformed sign-in bodies without a 500", async () => {
-    for (const body of [{}, { email: "not-an-email", password: "x" }, { email: user.email }, { email: user.email, password: "" }, { email: user.email, password: "x".repeat(600) }]) {
+    for (const body of [{}, { email: "not an email", password: "x" }, { email: "a@", password: "x" }, { email: user.email }, { email: user.email, password: "" }, { email: user.email, password: "x".repeat(600) }]) {
       const reply = await api("POST", "/auth/login", { body, ip: newIp() });
       expect(reply.status).toBe(400);
     }

@@ -1160,6 +1160,24 @@ page for anyone who can manage authentication: how many accounts are locked out 
 (each with an **Unlock** button) and, if someone knew a password in the last 24 hours, a
 plain statement of it. It says nothing when all is quiet.
 
+### Scheduled messages
+
+The clock beside **Send** writes a message now and sends it later: pick *In 1 hour*, *Tomorrow at 9:00*,
+*Monday at 9:00*, or any date and time up to a year ahead. The gateway sends it (within about 15 seconds
+of the minute chosen) **as its author, even if they are offline**, with everything a normal message
+has: the live update, mentions, email and push, thread and watch-word notices, and outgoing webhooks.
+**Scheduled messages** in the same menu lists a person's own (nobody else's), where each can be cancelled.
+
+- It is sent with the checks of that moment: if the author has left the channel, it was archived, or
+  the account was deactivated, **nothing is sent** and the message stays in their list marked *Not sent*
+  with the reason (they can remove it).
+- One that was being sent when the gateway stopped is **not sent again** (it may already have gone
+  out); after 10 minutes it is marked *Not sent* so its author can check the channel and decide.
+- Two gateways cannot send the same message twice. Up to 50 waiting messages per person. Text only for
+  now (no files), and not slash commands.
+- `SCHEDULED_MESSAGES=off` turns the job off for a process; `SCHEDULED_MESSAGES_SECONDS` (default 15) is how
+  often it looks.
+
 ### Inviting people
 
 **Invite people** (app menu) makes a link that expires after 1, 7 or 30 days and

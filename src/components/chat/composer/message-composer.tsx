@@ -29,6 +29,7 @@ import type { Attachment, Channel, ID, SlashCommand, User } from "@/types";
 import { AttachmentChips } from "./attachment-chips";
 import { CommandMenu } from "./command-menu";
 import { MentionMenu } from "./mention-menu";
+import { ScheduleMenu } from "./schedule-menu";
 
 const MAX_HEIGHT = 200;
 
@@ -612,6 +613,23 @@ export function MessageComposer({ conversation, threadRootId, autoFocus }: Messa
               )}
             </p>
           )}
+
+          <ScheduleMenu
+            channelId={channelId}
+            threadRootId={threadRootId}
+            draft={draft}
+            disabledReason={
+              attachments.length > 0
+                ? "Files cannot be scheduled yet. Remove them, or send now."
+                : draft.trim().startsWith("/")
+                  ? "Commands run at once and cannot be scheduled."
+                  : null
+            }
+            onScheduled={() => {
+              setDraft(draftKey, "");
+              requestAnimationFrame(resize);
+            }}
+          />
 
           <Button
             variant="primary"
