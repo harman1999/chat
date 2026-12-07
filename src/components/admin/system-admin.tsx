@@ -17,6 +17,7 @@ import { useActiveWorkspace } from "@/hooks";
 import { adminService } from "@/services";
 import { isApiError } from "@/services/http";
 import { AdminPage } from "./admin-page";
+import { ComplianceExport } from "./compliance-export";
 import { LegalHoldSettings } from "./legal-hold-settings";
 
 /** Mirrors the server: raster only (SVG can carry script), 1 MB. */
@@ -382,6 +383,8 @@ export function SystemAdmin() {
         </SettingSection>
 
         <LegalHoldSettings />
+
+        <ComplianceExport />
       </div>
     </AdminPage>
   );

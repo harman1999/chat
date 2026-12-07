@@ -1260,7 +1260,13 @@ Administration → System → **Legal holds**. While a hold is active, what it c
 - **Editing** a held message keeps the earlier words; **deleting** it hides it from everyone but keeps the words and its files. Deleting a file on a held message is refused (409).
 - Holds are placed and released by people with the settings permission, and both are in the audit trail. Releasing returns the content to retention at the next hourly run.
 - Not covered: the virus-scan script removes infected files regardless, and a workspace delete (bootstrap only) is not blocked. There is no in-app way to delete an account.
-- Up to 50 active holds per workspace. What a hold has kept is in `held_message_versions`; there is no export screen yet (see Compliance export).
+- Up to 50 active holds per workspace. What a hold has kept is in `held_message_versions`; use the Compliance export to get it.
+
+### Compliance export
+
+Administration → System → **Compliance export** downloads every message as newline-delimited JSON (one message per line, oldest first). It covers every channel and direct message, and deleted messages (marked `deletedAt`; a legal hold keeps their words, and earlier versions of edited ones appear under `versions`). Each record has the channel, author name and email, thread root, attachments' names and sizes, and times.
+
+`GET /api/v1/admin/compliance-export?from=2026-01-01&to=2026-02-01&channelId=…&userId=…` does the same from a script (`to` is exclusive; `userId` is the author). It is streamed a page at a time, needs the settings permission, is limited to 10 an hour, and every export is in the audit log as `compliance.exported`. File contents are not included, only their names.
 
 ### Inviting people
 

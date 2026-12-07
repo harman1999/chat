@@ -287,6 +287,14 @@ export const SEARCH_RULE: RateLimitRule = {
   name: "search",
 };
 
+/** A compliance export reads every message in the range; a few an hour is plenty. */
+export const EXPORT_RULE: RateLimitRule = {
+  limit: 10,
+  windowSeconds: 3600,
+  scope: "identity",
+  name: "compliance-export",
+};
+
 /** Uploads buffer the whole body in memory. */
 export const UPLOAD_RULE: RateLimitRule = {
   limit: 30,
