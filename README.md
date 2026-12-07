@@ -1024,6 +1024,8 @@ HTTP-header (Bearer) token. From then on the provider creates people here, keeps
 details up to date, and deactivates them the moment they leave. Pair it with single sign-on:
 people created by SCIM have no password of their own, so they sign in through the provider.
 
+Each provider can have **its own token** (up to 5, each with a name such as “Okta”): **Add a token** makes another, **Remove** stops that one at once and leaves the rest, and **Turn all off** removes them all. Tokens are shown once and stored only as a hash.
+
 | The provider does | What happens here |
 |---|---|
 | Creates a user | A **Member** is created (never an administrator), joins `#general`, and gets a password nobody knows. A role, group or password in the request is ignored. |

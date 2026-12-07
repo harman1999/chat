@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { SettingRow, SettingSection } from "@/components/settings";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { adminService } from "@/services";
 import { isApiError } from "@/services/http";
@@ -42,22 +43,38 @@ function CopyField({ label, value }: { label: string; value: string }) {
 /**
  * Automatic provisioning (SCIM): the identity provider creates, updates and deactivates
  * people here by itself. Turning it on makes a token to paste into the provider; the token
- * is shown once, and making another replaces it.
+ * is shown once. Each provider can have its own, up to five.
  */
 export function ScimSettings() {
   const queryClient = useQueryClient();
   const { data, isPending } = useQuery({ queryKey: ["admin-scim"], queryFn: () => adminService.scimStatus() });
   const [fresh, setFresh] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [label, setLabel] = useState("");
 
   const make = async () => {
     setIsBusy(true);
     try {
-      const made = await adminService.createScimToken();
+      const made = await adminService.createScimToken(label.trim());
       setFresh(made.token);
+      setLabel("");
       await queryClient.invalidateQueries({ queryKey: ["admin-scim"] });
     } catch (error) {
       toast.error("Could not make the token", { description: isApiError(error) ? error.message : undefined });
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const remove = async (id: string, name: string) => {
+    setIsBusy(true);
+    try {
+      await adminService.revokeScimToken(id);
+      setFresh(null);
+      await queryClient.invalidateQueries({ queryKey: ["admin-scim"] });
+      toast.success("Token removed", { description: `${name} stopped working at once.` });
+    } catch (error) {
+      toast.error("Could not remove it", { description: isApiError(error) ? error.message : undefined });
     } finally {
       setIsBusy(false);
     }
@@ -86,21 +103,34 @@ export function ScimSettings() {
         label="Provisioning"
         description={
           data?.enabled
-            ? `On. Token ${data.tokenPrefix}… made ${data.createdAt ? when(data.createdAt) : ""}${data.createdBy ? ` by ${data.createdBy}` : ""}. ${data.lastUsedAt ? `Last used ${when(data.lastUsedAt)}.` : "Not used yet."}`
+            ? `On, with ${data.tokens.length} token${data.tokens.length === 1 ? "" : "s"}. Give each identity provider its own, so one can be removed without touching the others.`
             : "Off. Make a token to turn it on, then paste it and the address below into your provider."
         }
         control={
           isPending ? (
             <Skeleton className="h-8 w-32 rounded-md" />
           ) : (
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button variant={data?.enabled ? "secondary" : "primary"} size="sm" disabled={isBusy} onClick={() => void make()}>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Input
+                aria-label="Name for the new token"
+                value={label}
+                maxLength={60}
+                placeholder="Provider, e.g. Okta"
+                onChange={(event) => setLabel(event.target.value)}
+                className="h-8 w-40"
+              />
+              <Button
+                variant={data?.enabled ? "secondary" : "primary"}
+                size="sm"
+                disabled={isBusy || (data?.tokens.length ?? 0) >= (data?.maxTokens ?? 5)}
+                onClick={() => void make()}
+              >
                 {isBusy ? <Loader2 className="animate-spin" /> : <KeyRound />}
-                {data?.enabled ? "Make a new token" : "Turn on"}
+                {data?.enabled ? "Add a token" : "Turn on"}
               </Button>
               {data?.enabled && (
                 <Button variant="danger-ghost" size="sm" disabled={isBusy} onClick={() => void turnOff()}>
-                  Turn off
+                  Turn all off
                 </Button>
               )}
             </div>
@@ -108,12 +138,28 @@ export function ScimSettings() {
         }
       />
 
+      {data?.tokens.map((token) => (
+        <div key={token.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-5">
+          <p className="min-w-0 text-xs text-fg">
+            <span className="font-medium">{token.label || "Unnamed token"}</span>{" "}
+            <code className="font-mono text-fg-subtle">{token.prefix}…</code>
+            <span className="text-fg-subtle">
+              {" "}· made {when(token.createdAt)}
+              {token.createdBy ? ` by ${token.createdBy}` : ""} · {token.lastUsedAt ? `last used ${when(token.lastUsedAt)}` : "not used yet"}
+            </span>
+          </p>
+          <Button variant="danger-ghost" size="sm" disabled={isBusy} onClick={() => void remove(token.id, token.label || token.prefix)}>
+            Remove
+          </Button>
+        </div>
+      ))}
+
       {fresh && (
         <div className="space-y-2.5 px-4 py-3.5 sm:px-5">
           <p className="flex items-start gap-1.5 text-xs text-fg">
             <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
             <span>
-              Copy the token now. <span className="font-medium">It is not shown again.</span> If it is lost, make a new one — the old one stops working.
+              Copy the token now. <span className="font-medium">It is not shown again.</span> If it is lost, remove it and add another.
             </span>
           </p>
           <CopyField label="Provisioning token" value={fresh} />

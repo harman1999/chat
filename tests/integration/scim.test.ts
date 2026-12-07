@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { api, createUser, db, mailAvailable, mailbox, newIp, owner, request, signIn, unique, type Client } from "./helpers";
+import { api, clearPasswordLimits, createUser, db, mailAvailable, mailbox, newIp, owner, request, signIn, unique, type Client } from "./helpers";
 
 const SCIM = "/api/v1/scim/v2";
 const USER = "urn:ietf:params:scim:schemas:core:2.0:User";
@@ -74,13 +74,40 @@ describe("SCIM provisioning", () => {
       }
     });
 
-    it("is replaced by a new one: the old stops working at once", async () => {
-      const old = token;
-      const made = await boss.post("/admin/scim");
-      token = made.data.token;
-      expect(token).not.toBe(old);
-      expect((await scim("GET", "/Users", undefined, old)).status).toBe(401);
-      expect((await scim("GET", "/Users")).status).toBe(200);
+    it("can be one for each identity provider: each works alone, and removing one leaves the others", async () => {
+      const first = token;
+      const second = await boss.post("/admin/scim", { label: "Entra" });
+      expect(second.status).toBe(201);
+      expect(second.data.token).not.toBe(first);
+      expect((await scim("GET", "/Users", undefined, first)).status).toBe(200);
+      expect((await scim("GET", "/Users", undefined, second.data.token)).status).toBe(200);
+
+      const listed = (await boss.get("/admin/scim")).data;
+      expect(listed.tokens).toHaveLength(2);
+      expect(listed.tokens.map((t: { label: string }) => t.label)).toEqual(["", "Entra"]);
+      expect(JSON.stringify(listed)).not.toContain(second.data.token);
+
+      const entra = listed.tokens[1];
+      expect((await boss.delete(`/admin/scim?id=${entra.id}`)).status).toBe(204);
+      expect((await scim("GET", "/Users", undefined, second.data.token)).status).toBe(401);
+      expect((await scim("GET", "/Users", undefined, first)).status).toBe(200);
+      expect((await boss.delete(`/admin/scim?id=${entra.id}`)).status).toBe(404);
+      expect((await db().query(`SELECT 1 FROM audit_log WHERE action = 'scim.token_revoked' AND target LIKE '%Entra%'`)).rowCount).toBe(1);
+    });
+
+    it("is limited to five, and a label is kept short and plain", async () => {
+      await clearPasswordLimits();
+      for (let n = 0; n < 4; n++) expect((await boss.post("/admin/scim", { label: `p${n}` })).status).toBe(201);
+      await clearPasswordLimits();
+      const sixth = await boss.post("/admin/scim", { label: "one too many" });
+      expect(sixth.status).toBe(409);
+      expect(sixth.data.code).toBe("too_many_tokens");
+      expect((await boss.get("/admin/scim")).data.tokens).toHaveLength(5);
+      await clearPasswordLimits();
+      for (const t of (await boss.get("/admin/scim")).data.tokens.slice(1)) expect((await boss.delete(`/admin/scim?id=${t.id}`)).status).toBe(204);
+      await clearPasswordLimits();
+      expect((await boss.post("/admin/scim", { label: "x".repeat(61) })).status).toBe(422);
+      expect((await scim("GET", "/Users")).status).toBe(200); // the first token is untouched
     });
 
     it("is revoked by turning provisioning off — and the people already created stay", async () => {

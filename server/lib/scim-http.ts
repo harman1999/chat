@@ -50,7 +50,7 @@ async function authenticate(request: Request): Promise<ScimContext> {
 
   const allowance = await consume(request, SCIM_RULE, `scim:${token.workspaceId}`);
   if (!allowance.allowed) throw new ScimError(429, undefined, "Too many requests. Slow down and retry.");
-  void scimRepo.touchToken(token.workspaceId);
+  void scimRepo.touchToken(token.id);
   return { workspaceId: token.workspaceId, actorId: await scimRepo.actor(token.workspaceId, token.createdBy), baseUrl: scimBaseUrl() };
 }
 

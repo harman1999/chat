@@ -84,9 +84,20 @@ export interface LdapUserCheck {
   passwordOk?: boolean | null;
 }
 
+export interface ScimTokenInfo {
+  id: string;
+  label: string;
+  prefix: string;
+  createdAt: string;
+  createdBy: string | null;
+  lastUsedAt: string | null;
+}
+
 export interface ScimStatus {
   enabled: boolean;
   baseUrl: string;
+  maxTokens: number;
+  tokens: ScimTokenInfo[];
   tokenPrefix: string | null;
   createdAt: string | null;
   createdBy: string | null;
@@ -217,20 +228,21 @@ export const adminService = {
 
   async scimStatus(): Promise<ScimStatus> {
     if (USE_MOCK_TRANSPORT) {
-      return mockResolve({ enabled: false, baseUrl: "https://example.com/api/v1/scim/v2", tokenPrefix: null, createdAt: null, createdBy: null, lastUsedAt: null }, 100);
+      return mockResolve({ enabled: false, baseUrl: "https://example.com/api/v1/scim/v2", maxTokens: 5, tokens: [], tokenPrefix: null, createdAt: null, createdBy: null, lastUsedAt: null }, 100);
     }
     return request<ScimStatus>("/admin/scim");
   },
 
-  /** Turns provisioning on, or replaces the token. The token is returned once. */
-  async createScimToken(): Promise<{ token: string; baseUrl: string }> {
+  /** Adds a token (turning provisioning on). The token is returned once. */
+  async createScimToken(label = ""): Promise<{ token: string; baseUrl: string }> {
     if (USE_MOCK_TRANSPORT) return mockResolve({ token: "hlx_scim_mock", baseUrl: "https://example.com/api/v1/scim/v2" }, 200);
-    return request<{ token: string; baseUrl: string }>("/admin/scim", { method: "POST" });
+    return request<{ token: string; baseUrl: string }>("/admin/scim", { method: "POST", body: { label } });
   },
 
-  async revokeScimToken(): Promise<void> {
+  /** One token, or — with no id — all of them (provisioning off). */
+  async revokeScimToken(id?: string): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 200);
-    return request<void>("/admin/scim", { method: "DELETE" });
+    return request<void>(id ? `/admin/scim?id=${encodeURIComponent(id)}` : "/admin/scim", { method: "DELETE" });
   },
 
   /** Who is locked out now, and recent lockouts — for the banner across Administration. */

@@ -49,7 +49,8 @@ To do:
 - [x] LDAP: sign in with a bare username (sAMAccountName), and several servers with failover
 - [x] Automatic provisioning and removal of people (SCIM 2.0, users) — done 2026-12-04
 - [ ] SCIM: Groups (map provider groups to teams, or to roles) and bulk operations
-- [ ] SCIM: more than one token (one per provider), and a per-attribute mapping screen
+- [x] SCIM: more than one token (up to 5, one per provider, each named and removable alone)
+- [ ] SCIM: a per-attribute mapping screen
 - [ ] SCIM: test against a real Okta / Entra tenant (it is built to the spec and to their documented quirks, and tested with their request shapes, not with their service)
 - [x] Passkeys (WebAuthn): passwordless sign-in and a second factor, with management in Settings — done 2026-12-04
 - [x] Passkeys: offered during the forced two-factor setup; administrators can require a passkey for everyone — done 2026-12-05

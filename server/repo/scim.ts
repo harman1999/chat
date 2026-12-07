@@ -63,43 +63,53 @@ async function ownerOf(workspaceId: string): Promise<string | null> {
   return row?.id ?? null;
 }
 
+/** How many provisioning tokens a workspace may have at once. */
+export const MAX_SCIM_TOKENS = 5;
+
 export const scimRepo = {
   /* ------------------------------- the token ------------------------------- */
 
-  async tokenByHash(hash: string): Promise<{ workspaceId: string; createdBy: string | null } | null> {
-    const row = await queryOne<{ workspace_id: string; created_by: string | null }>(
-      `SELECT t.workspace_id, t.created_by FROM scim_tokens t JOIN workspaces w ON w.id = t.workspace_id
+  async tokenByHash(hash: string): Promise<{ id: string; workspaceId: string; createdBy: string | null } | null> {
+    const row = await queryOne<{ id: string; workspace_id: string; created_by: string | null }>(
+      `SELECT t.id, t.workspace_id, t.created_by FROM scim_tokens t JOIN workspaces w ON w.id = t.workspace_id
         WHERE t.token_hash = $1 AND w.archived_at IS NULL`,
       [hash],
     );
-    return row ? { workspaceId: row.workspace_id, createdBy: row.created_by } : null;
+    return row ? { id: row.id, workspaceId: row.workspace_id, createdBy: row.created_by } : null;
   },
 
   /** At most once a minute, so a busy sync does not turn every request into a write. */
-  async touchToken(workspaceId: string): Promise<void> {
-    await query(`UPDATE scim_tokens SET last_used_at = now() WHERE workspace_id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')`, [workspaceId]);
+  async touchToken(id: string): Promise<void> {
+    await query(`UPDATE scim_tokens SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')`, [id]);
   },
 
-  async tokenStatus(workspaceId: string) {
-    return queryOne<{ prefix: string; created_at: Date; last_used_at: Date | null; created_by_name: string | null }>(
-      `SELECT t.prefix, t.created_at, t.last_used_at, u.display_name AS created_by_name
-         FROM scim_tokens t LEFT JOIN users u ON u.id = t.created_by WHERE t.workspace_id = $1`,
+  /** Every token (never the secret), oldest first. */
+  async tokens(workspaceId: string) {
+    return query<{ id: string; label: string; prefix: string; created_at: Date; last_used_at: Date | null; created_by_name: string | null }>(
+      `SELECT t.id, t.label, t.prefix, t.created_at, t.last_used_at, u.display_name AS created_by_name
+         FROM scim_tokens t LEFT JOIN users u ON u.id = t.created_by WHERE t.workspace_id = $1 ORDER BY t.created_at, t.id`,
       [workspaceId],
     );
   },
 
-  /** One token per workspace: making a new one replaces (and so revokes) the old. */
-  async setToken(workspaceId: string, createdBy: string, hash: string, prefix: string): Promise<void> {
-    await query(
-      `INSERT INTO scim_tokens (workspace_id, token_hash, prefix, created_by) VALUES ($1,$2,$3,$4)
-       ON CONFLICT (workspace_id) DO UPDATE SET token_hash = $2, prefix = $3, created_by = $4, created_at = now(), last_used_at = NULL`,
-      [workspaceId, hash, prefix, createdBy],
+  /** Adds a token — one per identity provider. Returns null when the workspace already has the most allowed. */
+  async addToken(workspaceId: string, createdBy: string, hash: string, prefix: string, label: string): Promise<string | null> {
+    const rows = await query<{ id: string }>(
+      `INSERT INTO scim_tokens (id, workspace_id, token_hash, prefix, created_by, label)
+       SELECT $1, $2, $3, $4, $5, $6 WHERE (SELECT count(*) FROM scim_tokens WHERE workspace_id = $2) < $7
+       RETURNING id`,
+      [randomBytes(12).toString("hex"), workspaceId, hash, prefix, createdBy, label, MAX_SCIM_TOKENS],
     );
+    return rows[0]?.id ?? null;
   },
 
-  async revokeToken(workspaceId: string): Promise<boolean> {
-    const rows = await query<{ workspace_id: string }>(`DELETE FROM scim_tokens WHERE workspace_id = $1 RETURNING workspace_id`, [workspaceId]);
-    return rows.length > 0;
+  /** One token (`id`), or all of them — which turns provisioning off. */
+  async revokeToken(workspaceId: string, id?: string): Promise<{ revoked: number; label: string | null }> {
+    const rows = await query<{ label: string }>(
+      `DELETE FROM scim_tokens WHERE workspace_id = $1 AND ($2::text IS NULL OR id = $2) RETURNING label`,
+      [workspaceId, id ?? null],
+    );
+    return { revoked: rows.length, label: rows[0]?.label ?? null };
   },
 
   /** Who actions are recorded against: whoever made the token, or the owner if they have gone. */
