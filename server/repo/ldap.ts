@@ -132,13 +132,18 @@ export const ldapRepo = {
     return rows.map(toActive);
   },
 
-  /** Directories that make accounts for people they vouch for — optionally only one workspace's. */
-  async autoCreateTargets(workspaceSlug?: string): Promise<ActiveDirectory[]> {
+  /**
+   * Directories that make accounts for people they vouch for — optionally only one workspace's.
+   * With `anyDirectory`, every directory that is switched on (for a sign-in by bare username, where
+   * the directory is the only way to learn who the person is).
+   */
+  async autoCreateTargets(workspaceSlug?: string, anyDirectory = false): Promise<ActiveDirectory[]> {
     const rows = await query<Row>(
       `SELECT l.* FROM ldap_providers l JOIN workspaces w ON w.id = l.workspace_id
-        WHERE l.enabled AND l.auto_create AND w.archived_at IS NULL AND ($1::text IS NULL OR w.slug = $1)
+        WHERE l.enabled AND (l.auto_create OR $2::boolean) AND w.archived_at IS NULL AND ($1::text IS NULL OR w.slug = $1)
+        ORDER BY w.created_at
         LIMIT 5`,
-      [workspaceSlug ?? null],
+      [workspaceSlug ?? null, anyDirectory],
     );
     return rows.map(toActive);
   },

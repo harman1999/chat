@@ -309,10 +309,10 @@ export function LoginForm({
           className="space-y-3.5 rounded-xl border border-border bg-surface p-5 shadow-sm"
         >
           <div className="space-y-1.5">
-            <Label htmlFor="login-email">Email address</Label>
+            <Label htmlFor="login-email">Email address or username</Label>
             <Input
               id="login-email"
-              type="email"
+              type="text"
               value={email}
               autoComplete="username webauthn"
               required

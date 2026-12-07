@@ -429,6 +429,50 @@ describe.skipIf(!available)("LDAP sign-in", () => {
     });
   });
 
+  describe("signing in with a username", () => {
+    it("finds the account through the directory, with the same checks as an email", async () => {
+      await configure({ autoCreate: false });
+      const user = await createUser("member");
+      const person = await addPerson({ mail: user.email, name: "Named Person" });
+      const ok = await login(person.uid, person.password);
+      expect(ok.status, JSON.stringify(ok.data)).toBe(200);
+      expect(ok.data.user.email).toBe(user.email);
+      expect((await db().query(`SELECT auth_source FROM users WHERE id = $1`, [user.id])).rows[0].auth_source).toBe("ldap");
+
+      // wrong password, unknown name and a name with no account all look the same
+      const wrong = await login(person.uid, "not-the-password");
+      const unknown = await login("nobody-here", "whatever-pass");
+      const noAccount = await addPerson({ mail: email("noacct") });
+      const none = await login(noAccount.uid, noAccount.password); // vouched for, but the workspace does not make accounts
+      for (const reply of [wrong, unknown, none]) {
+        expect(reply.status).toBe(401);
+        expect(reply.data.message).toBe(wrong.data.message);
+      }
+      expect((await db().query(`SELECT 1 FROM users WHERE email = $1`, [noAccount.mail])).rowCount).toBe(0);
+    });
+
+    it("makes the account when the workspace says so, and does nothing with the directory off", async () => {
+      await configure({ autoCreate: true });
+      const person = await addPerson({ mail: email("byname"), name: "By Name" });
+      expect((await login(person.uid, person.password)).status).toBe(200);
+      expect((await db().query(`SELECT auth_source FROM users WHERE email = $1`, [person.mail])).rows[0].auth_source).toBe("ldap");
+      await configure({ enabled: false, autoCreate: false });
+      expect((await login(person.uid, person.password)).status).toBe(401);
+      await configure({ autoCreate: false });
+    });
+
+    it("never lets a username open a local password, and refuses odd names", async () => {
+      await configure({ enabled: false });
+      const user = await createUser("member");
+      const local = user.email.split("@")[0];
+      expect((await login(local, user.password)).status).toBe(401);
+      for (const odd of ["a b", "x*", "a)(uid=*", "a@", ""]) {
+        expect((await login(odd, "password-x")).status, odd).toBe(400);
+      }
+      await configure();
+    });
+  });
+
   describe("several servers", () => {
     it("uses the next one when the first is down, for sign-in and for the test button", async () => {
       await configure({ enforced: true, url: "ldap://127.0.0.1:1 ldap://127.0.0.1:1389" }); // nothing listens on port 1

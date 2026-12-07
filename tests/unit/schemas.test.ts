@@ -20,7 +20,10 @@ describe("sign-in input", () => {
     expect(loginSchema.safeParse({ email: "a@b.co", password: "x" }).success).toBe(true);
     expect(loginSchema.safeParse({ email: "a@b.co", password: "" }).success).toBe(false);
     expect(loginSchema.safeParse({ email: "a@b.co", password: "x".repeat(513) }).success).toBe(false);
-    expect(loginSchema.safeParse({ email: "not-an-email", password: "x" }).success).toBe(false);
+    expect(loginSchema.safeParse({ email: "not an email", password: "x" }).success).toBe(false);
+    expect(loginSchema.safeParse({ email: "a@", password: "x" }).success).toBe(false);
+    expect(loginSchema.safeParse({ email: "a)(uid=*", password: "x" }).success).toBe(false);
+    expect(loginSchema.safeParse({ email: "j.smith-2", password: "x" }).success).toBe(true); // a directory username
   });
 });
 

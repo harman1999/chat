@@ -11,7 +11,8 @@ const shortText = z.string().trim().min(1).max(200);
 const id = z.string().min(1).max(200);
 
 export const loginSchema = z.object({
-  email: z.string().trim().email().max(320),
+  /** An email address, or — for a workspace with a directory — the bare name the directory knows them by. */
+  email: z.string().trim().max(320).refine((value) => (value.includes("@") ? z.string().email().safeParse(value).success : /^[A-Za-z0-9._-]{1,64}$/.test(value)), "Enter an email address or a username."),
   // Not `.min()`: the sign-in path must not disclose the password policy.
   password: z.string().min(1).max(512),
   /** Which workspace's account, by slug — needed only when the email has several. */

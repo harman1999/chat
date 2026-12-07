@@ -80,9 +80,11 @@ export const POST = handler(async (request: Request) => {
     );
   }
 
-  const candidates = (await usersRepo.accountsForSignIn(body.email, body.workspace)).filter(
-    (row) => row.password_hash,
-  );
+  // A bare username (no "@") can only be resolved by a directory, which says who they are.
+  const bareUsername = !body.email.includes("@");
+  const candidates = bareUsername
+    ? []
+    : (await usersRepo.accountsForSignIn(body.email, body.workspace)).filter((row) => row.password_hash);
   // Where a workspace has a directory switched on, it is asked first. For a workspace that
   // requires it, a member's local password is not tried at all (the owner always keeps one).
   const directories = await ldapRepo.activeFor([...new Set(candidates.map((row) => row.workspace_id))]);
@@ -122,7 +124,7 @@ export const POST = handler(async (request: Request) => {
   // Someone the directory vouches for but Helix has not met: where the workspace says so,
   // they get an account (as a Member) the first time they sign in.
   const metWorkspaces = new Set(candidates.map((row) => row.workspace_id));
-  for (const directory of await ldapRepo.autoCreateTargets(body.workspace)) {
+  for (const directory of await ldapRepo.autoCreateTargets(body.workspace, bareUsername)) {
     if (metWorkspaces.has(directory.workspaceId) || matches.length > 0) continue;
     // The same wrong-password allowance as above: people the directory knows but Helix does not
     // are just as open to being locked out of the company by a flood of attempts.
@@ -136,7 +138,8 @@ export const POST = handler(async (request: Request) => {
     await reset(request, LDAP_ATTEMPT_RULE, account);
     const existing = await usersRepo.findByEmail(directory.workspaceId, result.entry.email);
     let userId = existing?.id ?? null;
-    if (!existing) {
+    // Where the workspace does not make accounts, the directory only vouches for people who already have one.
+    if (!existing && directory.autoCreate) {
       const made = await createMemberFor({
         workspaceId: directory.workspaceId,
         fullName: result.entry.name ?? result.entry.email.split("@")[0],
