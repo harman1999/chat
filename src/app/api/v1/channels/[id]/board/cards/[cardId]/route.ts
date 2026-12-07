@@ -1,0 +1,31 @@
+import { handler, noContent, parseBody, problem } from "@server/lib/http";
+import { requireSession } from "@server/lib/session";
+import { boardProblem, mayAssign, refuseIfArchived, requireBoardAccess } from "@server/lib/board-access";
+import { boardCardPatchSchema } from "@server/lib/schemas";
+import { boardsRepo } from "@server/repo/boards";
+
+type Ctx = { params: Promise<{ id: string; cardId: string }> };
+
+/** Edits a card; with `columnId` (and `position`) it is moved. */
+export const PATCH = handler(async (request: Request, ctx: Ctx) => {
+  const { user } = await requireSession();
+  const { id, cardId } = await ctx.params;
+  await requireBoardAccess(id, user.id);
+  const body = await parseBody(request, boardCardPatchSchema);
+  const archived = await refuseIfArchived(id);
+  if (archived) return archived;
+  if (body.assigneeId && !(await mayAssign(id, body.assigneeId))) return problem(400, "bad_assignee", "Cards can only be given to people in the channel.");
+  const { columnId, position, ...fields } = body;
+  const result = await boardsRepo.updateCard(id, cardId, fields, columnId ? { columnId, position } : undefined);
+  return result.ok ? noContent() : boardProblem(result);
+});
+
+export const DELETE = handler(async (_request: Request, ctx: Ctx) => {
+  const { user } = await requireSession();
+  const { id, cardId } = await ctx.params;
+  await requireBoardAccess(id, user.id);
+  const archived = await refuseIfArchived(id);
+  if (archived) return archived;
+  const result = await boardsRepo.removeCard(id, cardId);
+  return result.ok ? noContent() : boardProblem(result);
+});

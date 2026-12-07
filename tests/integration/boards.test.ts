@@ -1,0 +1,128 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createUser, db, owner, unique, type Client, type TestUser } from "./helpers";
+
+/** Task boards: one per channel, for its members. */
+
+interface Card { id: string; title: string; assigneeId: string | null; assigneeName: string | null; dueDate: string | null; position: number }
+interface Column { id: string; name: string; cards: Card[] }
+
+describe("task boards", () => {
+  let boss: Client;
+  let channel = "";
+  let member: TestUser;
+  let memberClient: Client;
+  let outsider: TestUser;
+  let outsiderClient: Client;
+  const board = async (): Promise<Column[]> => (await boss.get(`/channels/${channel}/board`)).data.columns;
+  const addCard = async (columnId: string, title = unique("card"), extra: Record<string, unknown> = {}) => {
+    const reply = await boss.post(`/channels/${channel}/board/cards`, { columnId, title, ...extra });
+    expect(reply.status, JSON.stringify(reply.data)).toBe(201);
+    return reply.data.id as string;
+  };
+
+  beforeAll(async () => {
+    boss = await owner();
+    member = await createUser("member");
+    outsider = await createUser("member");
+    memberClient = await member.signIn();
+    outsiderClient = await outsider.signIn();
+    const made = await boss.post("/channels", { name: unique("board"), kind: "private" });
+    expect(made.status, JSON.stringify(made.data)).toBeLessThan(300);
+    channel = made.data.id;
+    const added = await boss.post(`/channels/${channel}/members`, { userIds: [member.id] });
+    expect(added.status, JSON.stringify(added.data)).toBeLessThan(300);
+  });
+  afterAll(async () => {
+    if (channel) await db().query(`DELETE FROM channels WHERE id = $1`, [channel]);
+  });
+
+  it("is made with three columns the first time, once even when asked at the same moment", async () => {
+    const replies = await Promise.all([1, 2, 3, 4].map(() => boss.get(`/channels/${channel}/board`)));
+    expect(replies.every((r) => r.status === 200)).toBe(true);
+    expect((await board()).map((c) => c.name)).toEqual(["To do", "In progress", "Done"]);
+  });
+
+  it("is for members only: others get 404 for reading and for every change", async () => {
+    const [todo] = await board();
+    const id = await addCard(todo.id);
+    expect((await outsiderClient.get(`/channels/${channel}/board`)).status).toBe(404);
+    expect((await outsiderClient.post(`/channels/${channel}/board/cards`, { columnId: todo.id, title: "x" })).status).toBe(404);
+    expect((await outsiderClient.patch(`/channels/${channel}/board/cards/${id}`, { title: "y" })).status).toBe(404);
+    expect((await outsiderClient.delete(`/channels/${channel}/board/cards/${id}`)).status).toBe(404);
+    expect((await outsiderClient.post(`/channels/${channel}/board/columns`, { name: "x" })).status).toBe(404);
+    expect((await memberClient.get(`/channels/${channel}/board`)).status).toBe(200);
+  });
+
+  it("adds, edits and assigns cards, with a due date, to people in the channel only", async () => {
+    const [todo] = await board();
+    const id = await addCard(todo.id, "Write it", { assigneeId: member.id, dueDate: "2027-03-01", description: "details" });
+    const card = (await board())[0].cards.find((c) => c.id === id) as Card;
+    expect(card).toMatchObject({ title: "Write it", assigneeId: member.id, assigneeName: member.name, dueDate: "2027-03-01" });
+    expect((await memberClient.patch(`/channels/${channel}/board/cards/${id}`, { title: "Written", dueDate: null, assigneeId: null })).status).toBe(204);
+    expect((await board())[0].cards.find((c) => c.id === id)).toMatchObject({ title: "Written", dueDate: null, assigneeId: null });
+    expect((await boss.post(`/channels/${channel}/board/cards`, { columnId: todo.id, title: "t", assigneeId: outsider.id })).data.code).toBe("bad_assignee");
+    expect((await boss.patch(`/channels/${channel}/board/cards/${id}`, { assigneeId: outsider.id })).status).toBe(400);
+    expect((await boss.post(`/channels/${channel}/board/cards`, { columnId: todo.id, title: "t", dueDate: "2027-02-30" })).status).toBe(400);
+    expect((await boss.post(`/channels/${channel}/board/cards`, { columnId: todo.id, title: "   " })).status).toBe(400);
+  });
+
+  it("moves a card to another column at a position, renumbering both", async () => {
+    const [, doing] = await board();
+    const a = await addCard(doing.id, "a");
+    const b = await addCard(doing.id, "b");
+    const mover = await addCard((await board())[0].id, "mover");
+    expect((await boss.patch(`/channels/${channel}/board/cards/${mover}`, { columnId: doing.id, position: 1 })).status).toBe(204);
+    const after = (await board())[1].cards;
+    expect(after.map((c) => c.id).slice(0, 3)).toEqual([a, mover, b]);
+    expect(after.map((c) => c.position)).toEqual(after.map((_, i) => i));
+    expect((await board())[0].cards.some((c) => c.id === mover)).toBe(false);
+  });
+
+  it("changes nothing when a move names a column from another board", async () => {
+    const other = await boss.post("/channels", { name: unique("board2"), kind: "public" });
+    const foreign = (await boss.get(`/channels/${other.data.id}/board`)).data.columns[0].id;
+    const id = await addCard((await board())[0].id, "stay");
+    const reply = await boss.patch(`/channels/${channel}/board/cards/${id}`, { title: "renamed", columnId: foreign });
+    expect(reply.status).toBe(400);
+    expect((await board())[0].cards.find((c) => c.id === id)?.title).toBe("stay");
+    expect((await boss.post(`/channels/${channel}/board/cards`, { columnId: foreign, title: "x" })).status).toBe(400);
+    expect((await boss.delete(`/channels/${other.data.id}`)).status).toBeLessThan(500);
+  });
+
+  it("adds, renames and removes columns, removing only empty ones", async () => {
+    const made = await boss.post(`/channels/${channel}/board/columns`, { name: "Review" });
+    expect(made.status).toBe(201);
+    expect((await boss.patch(`/channels/${channel}/board/columns/${made.data.id}`, { name: "QA" })).status).toBe(204);
+    expect((await board()).at(-1)?.name).toBe("QA");
+    await addCard(made.data.id);
+    expect((await boss.delete(`/channels/${channel}/board/columns/${made.data.id}`)).data.code).toBe("column_not_empty");
+    const card = (await board()).at(-1)!.cards[0].id;
+    expect((await boss.delete(`/channels/${channel}/board/cards/${card}`)).status).toBe(204);
+    expect((await boss.delete(`/channels/${channel}/board/columns/${made.data.id}`)).status).toBe(204);
+    expect((await boss.delete(`/channels/${channel}/board/cards/${card}`)).status).toBe(404);
+  });
+
+  it("limits columns, and keeps an archived channel's board read-only", async () => {
+    const full = await boss.post("/channels", { name: unique("board3"), kind: "public" });
+    const id = full.data.id as string;
+    let last = 0;
+    for (let i = 0; i < 17; i += 1) last = (await boss.post(`/channels/${id}/board/columns`, { name: `c${i}` })).status;
+    expect(last).toBe(201); // 3 default + 17 = 20
+    expect((await boss.post(`/channels/${id}/board/columns`, { name: "one too many" })).data.code).toBe("limit");
+    expect((await boss.put(`/channels/${channel}/archive`, { isArchived: true })).status).toBeLessThan(300);
+    const [todo] = await board();
+    expect((await boss.post(`/channels/${channel}/board/cards`, { columnId: todo.id, title: "late" })).data.code).toBe("archived");
+    expect((await boss.get(`/channels/${channel}/board`)).status).toBe(200);
+    await boss.put(`/channels/${channel}/archive`, { isArchived: false });
+    await boss.delete(`/channels/${id}`);
+  });
+
+  it("goes away with the channel", async () => {
+    const gone = await boss.post("/channels", { name: unique("board4"), kind: "public" });
+    const columns = (await boss.get(`/channels/${gone.data.id}/board`)).data.columns;
+    await boss.post(`/channels/${gone.data.id}/board/cards`, { columnId: columns[0].id, title: "x" });
+    await db().query(`DELETE FROM channels WHERE id = $1`, [gone.data.id]);
+    expect((await db().query(`SELECT count(*)::int AS n FROM board_cards WHERE channel_id = $1`, [gone.data.id])).rows[0].n).toBe(0);
+    expect((await db().query(`SELECT count(*)::int AS n FROM board_columns WHERE channel_id = $1`, [gone.data.id])).rows[0].n).toBe(0);
+  });
+});

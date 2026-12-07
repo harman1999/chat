@@ -1481,3 +1481,18 @@ dead server or network: also point an outside uptime monitor at `https://your-do
 
 If you run Prometheus, `docs/prometheus-alerts.yml` has the scrape settings (a bearer `METRICS_TOKEN`) and ready-made alert rules.
 Test the watch with `npm run test:health-watch`.
+
+## Task boards (API)
+
+Every channel can have a board of cards in columns. It is made the first time it is opened, with **To do**, **In progress** and **Done**. Only people in the channel can see or change it (anyone else gets a 404); archived channels keep their board but it becomes read-only; deleting the channel deletes the board.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/v1/channels/{id}/board` | The columns in order, each with its cards |
+| `POST .../board/columns` `{name}` | Add a column (up to 20) |
+| `PATCH` / `DELETE .../board/columns/{columnId}` | Rename; remove (only when it has no cards: `column_not_empty`) |
+| `POST .../board/cards` `{columnId, title, description?, assigneeId?, dueDate?}` | Add a card (up to 500 per board). `assigneeId` must be in the channel; `dueDate` is `YYYY-MM-DD` |
+| `PATCH .../board/cards/{cardId}` | Edit any of those fields; add `columnId` (and `position`, from 0) to move it |
+| `DELETE .../board/cards/{cardId}` | Remove a card |
+
+There is no screen for boards yet, and no playbooks (reusable checklists), card comments, labels or notifications.

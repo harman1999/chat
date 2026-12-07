@@ -505,3 +505,21 @@ export const scimMappingSchema = z.object({
 });
 
 export const scimPreviewSchema = z.object({ user: z.record(z.string(), z.unknown()), mapping: scimMappingSchema.optional() });
+
+const dueDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value), "Not a real date");
+export const boardColumnSchema = z.object({ name: z.string().trim().min(1).max(60) });
+export const boardCardSchema = z.object({
+  columnId: z.string().min(1).max(100),
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(4000).default(""),
+  assigneeId: z.string().min(1).max(100).nullable().default(null),
+  dueDate: dueDate.nullable().default(null),
+});
+export const boardCardPatchSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  description: z.string().max(4000).optional(),
+  assigneeId: z.string().min(1).max(100).nullable().optional(),
+  dueDate: dueDate.nullable().optional(),
+  columnId: z.string().min(1).max(100).optional(),
+  position: z.number().int().min(0).max(1000).optional(),
+}).refine((value) => value.position === undefined || value.columnId !== undefined, { message: "position needs columnId", path: ["position"] });
