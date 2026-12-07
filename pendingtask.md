@@ -87,7 +87,7 @@ To do:
 - [x] Reminders ("remind me about this message"; free-text `/remind` reminders and custom times are not done)
 - [x] Custom emoji (PNG/JPEG/WebP; animated GIFs and renaming are not done)
 - [ ] Link previews
-- [ ] Sidebar categories
+- [x] Sidebar categories (personal; menus rather than drag and drop)
 - [ ] Guest accounts
 - [ ] External shared channels
 

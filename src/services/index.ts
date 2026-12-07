@@ -9,6 +9,7 @@ export { messageService } from "./messageService";
 export { notificationService } from "./notificationService";
 export { pushService, type PushDevice } from "./pushService";
 export { searchService } from "./searchService";
+export { sidebarService, type SidebarCategory } from "./sidebarService";
 export { teamService } from "./teamService";
 export type { TeamChannel } from "./teamService";
 export { threadService } from "./threadService";

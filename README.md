@@ -1207,6 +1207,17 @@ react with it from the picker's **Custom** section. Up to 500 per workspace.
   A time such as `10:30:45` is never mistaken for one. A reaction with `:name:` is refused unless the emoji exists.
 - Audit log: `emoji.added`, `emoji.removed`. Not done: animated GIFs, and renaming (remove it and add it again).
 
+### Sidebar categories
+
+Your own named groups in the sidebar, above **Channels**. Click **New category** at the bottom of the sidebar, or use the
+**folder button** in a conversation's header to file it (a channel or a direct message) under a category, move it to another,
+or take it out. A category's **⋯ menu** renames it, moves it up or down, or deletes it (what was in it goes back to Channels or
+Direct messages). A conversation is in one category at a time and is shown there instead of its usual place.
+
+- **Personal:** nobody else sees them, and they are per workspace. Up to 20, names of 1–40 characters, not repeated (in any case).
+- Filing needs a conversation you are in and a category that is yours; a channel you leave drops out of your categories by itself.
+- Not done: dragging to reorder or to file (use the menus), and sharing a category with other people.
+
 ### Inviting people
 
 **Invite people** (app menu) makes a link that expires after 1, 7 or 30 days and

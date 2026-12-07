@@ -21,6 +21,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/common";
+import { CategoryMenu } from "./category-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -120,6 +121,8 @@ export function ChannelHeader({ conversation }: { conversation: Channel }) {
               <Star className={cn("size-3.5", isFavorite && "fill-current")} />
             </button>
           </Hint>
+
+          <CategoryMenu conversationId={conversation.id} />
 
           {conversation.purpose && (
             <p className="hidden min-w-0 truncate border-l border-border pl-2 text-xs text-fg-muted lg:block">

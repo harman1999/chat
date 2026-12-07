@@ -459,3 +459,6 @@ export const acceptInviteSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
   password: z.string().min(12).max(200),
 });
+
+/** A sidebar category's name: 1 to 40 characters, no control characters. */
+export const categoryName = z.string().trim().min(1).max(40).regex(/^[^\u0000-\u001f\u007f]+$/, "Remove the control characters");

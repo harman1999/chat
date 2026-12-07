@@ -10,6 +10,7 @@ export {
   useUsers,
 } from "./useDirectory";
 export { useCustomEmoji, CUSTOM_EMOJI_KEY } from "./useCustomEmoji";
+export { useSidebarCategories } from "./useSidebarCategories";
 export { useElementWidth } from "./useElementWidth";
 export { useHotkeys } from "./useHotkeys";
 export { useJumpToMessage } from "./useJumpToMessage";
