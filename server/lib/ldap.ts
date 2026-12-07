@@ -326,6 +326,33 @@ export async function authenticate(config: LdapConfig, username: string, passwor
   }
 }
 
+/**
+ * Looks several people up over one connection, for the background check that signs out people who have
+ * left the directory. A name that matches two entries is left out of the answer (unknown, not "gone").
+ * Any trouble reaching or reading the directory throws: a check that cannot be sure must not conclude anything.
+ */
+export async function lookupPeople(config: LdapConfig, usernames: string[]): Promise<Map<string, DirectoryEntry | null>> {
+  const found = new Map<string, DirectoryEntry | null>();
+  const client = await connectAsService(config);
+  try {
+    // The search base must still exist and be readable, or "nobody found" would just mean "cannot see".
+    await client.search(config.userBase, { scope: "base", filter: "(objectClass=*)", sizeLimit: 1, timeLimit: 10, attributes: ["dn"] }).catch(() => {
+      throw new LdapError("config", "The search base was not found, or the service account may not read it.");
+    });
+    for (const username of usernames) {
+      try {
+        found.set(username, await search(client, config, username));
+      } catch (error) {
+        if (error instanceof LdapError && error.kind === "ambiguous") continue;
+        throw error;
+      }
+    }
+    return found;
+  } finally {
+    await client.unbind().catch(() => undefined);
+  }
+}
+
 /** For the "test a sign-in" button: the same, reporting the reason and what the directory holds. */
 export async function checkUser(config: LdapConfig, username: string, password: string | null): Promise<{ entry: DirectoryEntry | null; passwordOk: boolean | null }> {
   const client = await connectAsService(config);

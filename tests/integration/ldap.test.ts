@@ -1,7 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { randomBytes, scryptSync } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { base32Decode, hotp } from "@server/lib/totp";
-import { api, clearPasswordLimits, clearSecurityCounters, createUser, db, lockAccount, newIp, owner, request, signIn, unique, type Client } from "./helpers";
+import { api, clearPasswordLimits, clearSecurityCounters, createUser, db, lockAccount, newIp, owner, request, signIn, unique, Client } from "./helpers";
 import { addPerson, ADMIN_DN, ADMIN_PASSWORD, BASE, changePassword, directoryAdmin, directoryAvailable, directoryCa, ensurePeopleUnit, PEOPLE, removeAddedPeople, removePerson, unrelatedCa } from "./ldap-directory";
 
 const FILTER = "(&(objectClass=inetOrgPerson)(|(mail={{username}})(uid={{username}})))";
@@ -424,6 +425,66 @@ describe.skipIf(!available)("LDAP sign-in", () => {
       const plain = await createUser("member"); // not in the directory: the workspace's own length
       await plain.signIn();
       expect(await hours()).toBeGreaterThan(24);
+      await configure();
+    });
+  });
+
+  describe("people who leave the directory", () => {
+    /** Runs the real background check, once, against the test database and directory. */
+    const sync = () => {
+      const run = spawnSync("npx", ["tsx", "-e", "import('./server/jobs/directory-sync.ts').then((m) => m.runDirectorySync()).then((r) => { console.log('RESULT ' + JSON.stringify(r)); process.exit(0); })"], { env: process.env, encoding: "utf8", timeout: 120_000 });
+      const found = /RESULT (.*)/.exec(`${run.stdout}${run.stderr}`);
+      expect(found, `${run.stdout}${run.stderr}`).toBeTruthy();
+      return JSON.parse((found as RegExpExecArray)[1]) as { checked: number; signedOut: number; skipped: string[] };
+    };
+    const signedInVia = async (over: Record<string, unknown> = {}) => {
+      await configure(over);
+      const user = await createUser("member");
+      const person = await addPerson({ mail: user.email });
+      const reply = await login(user.email, person.password);
+      expect(reply.status).toBe(200);
+      return { user, person, client: new Client(reply.cookie, reply.data.user.id) };
+    };
+
+    it("are signed out at the next check, and the others are left alone", async () => {
+      const leaver = await signedInVia();
+      const stayer = await signedInVia();
+      expect((await leaver.client.get("/auth/me")).status).toBe(200);
+      await removePerson(leaver.person.dn);
+
+      const result = sync();
+      expect(result.signedOut).toBeGreaterThanOrEqual(1);
+      expect((await leaver.client.get("/auth/me")).status).toBe(401);
+      expect((await stayer.client.get("/auth/me")).status).toBe(200);
+      const audit = await db().query(`SELECT target FROM audit_log WHERE action = 'ldap.signed_out_removed' AND actor_id = $1`, [leaver.user.id]);
+      expect(audit.rows[0].target).toContain("no longer in the directory");
+      // the account itself is untouched
+      expect((await db().query(`SELECT account_status FROM users WHERE id = $1`, [leaver.user.id])).rows[0].account_status).not.toBe("deactivated");
+      await configure();
+    });
+
+    it("never signs out the owner, or someone who is not managed by the directory", async () => {
+      await configure();
+      const local = await (await createUser("member")).signIn(); // local password, not linked to the directory
+      const bossClient = await owner();
+      sync();
+      expect((await local.get("/auth/me")).status).toBe(200);
+      expect((await bossClient.get("/auth/me")).status).toBe(200);
+    });
+
+    it("concludes nothing when the directory cannot be reached or read", async () => {
+      const person = await signedInVia();
+      // Only this person has a live directory session, so the "too many missing" safety stop cannot be what saves them.
+      await db().query(`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE auth_source = 'ldap' AND id <> $1)`, [person.user.id]);
+      await removePerson(person.person.dn);
+      await configure({ url: "ldap://127.0.0.1:1" });
+      const down = sync();
+      expect(down.signedOut).toBe(0);
+      expect(down.skipped.join(" ")).toMatch(/could not connect/i);
+      expect((await person.client.get("/auth/me")).status).toBe(200); // still signed in: nobody knows
+      await configure({ userBase: "ou=nowhere,dc=example,dc=org" });
+      expect(sync().signedOut).toBe(0);
+      expect((await person.client.get("/auth/me")).status).toBe(200);
       await configure();
     });
   });

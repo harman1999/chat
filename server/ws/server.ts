@@ -11,6 +11,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { env } from "../env";
 import { installJsonConsole } from "../lib/log";
 import { query, queryOne } from "../db/client";
+import { startDirectorySyncJob } from "../jobs/directory-sync";
 import { startRetentionJob } from "../jobs/retention";
 import { assertProductionConfig } from "../lib/production-check";
 import { sessionIdFor } from "../lib/session-token";
@@ -358,7 +359,12 @@ async function main() {
 
   // The only long-running process besides the web server, so scheduled work
   // lives here rather than in a separate one nobody would remember to start.
-  const stopJobs = startRetentionJob();
+  const stopRetention = startRetentionJob();
+  const stopDirectorySync = startDirectorySyncJob();
+  const stopJobs = () => {
+    stopRetention();
+    stopDirectorySync();
+  };
 
   const shutdown = async () => {
     clearInterval(heartbeat);

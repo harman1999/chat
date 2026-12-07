@@ -984,11 +984,15 @@ directory outage or a wrong setting cannot lock everyone out. If the directory c
 members get a plain "directory unavailable" (503) — not a wrong-password failure, so it does not
 count toward a lockout. Without the requirement, a local password is simply the fallback.
 
-**Removing people.** The directory is only asked at sign-in, so someone removed from it can no
-longer sign in, but **a session they already have lasts until it ends**. **Ask the directory
-again every …** (default 1 day) caps the session of directory-managed people, so removal takes
-effect within that time. For immediate removal, deactivate them in Administration → Users — or
-use automatic provisioning (SCIM) from your identity provider, which does it for you.
+**Removing people.** Someone removed from the directory can no longer sign in. They are also **signed out
+automatically**: every hour (`LDAP_SYNC_MINUTES`, default 60) the gateway looks up each directory-managed
+person who is signed in, and ends the sessions of anyone the directory no longer has (or whose name now points at
+someone else's address); the audit log records `ldap.signed_out_removed`. It is careful: it concludes nothing if the
+directory cannot be reached, the service account is refused or the search base cannot be read; it never touches the
+owner or people without a live session; and if five or more people (and over a quarter of those checked) vanish at
+once it assumes the search base or filter is wrong, signs nobody out and says so in the log. It only ends sessions:
+the account stays (deactivate in Administration → Users, or use SCIM, which does it for you).
+**Ask the directory again every …** (default 1 day) still caps the longest a session can last.
 
 What protects it:
 - **Filter injection:** the typed name is escaped (RFC 4515) before it goes into a filter; `*`, `)(`, `\` and NUL are values, never syntax.
