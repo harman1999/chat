@@ -109,13 +109,35 @@ export function parseLdapUrl(url: string): { secure: boolean; host: string; port
   return { secure, host: match[2].replace(/^\[|\]$/g, ""), port };
 }
 
+export interface DirectoryServer {
+  secure: boolean;
+  host: string;
+  port: number;
+}
+
+/** Up to this many servers may be listed (the first that answers is used). */
+export const MAX_DIRECTORY_SERVERS = 5;
+
+/**
+ * The address field may hold several servers of the same directory, separated by spaces, commas or
+ * semicolons: "ldaps://dc1.example.com ldaps://dc2.example.com". They are tried in the order given;
+ * the next is used only when one cannot be reached.
+ */
+export function parseLdapUrls(urls: string): DirectoryServer[] {
+  const parts = urls.split(/[\s,;]+/).filter(Boolean);
+  if (parts.length === 0) throw new LdapError("config", "Give the directory's address.");
+  if (parts.length > MAX_DIRECTORY_SERVERS) throw new LdapError("config", `List at most ${MAX_DIRECTORY_SERVERS} servers.`);
+  return parts.map(parseLdapUrl);
+}
+
 /**
  * Whether the connection will be encrypted: ldaps://, or ldap:// that upgrades with
  * STARTTLS. Anything else sends the directory password in clear text.
  */
 export function assertEncrypted(config: Pick<LdapConfig, "url" | "startTls">, allowInsecure = env.ldapAllowInsecure): void {
-  const { secure } = parseLdapUrl(config.url);
-  if (!secure && !config.startTls && !allowInsecure) {
+  // Every listed server, not just the first: one in clear text would be reached on the day the first is down.
+  const insecure = parseLdapUrls(config.url).some((server) => !server.secure);
+  if (insecure && !config.startTls && !allowInsecure) {
     throw new LdapError("insecure", "This connection is not encrypted, so passwords would cross the network in clear text. Use ldaps://, or turn on STARTTLS.");
   }
 }
@@ -179,9 +201,9 @@ function explain(error: unknown, where: string): LdapError {
   return new LdapError("unreachable", `The directory could not be used (${where}).`);
 }
 
-async function open(config: LdapConfig): Promise<Client> {
+async function open(config: LdapConfig, server: DirectoryServer): Promise<Client> {
   assertEncrypted(config);
-  const { secure, host, port } = parseLdapUrl(config.url);
+  const { secure, host, port } = server;
   const address = await resolveDirectoryHost(host);
   // Connect to the address that was checked, but verify the certificate against the NAME,
   // so a name that later resolves somewhere else cannot redirect the connection.
@@ -226,19 +248,32 @@ function toEntry(raw: Record<string, unknown>, config: LdapConfig): DirectoryEnt
 const attributesOf = (config: LdapConfig) =>
   [config.emailAttribute, config.nameAttribute, config.titleAttribute, config.departmentAttribute].filter((name): name is string => Boolean(name));
 
-/** Opens a connection and binds as the service account. The caller must unbind. */
+/**
+ * Opens a connection and binds as the service account. The caller must unbind.
+ * With several servers listed, the next is tried when one cannot be reached (down, timing out, or with
+ * a certificate that does not verify). A refused service-account password stops everything at once: the
+ * same wrong password sent to every server would only risk locking that account.
+ */
 async function connectAsService(config: LdapConfig): Promise<Client> {
-  const client = await open(config);
-  try {
-    await client.bind(config.bindDn, validatePassword(config.bindPassword));
-    return client;
-  } catch (error) {
-    await client.unbind().catch(() => undefined);
-    if (error instanceof InvalidCredentialsError || (error instanceof LdapError && error.kind === "bad_credentials")) {
-      throw new LdapError("service_account", "The directory refused the service account's name or password.");
+  assertEncrypted(config);
+  let firstFailure: LdapError | null = null;
+  for (const server of parseLdapUrls(config.url)) {
+    let client: Client | null = null;
+    try {
+      client = await open(config, server);
+      await client.bind(config.bindDn, validatePassword(config.bindPassword));
+      return client;
+    } catch (error) {
+      await client?.unbind().catch(() => undefined);
+      if (error instanceof InvalidCredentialsError || (error instanceof LdapError && error.kind === "bad_credentials")) {
+        throw new LdapError("service_account", "The directory refused the service account's name or password.");
+      }
+      const failure = explain(error, `${server.host}:${server.port}`);
+      if (failure.kind !== "unreachable" && failure.kind !== "blocked") throw failure; // a setting problem, not an outage
+      firstFailure ??= failure;
     }
-    throw explain(error, "while signing in the service account");
   }
+  throw firstFailure ?? new LdapError("unreachable", "Could not connect to the directory.");
 }
 
 async function search(client: Client, config: LdapConfig, username: string): Promise<DirectoryEntry | null> {

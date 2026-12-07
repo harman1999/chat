@@ -429,6 +429,31 @@ describe.skipIf(!available)("LDAP sign-in", () => {
     });
   });
 
+  describe("several servers", () => {
+    it("uses the next one when the first is down, for sign-in and for the test button", async () => {
+      await configure({ enforced: true, url: "ldap://127.0.0.1:1 ldap://127.0.0.1:1389" }); // nothing listens on port 1
+      const user = await createUser("member");
+      const person = await addPerson({ mail: user.email });
+      expect((await login(user.email, person.password)).status).toBe(200);
+      const tested = await boss.post("/admin/ldap/test", { settings: settings({ url: "ldap://127.0.0.1:1, ldap://127.0.0.1:1389" }) });
+      expect(tested.status, JSON.stringify(tested.data)).toBe(200);
+      await configure();
+    });
+
+    it("says the directory is unavailable when every server is down, and refuses a list that is too long", async () => {
+      await configure({ enforced: true, url: "ldap://127.0.0.1:1 ldap://127.0.0.1:2" });
+      const user = await createUser("member");
+      const person = await addPerson({ mail: user.email });
+      const reply = await login(user.email, person.password);
+      expect(reply.status).toBe(503); // "directory unavailable", not a wrong password
+      const many = Array.from({ length: 6 }, (_, i) => `ldaps://d${i}.example.com`).join(" ");
+      const refused = await boss.put("/admin/ldap", settings({ url: many }));
+      expect(refused.status).toBe(422);
+      expect(refused.data.message).toMatch(/at most 5/);
+      await configure();
+    });
+  });
+
   describe("people who leave the directory", () => {
     /** Runs the real background check, once, against the test database and directory. */
     const sync = () => {

@@ -46,7 +46,7 @@ To do:
 - [x] Directory sign-in: LDAP / Active Directory (search, then bind as the person), with test buttons, auto-create, requirement, STARTTLS/ldaps with verification — done 2026-12-05
 - [ ] LDAP: test against a real Active Directory, and add group→role mapping
 - [x] LDAP: people removed from the directory are signed out within the hour (careful background check with a safety stop; tested against a real OpenLDAP, broken on purpose and caught) — done 2026-12-07
-- [ ] LDAP: sign in with a bare username (sAMAccountName) instead of an email, and several servers with failover
+- [ ] LDAP: sign in with a bare username (sAMAccountName) instead of an email (several servers with failover: done)
 - [x] Automatic provisioning and removal of people (SCIM 2.0, users) — done 2026-12-04
 - [ ] SCIM: Groups (map provider groups to teams, or to roles) and bulk operations
 - [ ] SCIM: more than one token (one per provider), and a per-attribute mapping screen

@@ -58,7 +58,7 @@ export const ldapSettingsSchema = z.object({
   enabled: z.boolean(),
   enforced: z.boolean(),
   autoCreate: z.boolean(),
-  url: z.string().trim().min(1).max(300),
+  url: z.string().trim().min(1).max(700), // one address, or several separated by spaces
   startTls: z.boolean(),
   caPem: z.string().trim().max(20_000).nullable(),
   bindDn: z.string().trim().min(1).max(500),

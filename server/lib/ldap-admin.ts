@@ -1,5 +1,5 @@
 import { ldapRepo, type LdapInput } from "../repo/ldap";
-import { assertEncrypted, LdapError, parseLdapUrl, validateDn, validateFilterTemplate, type LdapConfig } from "./ldap";
+import { assertEncrypted, LdapError, parseLdapUrls, validateDn, validateFilterTemplate, type LdapConfig } from "./ldap";
 import { problem } from "./http";
 
 /**
@@ -9,13 +9,13 @@ import { problem } from "./http";
  */
 export function validateSettings(input: LdapInput): string | null {
   try {
-    parseLdapUrl(input.url);
+    parseLdapUrls(input.url);
     assertEncrypted(input);
   } catch (error) {
     if (error instanceof LdapError) return error.message;
     throw error;
   }
-  if (input.startTls && parseLdapUrl(input.url).secure) return "STARTTLS is for ldap:// addresses; ldaps:// is already encrypted.";
+  if (input.startTls && parseLdapUrls(input.url).every((server) => server.secure)) return "STARTTLS is for ldap:// addresses; ldaps:// is already encrypted.";
   if (input.caPem && !/-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----/.test(input.caPem)) return "The CA certificate must be in PEM form (-----BEGIN CERTIFICATE-----).";
   return (
     validateDn("The service account", input.bindDn) ??

@@ -6,6 +6,7 @@ import {
   ldapAddressBlocked,
   LdapError,
   parseLdapUrl,
+  parseLdapUrls,
   resolveDirectoryHost,
   validateDn,
   validateFilterTemplate,
@@ -122,5 +123,23 @@ describe("where a directory may be", () => {
       await expect(resolveDirectoryHost(host, allowLoopback)).rejects.toMatchObject({ kind: "blocked" });
     }
     await expect(resolveDirectoryHost("no-such-host.invalid", false)).rejects.toMatchObject({ kind: "unreachable" });
+  });
+});
+
+describe("several directory servers", () => {
+  it("lists them in the given order, separated by spaces, commas or semicolons", () => {
+    expect(parseLdapUrls("ldaps://a.example.com ldaps://b.example.com:7636").map((server) => `${server.host}:${server.port}`)).toEqual(["a.example.com:636", "b.example.com:7636"]);
+    expect(parseLdapUrls("ldap://a:1,ldap://b:2;ldap://c:3").map((server) => server.host)).toEqual(["a", "b", "c"]);
+    expect(parseLdapUrls("  ldaps://one.example.com  ")).toHaveLength(1);
+  });
+  it("refuses an empty list, too many servers, and any bad address in the list", () => {
+    expect(() => parseLdapUrls("   ")).toThrow(/address/);
+    expect(() => parseLdapUrls(Array.from({ length: 6 }, (_, i) => `ldaps://d${i}.example.com`).join(" "))).toThrow(/at most 5/);
+    expect(() => parseLdapUrls("ldaps://ok.example.com http://bad.example.com")).toThrow(/address must look like/);
+  });
+  it("requires encryption for every server: one plain ldap:// among ldaps:// is refused without STARTTLS", () => {
+    expect(() => assertEncrypted({ url: "ldaps://a.example.com ldaps://b.example.com", startTls: false }, false)).not.toThrow();
+    expect(() => assertEncrypted({ url: "ldaps://a.example.com ldap://b.example.com", startTls: false }, false)).toThrow(/not encrypted/);
+    expect(() => assertEncrypted({ url: "ldaps://a.example.com ldap://b.example.com", startTls: true }, false)).not.toThrow();
   });
 });

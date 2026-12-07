@@ -63,7 +63,8 @@ function LdapForm({ saved, allowInsecure }: { saved: Saved | null; allowInsecure
     setDraft((current) => ({ ...current, [key]: value }));
     setResult(null);
   };
-  const isLdaps = draft.url.trim().toLowerCase().startsWith("ldaps://");
+  // Several servers may be listed; STARTTLS is needed as soon as any of them is plain ldap://.
+  const isLdaps = draft.url.split(/[\s,;]+/).filter(Boolean).every((address) => address.toLowerCase().startsWith("ldaps://"));
   const unencrypted = !isLdaps && !draft.startTls;
   const hasPassword = Boolean(draft.bindPassword) || Boolean(saved?.hasBindPassword);
   const canSave = !isSaving && draft.url.trim() && draft.bindDn.trim() && draft.userBase.trim() && draft.userFilter.trim() && hasPassword;
@@ -146,6 +147,7 @@ function LdapForm({ saved, allowInsecure }: { saved: Saved | null; allowInsecure
         <div className="grid gap-1.5 sm:max-w-xl">
           <Label htmlFor="ldap-url">Directory address</Label>
           <Input id="ldap-url" value={draft.url} placeholder="ldaps://directory.example.com" spellCheck={false} onChange={(event) => set("url", event.target.value)} />
+          <p className="text-2xs text-fg-subtle">More than one server (up to 5)? List them with spaces between; the next is used when one is down.</p>
         </div>
 
         {!isLdaps && (

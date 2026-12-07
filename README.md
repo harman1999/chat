@@ -961,7 +961,7 @@ it.** You need:
 
 | Setting | Example |
 |---|---|
-| Directory address | `ldaps://dc.example.com` (or `ldap://…` with **STARTTLS** on) |
+| Directory address | `ldaps://dc.example.com` (or `ldap://…` with **STARTTLS** on). List up to 5 servers, separated by spaces or commas, for failover |
 | CA certificate | only if the directory uses a private authority (paste the PEM) |
 | Service account + password | a read-only account that can search for people; used to *find* them, never to sign anyone in |
 | Search base | `ou=people,dc=example,dc=com` |
@@ -997,6 +997,7 @@ the account stays (deactivate in Administration → Users, or use SCIM, which do
 What protects it:
 - **Filter injection:** the typed name is escaped (RFC 4515) before it goes into a filter; `*`, `)(`, `\` and NUL are values, never syntax.
 - **The empty-password trap:** many servers treat a bind with a name and an empty password as an anonymous login that *succeeds*. An empty (or NUL-containing) password is never sent.
+- **Several servers:** they are tried in the order listed, and the next one is used only when one cannot be reached (down, unresolvable, certificate problem). A wrong service-account password stops at once (it would fail everywhere and could lock the account), as does any setting error. Every listed server must be encrypted.
 - **Encryption is required:** `ldaps://`, or `ldap://` with STARTTLS. Plain `ldap://` is refused unless the server runs with `LDAP_ALLOW_INSECURE=true` (a local-trial switch; production start-up warns if it is on). Certificates are **always verified**, against the system authorities or the CA you pasted, including that the name matches.
 - **Where a directory may be:** private addresses are normal; link-local and cloud-metadata addresses (169.254.x.x), "this host" and multicast never are; this machine itself only when the install allows private targets. The name is resolved and checked once, and the connection goes to the address that was checked.
 - The service account's password is **encrypted at rest** and never returned; the audit log never contains it.
