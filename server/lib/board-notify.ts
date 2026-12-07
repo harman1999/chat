@@ -3,6 +3,11 @@ import { sendPush } from "./push";
 import { channelsRepo } from "../repo/channels";
 import { notificationsRepo } from "../repo/notifications";
 
+/** Tells the channel's members who have its board open that it changed (they re-read it). */
+export async function announceBoardChange(channelId: string): Promise<void> {
+  await publish("board.updated", { channelId }, { channelId });
+}
+
 /**
  * Tells a person a card was given to them. Not for someone assigning themselves, and never for a
  * person outside the channel. A failure here must not fail the change that was already made.

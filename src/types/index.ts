@@ -312,7 +312,9 @@ export type RealtimeEventName =
   | "typing.stopped"
   | "notification.created"
   /** Channel membership changed — recipients must re-read their channel list. */
-  | "channel.membership";
+  | "channel.membership"
+  /** A channel's task board changed; anyone with it open should re-read it. */
+  | "board.updated";
 
 export interface RealtimeEnvelope<T = unknown> {
   event: RealtimeEventName;

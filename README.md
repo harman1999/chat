@@ -1497,4 +1497,4 @@ Every channel can have a board of cards in columns. It is made the first time it
 | `PATCH .../board/cards/{cardId}` | Edit any of those fields; add `columnId` (and `position`, from 0) to move it |
 | `DELETE .../board/cards/{cardId}` | Remove a card |
 
-When a card is given to someone else (when it is made, or when its assignee changes), that person gets a notification and a push, saying who did it; assigning to yourself, or saving a card with the same person, notifies nobody. There are no playbooks (reusable checklists), card comments, labels, drag and drop or live updates between people looking at the same board (a change shows after the next open).
+When a card is given to someone else (when it is made, or when its assignee changes), that person gets a notification and a push, saying who did it; assigning to yourself, or saving a card with the same person, notifies nobody. There are no playbooks (reusable checklists), card comments, labels, or drag and drop. Changes show up live: every change tells the channel's members over the realtime connection (`board.updated`), and an open board re-reads itself.

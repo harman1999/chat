@@ -2,7 +2,7 @@ import { handler, noContent, parseBody, problem } from "@server/lib/http";
 import { requireSession } from "@server/lib/session";
 import { boardProblem, mayAssign, refuseIfArchived, requireBoardAccess } from "@server/lib/board-access";
 import { boardCardPatchSchema } from "@server/lib/schemas";
-import { notifyCardAssigned } from "@server/lib/board-notify";
+import { announceBoardChange, notifyCardAssigned } from "@server/lib/board-notify";
 import { boardsRepo } from "@server/repo/boards";
 
 type Ctx = { params: Promise<{ id: string; cardId: string }> };
@@ -19,6 +19,7 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
   const { columnId, position, ...fields } = body;
   const result = await boardsRepo.updateCard(id, cardId, fields, columnId ? { columnId, position } : undefined);
   if (!result.ok) return boardProblem(result);
+  await announceBoardChange(id);
   if (fields.assigneeId && fields.assigneeId !== result.value.previousAssigneeId) {
     await notifyCardAssigned({ assigneeId: fields.assigneeId, actor: user, channelId: id, cardTitle: result.value.title });
   }
@@ -32,5 +33,7 @@ export const DELETE = handler(async (_request: Request, ctx: Ctx) => {
   const archived = await refuseIfArchived(id);
   if (archived) return archived;
   const result = await boardsRepo.removeCard(id, cardId);
-  return result.ok ? noContent() : boardProblem(result);
+  if (!result.ok) return boardProblem(result);
+  await announceBoardChange(id);
+  return noContent();
 });

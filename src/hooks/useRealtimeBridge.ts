@@ -83,6 +83,11 @@ export function useRealtimeBridge() {
         void queryClient.invalidateQueries({ queryKey: ["notifications"] });
       }),
 
+      // Someone changed a board that may be open on this screen.
+      realtimeClient.on<{ channelId: ID }>("board.updated", ({ payload }) => {
+        void queryClient.invalidateQueries({ queryKey: ["board", payload.channelId] });
+      }),
+
       realtimeClient.on<Message>("message.updated", ({ payload }) => {
         store().patch(payload.id, payload);
       }),

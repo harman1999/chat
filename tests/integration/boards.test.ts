@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import WebSocket from "ws";
 import { createUser, db, owner, unique, type Client, type TestUser } from "./helpers";
 
 /** Task boards: one per channel, for its members. */
@@ -88,6 +89,48 @@ describe("task boards", () => {
     expect(own.status).toBe(201);
     expect(((await boss.get("/notifications")).data as { title: string }[]).some((n) => n.title.includes("gave you a card"))).toBe(false);
     expect(((await outsiderClient.get("/notifications")).data as { title: string }[]).some((n) => n.title.includes("gave you a card"))).toBe(false);
+  });
+
+  it("announces every change live to the channel's members, and to nobody else", async () => {
+    const WS = `ws://localhost:${process.env.WS_PORT ?? 3399}`;
+    const origin = process.env.PUBLIC_URL ?? "https://localhost:3300";
+    const listen = (client: Client) => {
+      const heard: { channelId: string }[] = [];
+      const socket = new WebSocket(WS, { headers: { cookie: client.cookie }, origin });
+      socket.on("message", (raw) => {
+        try {
+          const frame = JSON.parse(raw.toString());
+          if (frame.event === "board.updated") heard.push(frame.payload);
+        } catch { /* not ours */ }
+      });
+      socket.on("error", () => undefined);
+      return { heard, socket };
+    };
+    const inside = listen(memberClient);
+    const outside = listen(outsiderClient);
+    await new Promise((resolve) => setTimeout(resolve, 800)); // let the gateway finish setting both up
+    const [todo] = await board();
+    const wait = async (count: number) => {
+      const end = Date.now() + 5_000;
+      while (inside.heard.length < count && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 40));
+    };
+    const card = await addCard(todo.id, "live");
+    await wait(1);
+    await boss.patch(`/channels/${channel}/board/cards/${card}`, { title: "live 2" });
+    await wait(2);
+    await boss.delete(`/channels/${channel}/board/cards/${card}`);
+    await wait(3);
+    const column = await boss.post(`/channels/${channel}/board/columns`, { name: "Live" });
+    await wait(4);
+    await boss.patch(`/channels/${channel}/board/columns/${column.data.id}`, { name: "Live 2" });
+    await wait(5);
+    await boss.delete(`/channels/${channel}/board/columns/${column.data.id}`);
+    await wait(6);
+    expect(inside.heard).toHaveLength(6);
+    expect(inside.heard.every((payload) => payload.channelId === channel)).toBe(true);
+    expect(outside.heard).toHaveLength(0);
+    inside.socket.close();
+    outside.socket.close();
   });
 
   it("moves a card to another column at a position, renumbering both", async () => {
