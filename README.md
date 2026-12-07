@@ -1062,7 +1062,11 @@ How it is protected:
 
 **Attribute mapping.** Administration → Authentication → **Attribute mapping** chooses where in the provider's user each field comes from: the sign-in address (`userName`, or the primary `emails` entry), the display name (`displayName`, `name.formatted` or the first name), the full name, the job title and the department — or "don't use the provider's", which leaves that field to people themselves (a provider's `PUT` then no longer blanks it). The defaults follow the standard. The **Try it** box shows what a sample user, pasted as your provider sends it, would become, without creating anything. A change applies from the provider's next request; nobody is changed retroactively, and it is audited as `scim.mapping_changed`. (`PUT/GET /api/v1/admin/scim/mapping`.) Roles, `active` and `externalId` are not mappable: they are never taken from anything but the standard attributes.
 
-Not included: bulk operations, sorting, ETags and password sync.
+### SCIM bulk
+
+`POST /api/v1/scim/v2/Bulk` (advertised in `ServiceProviderConfig`) takes up to 100 operations in one request. Each operation has a `method` (`POST`, `PUT`, `PATCH`, `DELETE`) and a `path` (`/Users`, `/Users/{id}`, `/Groups`, `/Groups/{id}`); a `POST` needs a unique `bulkId`, and later operations can refer to what it created as `bulkId:<name>` in `data` or in a path. Operations run in order, each by the same code as the single request with the same token, so the same validation, refusals (owners and administrators are never changed) and audit entries apply. A failed operation is reported in the response and the rest still run, unless `failOnErrors: N` is set, which stops after N failures. The request body is limited to 1 MB.
+
+Not included: sorting, ETags and password sync.
 
 ### Passkeys
 

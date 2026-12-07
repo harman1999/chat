@@ -1,4 +1,4 @@
-import { SCHEMA } from "@server/lib/scim";
+import { MAX_BULK_OPERATIONS, MAX_BULK_PAYLOAD, SCHEMA } from "@server/lib/scim";
 import { scimJson, scimRoute } from "@server/lib/scim-http";
 
 /** What this server can do, so a provider knows what to send. Needs the token like everything else. */
@@ -7,7 +7,7 @@ export const GET = scimRoute(async (scim) =>
     schemas: [SCHEMA.config],
     documentationUri: `${scim.baseUrl.replace(/\/api\/v1\/scim\/v2$/, "")}/admin/authentication`,
     patch: { supported: true },
-    bulk: { supported: false, maxOperations: 0, maxPayloadSize: 0 },
+    bulk: { supported: true, maxOperations: MAX_BULK_OPERATIONS, maxPayloadSize: MAX_BULK_PAYLOAD },
     filter: { supported: true, maxResults: 100 },
     changePassword: { supported: false },
     sort: { supported: false },

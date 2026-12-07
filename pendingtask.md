@@ -50,7 +50,7 @@ To do:
 - [x] LDAP: sign in with a bare username (sAMAccountName), and several servers with failover
 - [x] Automatic provisioning and removal of people (SCIM 2.0, users) — done 2026-12-04
 - [x] SCIM: Groups (provider groups become teams; deliberately never roles) — done 2026-12-07
-- [ ] SCIM: bulk operations (`/Bulk`; no major provider uses it)
+- [x] SCIM: bulk operations — done 2026-12-07 (`POST /scim/v2/Bulk`: up to 100 operations, POST/PUT/PATCH/DELETE on `/Users` and `/Groups`, `bulkId:` references, `failOnErrors`; each operation runs the single-request code so validation, refusals and audit are unchanged; `tests/integration/scim-bulk.test.ts` (9) and `tests/unit/scim-bulk.test.ts` (6), two mutations caught)
 - [x] SCIM: more than one token (up to 5, one per provider, each named and removable alone)
 - [x] SCIM: a per-attribute mapping screen — done 2026-12-07
 - [ ] SCIM: test against a real Okta / Entra tenant (it is built to the spec and to their documented quirks, and tested with their request shapes, not with their service)

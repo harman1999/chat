@@ -170,7 +170,7 @@ describe("SCIM provisioning", () => {
       const config = (await scim("GET", "/ServiceProviderConfig")).data;
       expect(config.patch.supported).toBe(true);
       expect(config.filter.supported).toBe(true);
-      expect(config.bulk.supported).toBe(false);
+      expect(config.bulk).toMatchObject({ supported: true, maxOperations: 100 });
       expect(config.authenticationSchemes[0].type).toBe("oauthbearertoken");
       const types = (await scim("GET", "/ResourceTypes")).data;
       expect(types.Resources.map((r: { id: string }) => r.id)).toEqual(["User", "Group"]);

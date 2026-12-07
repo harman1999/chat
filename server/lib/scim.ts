@@ -16,6 +16,8 @@ export const SCHEMA = {
   list: "urn:ietf:params:scim:api:messages:2.0:ListResponse",
   error: "urn:ietf:params:scim:api:messages:2.0:Error",
   patch: "urn:ietf:params:scim:api:messages:2.0:PatchOp",
+  bulkRequest: "urn:ietf:params:scim:api:messages:2.0:BulkRequest",
+  bulkResponse: "urn:ietf:params:scim:api:messages:2.0:BulkResponse",
   config: "urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig",
   resourceType: "urn:ietf:params:scim:schemas:core:2.0:ResourceType",
   schema: "urn:ietf:params:scim:schemas:core:2.0:Schema",
@@ -396,4 +398,97 @@ export function previewFields(attributes: ScimAttributes): { email: string | nul
   const email = attributes.userName ?? attributes.email ?? null;
   const fullName = attributes.formatted || [attributes.givenName, attributes.familyName].filter(Boolean).join(" ") || attributes.displayName || (email ? email.split("@")[0] : "");
   return { email, fullName, displayName: attributes.displayName ?? fullName, title: attributes.title ?? "", department: attributes.department ?? "" };
+}
+
+/* ---------------------------------- bulk ----------------------------------- */
+
+export const MAX_BULK_OPERATIONS = 100;
+export const MAX_BULK_PAYLOAD = 1024 * 1024;
+
+export interface BulkOperation {
+  method: "POST" | "PUT" | "PATCH" | "DELETE";
+  /** `/Users`, `/Users/{id}`, `/Groups` or `/Groups/{id}`. */
+  path: string;
+  /** Names the thing a POST creates, so later operations can refer to it as "bulkId:<name>". */
+  bulkId?: string;
+  data?: unknown;
+}
+
+export interface BulkRequest {
+  failOnErrors: number | null;
+  operations: BulkOperation[];
+}
+
+const BULK_PATH = /^\/(Users|Groups)(?:\/([^/?#\s]{1,200}))?$/;
+const BULK_ID = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** A bulk request, checked: only people and groups, only the four methods, and no more than the limit. */
+export function parseBulk(body: unknown): BulkRequest {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new ScimError(400, "invalidSyntax", "The request body must be a JSON object");
+  const raw = body as { schemas?: unknown; failOnErrors?: unknown; Operations?: unknown; operations?: unknown };
+  if (!Array.isArray(raw.schemas) || !raw.schemas.includes(SCHEMA.bulkRequest)) throw new ScimError(400, "invalidSyntax", `schemas must include ${SCHEMA.bulkRequest}`);
+  const list = raw.Operations ?? raw.operations;
+  if (!Array.isArray(list) || list.length === 0) throw new ScimError(400, "invalidSyntax", "A bulk request needs an Operations list");
+  if (list.length > MAX_BULK_OPERATIONS) throw new ScimError(413, "tooMany", `A bulk request can have at most ${MAX_BULK_OPERATIONS} operations`);
+
+  let failOnErrors: number | null = null;
+  if (raw.failOnErrors !== undefined && raw.failOnErrors !== null) {
+    if (typeof raw.failOnErrors !== "number" || !Number.isInteger(raw.failOnErrors) || raw.failOnErrors < 1) throw new ScimError(400, "invalidValue", "failOnErrors must be a whole number from 1");
+    failOnErrors = raw.failOnErrors;
+  }
+
+  const seen = new Set<string>();
+  const operations = (list as Record<string, unknown>[]).map((item, index): BulkOperation => {
+    const where = `Operation ${index + 1}`;
+    const method = typeof item?.method === "string" ? item.method.toUpperCase() : "";
+    if (!["POST", "PUT", "PATCH", "DELETE"].includes(method)) throw new ScimError(400, "invalidValue", `${where}: method must be POST, PUT, PATCH or DELETE`);
+    const path = typeof item.path === "string" ? item.path : "";
+    // bulkId references are allowed in a path, so they are looked at after being filled in; the shape is checked then too.
+    if (!path.startsWith("/")) throw new ScimError(400, "invalidPath", `${where}: path must start with /Users or /Groups`);
+    const bulkId = item.bulkId === undefined ? undefined : String(item.bulkId);
+    if (bulkId !== undefined && !BULK_ID.test(bulkId)) throw new ScimError(400, "invalidValue", `${where}: bulkId may use letters, digits, . _ - (up to 64)`);
+    if (method === "POST") {
+      if (!bulkId) throw new ScimError(400, "invalidValue", `${where}: a POST needs a bulkId`);
+      if (seen.has(bulkId)) throw new ScimError(400, "invalidValue", `${where}: bulkId ${bulkId} is used twice`);
+      seen.add(bulkId);
+    }
+    if (method !== "DELETE" && (item.data === undefined || item.data === null || typeof item.data !== "object")) throw new ScimError(400, "invalidValue", `${where}: data must be an object`);
+    return { method: method as BulkOperation["method"], path, bulkId, data: item.data };
+  });
+  return { failOnErrors, operations };
+}
+
+/** Whether `path` is one this server accepts in a bulk request, and which collection and id it names. */
+export function bulkTarget(method: string, path: string): { collection: "Users" | "Groups"; id: string | null } | null {
+  const match = BULK_PATH.exec(path);
+  if (!match) return null;
+  const id = match[2] ?? null;
+  if (method === "POST" ? id !== null : id === null) return null;
+  return { collection: match[1] as "Users" | "Groups", id };
+}
+
+/** Replaces "bulkId:<name>" with what that name created, in a path or anywhere inside data. Null if a name is not known (yet). */
+export function fillBulkIds<T>(value: T, created: Map<string, string>): T | null {
+  let missing = false;
+  const walk = (node: unknown): unknown => {
+    if (typeof node === "string") {
+      const match = /^bulkId:(.+)$/.exec(node);
+      if (match) {
+        const id = created.get(match[1]);
+        if (id === undefined) missing = true;
+        return id ?? node;
+      }
+      // Inside a longer string, as in a path: /Groups/bulkId:g1
+      return node.replace(/bulkId:([A-Za-z0-9._-]{1,64})/g, (whole, name: string) => {
+        const id = created.get(name);
+        if (id === undefined) missing = true;
+        return id ?? whole;
+      });
+    }
+    if (Array.isArray(node)) return node.map(walk);
+    if (node && typeof node === "object") return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, walk(v)]));
+    return node;
+  };
+  const result = walk(value) as T;
+  return missing ? null : result;
 }
