@@ -1,3 +1,4 @@
+import { linkPreviewsRepo } from "../repo/link-previews";
 import { randomUUID } from "node:crypto";
 import { query, queryOne } from "../db/client";
 import { redis } from "../lib/redis";
@@ -167,6 +168,7 @@ export function startRetentionJob(): () => void {
       if (messages > 0) console.log(`[jobs] retention removed ${messages} messages`);
       const orphans = await sweepOrphanUploads();
       if (orphans > 0) console.log(`[jobs] removed ${orphans} uploads that were never attached to a message`);
+      await linkPreviewsRepo.prune();
     } catch (error) {
       console.error("[jobs] retention failed", error);
     }

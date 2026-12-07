@@ -271,6 +271,14 @@ export const SSO_RULE: RateLimitRule = {
   name: "sso",
 };
 
+/** A message's link previews may mean fetching pages from outside, so this is kept modest. */
+export const LINK_PREVIEW_RULE: RateLimitRule = {
+  limit: 120,
+  windowSeconds: 60,
+  scope: "identity",
+  name: "link-previews",
+};
+
 /** Search runs four queries per call. */
 export const SEARCH_RULE: RateLimitRule = {
   limit: 60,

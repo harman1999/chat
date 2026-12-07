@@ -25,6 +25,14 @@ export interface Reminder {
   remindAt: string;
 }
 
+export interface LinkPreview {
+  /** The address as written in the message — never one the page claims for itself. */
+  url: string;
+  title: string;
+  description: string;
+  siteName: string;
+}
+
 export interface SendMessageInput {
   channelId: ID;
   body: string;
@@ -112,6 +120,12 @@ export const messageService = {
       method: "POST",
       body: { body: input.body, sendAt: input.sendAt, threadRootId: input.threadRootId ?? null },
     });
+  },
+
+  /** What the pages linked from a message say about themselves (fetched and kept by the server). */
+  async linkPreviews(messageId: ID): Promise<LinkPreview[]> {
+    if (USE_MOCK_TRANSPORT) return mockResolve([], 60);
+    return (await request<{ items: LinkPreview[] }>(`/messages/${encodeURIComponent(messageId)}/link-previews`)).items;
   },
 
   /** "Remind me about this message" at an ISO time. Needs the real server. */

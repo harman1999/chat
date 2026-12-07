@@ -1238,6 +1238,20 @@ What makes a guest different is enforced by the server, not by what the screen s
 - Changing an existing member into a guest does **not** remove them from the channels they are in — remove them from any they should not keep.
 - Not done: guests invited by link or by email, expiry dates for guest access, and per-guest channel limits beyond membership.
 
+### Link previews
+
+A message that contains a web address shows a small card under it: the site, the page's title and a line about it
+(up to three links per message). **The server fetches the page, never the reader's browser**, so the site never learns who is
+reading. The address is checked like every other outbound request: public addresses only (judged when the connection is made, so a
+name that is re-pointed at an internal address is still refused), at most three redirects with each one checked, only ports 80 and
+443, never this app's own address, HTML only, the first 256 KB, four seconds.
+
+- What a page returns is plain text, cut to length and stripped of control and direction-changing characters, and is only ever shown as text.
+  **The link is the address written in the message**, never one the page claims for itself.
+- The request names a *message*, not an address, so it is not a way to ask the server to fetch an arbitrary URL; only people who can read the
+  message can ask. Pages are kept for a day (a failed one for an hour) and shared between everyone, so a busy channel does not mean a busy website.
+- `LINK_PREVIEWS=off` turns them off. Images are not fetched or shown, and a card cannot be dismissed one message at a time (yet).
+
 ### Inviting people
 
 **Invite people** (app menu) makes a link that expires after 1, 7 or 30 days and

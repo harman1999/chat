@@ -10,6 +10,7 @@ import { useMessageActions } from "@/hooks/useMessageActions";
 import type { Message } from "@/types";
 import { AttachmentList } from "./attachment-list";
 import { MessageActions } from "./message-actions";
+import { LinkPreviews } from "./link-previews";
 import { MessageBody } from "./message-body";
 import { MessageEditor } from "./message-editor";
 import { ReactionBar } from "./reaction-bar";
@@ -159,6 +160,7 @@ function MessageItemImpl({ message, isGroupStart, isGroupEnd, variant = "channel
               </span>
             )}
             <AttachmentList attachments={message.attachments} />
+            <LinkPreviews messageId={message.id} body={message.body} />
             {currentUserId && (
               <ReactionBar
                 reactions={message.reactions}

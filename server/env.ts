@@ -36,6 +36,8 @@ export const env = {
    * make this server talk to anything it can reach.
    */
   allowPrivateOutbound: process.env.OUTBOUND_ALLOW_PRIVATE === "true",
+  /** Link previews (the server fetches pages that messages link to). On unless `LINK_PREVIEWS=off`. */
+  linkPreviews: process.env.LINK_PREVIEWS !== "off",
   /** Public origin, used to build webhook URLs shown to administrators. */
   publicUrl: process.env.PUBLIC_URL ?? "http://localhost:3000",
   wsPort: Number(process.env.WS_PORT ?? 3101),

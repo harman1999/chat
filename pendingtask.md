@@ -86,7 +86,7 @@ To do:
 - [x] Scheduled messages (text; files and editing a scheduled message are not done)
 - [x] Reminders ("remind me about this message"; free-text `/remind` reminders and custom times are not done)
 - [x] Custom emoji (PNG/JPEG/WebP; animated GIFs and renaming are not done)
-- [ ] Link previews
+- [x] Link previews (title and description, fetched by the server; no images and no per-message dismiss yet)
 - [x] Sidebar categories (personal; menus rather than drag and drop)
 - [x] Guest accounts (made by an administrator; limited to their channels and the people in them; no invite link or expiry yet)
 - [ ] External shared channels

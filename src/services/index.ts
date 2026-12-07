@@ -5,7 +5,7 @@ export { emojiService, type CustomEmoji } from "./emojiService";
 export { channelService } from "./channelService";
 export { fileService } from "./fileService";
 export { inviteService } from "./inviteService";
-export { messageService } from "./messageService";
+export { messageService, type LinkPreview } from "./messageService";
 export { notificationService } from "./notificationService";
 export { pushService, type PushDevice } from "./pushService";
 export { searchService } from "./searchService";
