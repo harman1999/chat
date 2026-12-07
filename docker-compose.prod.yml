@@ -201,6 +201,13 @@ services:
       OFFSITE_MAX_AGE_HOURS: ${OFFSITE_MAX_AGE_HOURS:-36}
       ALERT_WEBHOOK: ${ALERT_WEBHOOK:-}
       ALERT_HOST_LABEL: ${ALERT_HOST_LABEL:-helix}
+      # The site watch (scripts/health-watch.sh): every minute, from inside, over the private network.
+      HEALTH_WATCH: ${HEALTH_WATCH:-on}
+      HEALTH_URL: http://web:3000
+      WS_HEALTH_URL: http://ws:3101/health
+      HEALTH_FAIL_AFTER: ${HEALTH_FAIL_AFTER:-3}
+      HEALTH_REPEAT_MINUTES: ${HEALTH_REPEAT_MINUTES:-60}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
     volumes:
       - ./scripts:/scripts:ro
       - ${BACKUP_PATH:-./backups}:/backups
@@ -220,6 +227,7 @@ services:
           echo "$$BACKUP_DRILL_SCHEDULE $$J restore-drill /scripts/restore.sh --drill > /proc/1/fd/1 2>&1"
           echo "${OFFSITE_SCHEDULE:-0 3 * * *} $$J offsite /scripts/offsite.sh > /proc/1/fd/1 2>&1"
           echo "${BACKUP_WATCH_SCHEDULE:-0 8 * * *} $$J backup-watch /scripts/offsite.sh --watch > /proc/1/fd/1 2>&1"
+          [ "$$HEALTH_WATCH" = off ] || echo "* * * * * . /etc/backup.env; /scripts/health-watch.sh > /proc/1/fd/1 2>&1"
         } > /etc/crontabs/root
         [ -f /backups/LATEST ] || /scripts/run-job.sh backup /scripts/backup.sh
         exec crond -f -l 8

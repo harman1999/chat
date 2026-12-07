@@ -1,0 +1,52 @@
+# Alert rules for people who already run Prometheus. (Without Prometheus you do not need this:
+# the backup container already watches the site every minute and posts to ALERT_WEBHOOK; see the
+# README, "Being told when it is unwell".)
+#
+# Scrape (set METRICS_TOKEN to 32+ random characters in .env.production):
+#
+#   scrape_configs:
+#     - job_name: helix
+#       metrics_path: /api/v1/admin/metrics/prometheus
+#       scheme: https
+#       authorization: { type: Bearer, credentials: "<METRICS_TOKEN>" }
+#       static_configs: [{ targets: ["chat.example.com"] }]
+#
+# Readiness (database and cache) is best probed with the blackbox exporter against
+#   https://chat.example.com/api/v1/health?ready=1      (expects HTTP 200)
+groups:
+  - name: helix
+    rules:
+      - alert: HelixDown
+        expr: up{job="helix"} == 0
+        for: 3m
+        labels: { severity: page }
+        annotations: { summary: "Helix does not answer its metrics scrape" }
+      - alert: HelixNotReady
+        expr: probe_success{instance=~".*/api/v1/health.ready=1"} == 0
+        for: 3m
+        labels: { severity: page }
+        annotations: { summary: "Helix is up but not ready: Postgres or Redis is unreachable" }
+      - alert: HelixRateLimitDegraded
+        expr: increase(helix_ratelimit_unavailable_total[5m]) > 0 or increase(helix_ratelimit_degraded_total[5m]) > 0
+        labels: { severity: page }
+        annotations: { summary: "Rate limiting is failing (Redis trouble): sign-in is refused or limits are not applied" }
+      - alert: HelixRedisUnavailable
+        expr: increase(helix_redis_unavailable_total[5m]) > 0
+        labels: { severity: warn }
+        annotations: { summary: "Requests are failing because Redis is unreachable" }
+      - alert: HelixDatabaseBusy
+        expr: increase(helix_database_busy_total[5m]) > 10
+        labels: { severity: warn }
+        annotations: { summary: "The database is too busy to give out connections (people are seeing 'server is busy')" }
+      - alert: HelixMalwareFound
+        expr: increase(helix_upload_infected_total[1h]) > 0
+        labels: { severity: warn }
+        annotations: { summary: "An upload was blocked as malware" }
+      - alert: HelixScannerFailing
+        expr: increase(helix_upload_scan_failed_total[15m]) > 0
+        labels: { severity: warn }
+        annotations: { summary: "The malware scanner is not answering: uploads are refused (or stored unscanned)" }
+      - alert: HelixAuditWriteFailing
+        expr: increase(helix_audit_failed_total[15m]) > 0
+        labels: { severity: page }
+        annotations: { summary: "Audit entries could not be written" }

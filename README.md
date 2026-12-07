@@ -1289,3 +1289,16 @@ Each phase was completed and verified before the next began.
 ### When the database is overloaded
 
 If every database connection (10 per web process) stays busy for 5 seconds, or Postgres is restarting, requests are answered `503` with `Retry-After: 2` (code `busy`) instead of a `500`, and the counter `database.busy` goes up (the log says `[db] no connection available …` at most every 30 seconds). A steady trickle means the database or the web process count needs attention; the load test found this at about 100 common-word searches a second on two cores.
+
+### Being told when it is unwell
+
+The backup container also watches the live site, once a minute, from the inside (`scripts/health-watch.sh`): the web app's
+readiness check (`/api/v1/health?ready=1`, which fails when Postgres or Redis is unreachable), the live-updates gateway, and — if
+you set `METRICS_TOKEN` — whether the failure counters `ratelimit.unavailable`, `redis.unavailable` and `database.busy` keep rising.
+It says nothing for the first two minutes (a restart is not an alarm), then posts **one** message to `ALERT_WEBHOOK` (the same
+webhook as backup failures), reminds you every hour while it lasts (`HEALTH_REPEAT_MINUTES`), and posts "recovered" when it is over.
+Tune with `HEALTH_FAIL_AFTER` (3 checks), turn off with `HEALTH_WATCH=off`. It watches from the same machine, so it cannot see a
+dead server or network: also point an outside uptime monitor at `https://your-domain/api/v1/health?ready=1`.
+
+If you run Prometheus, `docs/prometheus-alerts.yml` has the scrape settings (a bearer `METRICS_TOKEN`) and ready-made alert rules.
+Test the watch with `npm run test:health-watch`.

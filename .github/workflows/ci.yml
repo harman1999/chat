@@ -37,6 +37,8 @@ jobs:
         run: npm test
       - name: Production configuration checklist (preflight)
         run: npm run test:preflight
+      - name: Site watch (health-watch)
+        run: npm run test:health-watch
       # Production dependencies only; the remaining findings are in lint tooling.
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
