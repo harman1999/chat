@@ -1003,6 +1003,13 @@ What protects it:
 - **Where a directory may be:** private addresses are normal; link-local and cloud-metadata addresses (169.254.x.x), "this host" and multicast never are; this machine itself only when the install allows private targets. The name is resolved and checked once, and the connection goes to the address that was checked.
 - The service account's password is **encrypted at rest** and never returned; the audit log never contains it.
 
+- **Groups to roles:** set **Where groups are** (the group base, e.g. `ou=groups,dc=example,dc=com`) and add rows of *group DN → role*. At each directory sign-in the person's role is set from the groups they are directly in (`member` or `uniqueMember`; nested groups are not followed). In several mapped groups they get the highest role (Administrator over the rest; among equal roles, the one listed first); in none, they get **People in none of these groups** (or keep their role, if that is left as "keep their role"). Rules that keep this safe:
+  - The **Owner is never changed**, and no group can give the Owner role.
+  - Only the Owner can map a group to Administrator; an administrator can map groups to roles below their own, and can leave an existing mapping as it is.
+  - If the directory cannot answer the group question (a wrong group base, an outage), the role is **left alone** and sign-in carries on — never read as "left every group".
+  - The role is set at sign-in, so a change in the directory shows at their next sign-in (and *Ask the directory again every…* bounds how long that can be). It also applies to accounts made at first sign-in. Each change is audited as `ldap.role_changed`.
+  - *Try a person* shows their groups and the role they would get.
+
 Trying it locally: `docker compose --profile ldap up -d openldap`, add `LDAP_ALLOW_INSECURE=true` to
 `.env.local`, then use address `ldap://localhost:1389`, service account `cn=admin,dc=helix,dc=test`
 (password `ldap-admin-password`), search base `ou=people,dc=helix,dc=test`, and sign in as
@@ -1010,9 +1017,7 @@ Trying it locally: `docker compose --profile ldap up -d openldap`, add `LDAP_ALL
 
 Tested against OpenLDAP, including STARTTLS and `ldaps://` with real certificates. **Not tested
 against a real Active Directory** — the preset follows Microsoft's documented attributes; use
-*Try a person* first. Not included: mapping directory groups to roles, a background sync that
-notices removals, signing in with a bare username (the sign-in box takes an email address: the
-`mail` or `userPrincipalName` value), several servers with failover, and changing a directory
+*Try a person* first. Not included: following nested groups (Active Directory's `member:1.2.840.113556.1.4.1941:` rule), a background sync that applies group changes before the next sign-in, and changing a directory
 password from Helix.
 
 ### Automatic provisioning (SCIM)

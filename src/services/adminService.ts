@@ -70,6 +70,10 @@ export interface LdapSettings {
   nameAttribute: string;
   titleAttribute: string | null;
   departmentAttribute: string | null;
+  /** Where the groups are, to give roles by group. */
+  groupBase: string | null;
+  roleMappings: { group: string; roleId: string }[];
+  defaultRoleId: string | null;
   sessionHours: number;
 }
 
@@ -83,6 +87,10 @@ export interface LdapUserCheck {
   name?: string | null;
   title?: string | null;
   department?: string | null;
+  /** The groups they are directly in (null when groups are not read). */
+  groups?: string[] | null;
+  /** The role their groups would give under these settings (null: unchanged). */
+  roleName?: string | null;
   /** null when no password was tried. */
   passwordOk?: boolean | null;
 }

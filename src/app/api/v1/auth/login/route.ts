@@ -8,7 +8,8 @@ import { signInAs } from "@server/lib/session";
 import { query } from "@server/db/client";
 import { authenticate as authenticateAgainstDirectory, type DirectoryEntry } from "@server/lib/ldap";
 import { createMemberFor } from "@server/lib/provision";
-import { ldapRepo } from "@server/repo/ldap";
+import { applyDirectoryRole } from "@server/lib/ldap-roles";
+import { ldapRepo, type ActiveDirectory } from "@server/repo/ldap";
 import { hashPassword, passwordNeedsRehash, verifyPassword } from "@server/lib/password";
 import { loginSchema } from "@server/lib/schemas";
 import { createChallenge } from "@server/lib/two-factor-challenge";
@@ -21,7 +22,7 @@ import { mapUser, usersRepo } from "@server/repo/users";
  * their name, title and department are brought up to date from it. The email is never
  * changed here, and the password is never stored — the directory is the only place it exists.
  */
-async function linkToDirectory(userId: string, entry: DirectoryEntry): Promise<void> {
+async function linkToDirectory(userId: string, entry: DirectoryEntry, directory: ActiveDirectory): Promise<void> {
   await query(
     `UPDATE users SET auth_source = 'ldap',
             display_name = COALESCE($2, display_name), full_name = COALESCE($2, full_name),
@@ -29,6 +30,8 @@ async function linkToDirectory(userId: string, entry: DirectoryEntry): Promise<v
       WHERE id = $1`,
     [userId, entry.name, entry.title, entry.department],
   );
+  // Their role follows their directory groups, where the workspace maps any.
+  await applyDirectoryRole(directory, userId, entry);
 }
 
 let decoy: Promise<string> | undefined;
@@ -103,7 +106,7 @@ export const POST = handler(async (request: Request) => {
       // The directory's own address for them must be the one this account has: a name that
       // now points at someone else's entry must not sign into this account.
       if (result.ok && result.entry.email === row.email.toLowerCase()) {
-        await linkToDirectory(row.id, result.entry);
+        await linkToDirectory(row.id, result.entry, directory);
         matches.push({ row, viaDirectory: true });
         continue;
       }
@@ -153,7 +156,7 @@ export const POST = handler(async (request: Request) => {
       }
     }
     if (!userId) continue;
-    await linkToDirectory(userId, result.entry);
+    await linkToDirectory(userId, result.entry, directory);
     const row = (await usersRepo.accountsForSignIn(result.entry.email)).find((candidate) => candidate.id === userId);
     if (row) matches.push({ row, viaDirectory: true });
   }

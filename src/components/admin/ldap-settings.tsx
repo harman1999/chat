@@ -45,6 +45,7 @@ const EMPTY: LdapDraft = {
   enabled: false, enforced: false, autoCreate: false, url: "ldaps://", startTls: false, caPem: null, bindDn: "", bindPassword: "",
   userBase: "", userFilter: PRESETS["OpenLDAP / generic"].userFilter as string, emailAttribute: "mail", nameAttribute: "cn",
   titleAttribute: "title", departmentAttribute: "departmentNumber", sessionHours: 24,
+  groupBase: null, roleMappings: [], defaultRoleId: null,
 };
 
 const message = (error: unknown, fallback: string) => (isApiError(error) ? error.message : fallback);
@@ -58,6 +59,9 @@ function LdapForm({ saved, allowInsecure }: { saved: Saved | null; allowInsecure
   const [probe, setProbe] = useState({ username: "", password: "" });
   const [check, setCheck] = useState<{ ok: boolean; text: string; detail?: LdapUserCheck } | null>(null);
   const [isChecking, setIsChecking] = useState(false);
+  const roles = useQuery({ queryKey: ["admin-roles"], queryFn: () => adminService.listRoles() });
+  // The Owner role can never be given by a directory group.
+  const grantable = (roles.data ?? []).filter((role) => role.kind !== "owner");
 
   const set = <K extends keyof LdapDraft>(key: K, value: LdapDraft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -78,6 +82,8 @@ function LdapForm({ saved, allowInsecure }: { saved: Saved | null; allowInsecure
     caPem: draft.caPem?.trim() ? draft.caPem.trim() : null,
     titleAttribute: draft.titleAttribute?.trim() || null,
     departmentAttribute: draft.departmentAttribute?.trim() || null,
+    groupBase: draft.groupBase?.trim() || null,
+    roleMappings: draft.roleMappings.filter((mapping) => mapping.group.trim() && mapping.roleId).map((mapping) => ({ group: mapping.group.trim(), roleId: mapping.roleId })),
     bindPassword: draft.bindPassword || undefined,
     // Requiring a directory that is switched off would mean nothing.
     enforced: draft.enabled && draft.enforced,
@@ -178,6 +184,38 @@ function LdapForm({ saved, allowInsecure }: { saved: Saved | null; allowInsecure
           />
           <p className="text-2xs text-fg-subtle">Certificates are always checked: against the usual authorities, or this one.</p>
         </div>
+
+        <div className="grid gap-1.5 sm:max-w-xl">
+          <Label htmlFor="ldap-group-base">Where groups are (optional, to give roles by group)</Label>
+          <Input id="ldap-group-base" value={draft.groupBase ?? ""} placeholder="ou=groups,dc=example,dc=com" spellCheck={false} onChange={(event) => set("groupBase", event.target.value)} />
+          <p className="text-2xs text-fg-subtle">
+            Someone&apos;s role is set at each sign-in from the groups they are directly in (nested groups are not followed). If they are in several mapped groups they get the highest role. The Owner is never changed, and a group can never give the Owner role.
+          </p>
+        </div>
+        {draft.groupBase?.trim() && (
+          <div className="grid gap-2 sm:max-w-xl" role="group" aria-label="Group to role mappings">
+            {draft.roleMappings.map((mapping, index) => (
+              <div key={index} className="flex items-center gap-2">
+                <Input aria-label={`Group ${index + 1}`} className="font-mono text-xs" value={mapping.group} placeholder="cn=helix-admins,ou=groups,dc=example,dc=com" spellCheck={false}
+                  onChange={(event) => set("roleMappings", draft.roleMappings.map((m, i) => (i === index ? { ...m, group: event.target.value } : m)))} />
+                <select aria-label={`Role for group ${index + 1}`} value={mapping.roleId} className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-fg"
+                  onChange={(event) => set("roleMappings", draft.roleMappings.map((m, i) => (i === index ? { ...m, roleId: event.target.value } : m)))}>
+                  <option value="">Role…</option>
+                  {grantable.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                </select>
+                <Button variant="secondary" size="sm" onClick={() => set("roleMappings", draft.roleMappings.filter((_, i) => i !== index))}>Remove</Button>
+              </div>
+            ))}
+            <div><Button variant="secondary" size="sm" onClick={() => set("roleMappings", [...draft.roleMappings, { group: "", roleId: "" }])}>Add a group</Button></div>
+            <div className="flex items-center gap-2 text-xs text-fg-muted">
+              <Label htmlFor="ldap-default-role" className="text-xs">People in none of these groups</Label>
+              <select id="ldap-default-role" value={draft.defaultRoleId ?? ""} className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-fg" onChange={(event) => set("defaultRoleId", event.target.value || null)}>
+                <option value="">keep their role</option>
+                {grantable.map((role) => <option key={role.id} value={role.id}>become {role.name}</option>)}
+              </select>
+            </div>
+          </div>
+        )}
 
         <div className="grid gap-3 sm:max-w-xl sm:grid-cols-2">
           <div className="grid gap-1.5">
@@ -301,6 +339,12 @@ function LdapForm({ saved, allowInsecure }: { saved: Saved | null; allowInsecure
                   <dt>Name</dt><dd>{check.detail.name ?? "—"}</dd>
                   <dt>Title</dt><dd>{check.detail.title ?? "—"}</dd>
                   <dt>Department</dt><dd>{check.detail.department ?? "—"}</dd>
+                  {draft.groupBase?.trim() && (
+                    <>
+                      <dt>Groups</dt><dd className="truncate font-mono">{check.detail.groups ? (check.detail.groups.length ? check.detail.groups.join("; ") : "none") : "could not be read"}</dd>
+                      <dt>Role</dt><dd>{check.detail.roleName ? `would become ${check.detail.roleName}` : "unchanged"}</dd>
+                    </>
+                  )}
                 </dl>
               )}
             </div>

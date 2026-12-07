@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 /** A real directory (OpenLDAP, from docker-compose.test.yml) for the tests to put people in and take out. */
 export const BASE = "dc=helix,dc=test";
 export const PEOPLE = `ou=people,${BASE}`;
+export const GROUPS = `ou=groups,${BASE}`;
 export const ADMIN_DN = `cn=admin,${BASE}`;
 export const ADMIN_PASSWORD = "adminpw-test-1";
 export const DIRECTORY_URL = "ldap://127.0.0.1:1389";
@@ -71,6 +72,39 @@ export async function addPerson(options: { mail: string; name?: string; password
   }
   added.push(dn);
   return { uid, dn, mail: options.mail, password };
+}
+
+export async function ensureGroupsUnit(): Promise<void> {
+  const client = await directoryAdmin();
+  try {
+    await client.add(GROUPS, { objectClass: ["organizationalUnit"], ou: "groups" });
+  } catch {
+    /* already there */
+  } finally {
+    await client.unbind();
+  }
+}
+
+/** A group of people (`member`, or `uniqueMember` for a groupOfUniqueNames). Removed with the people at the end. */
+export async function addGroup(name: string, memberDns: string[], unique = false): Promise<string> {
+  const dn = `cn=${name},${GROUPS}`;
+  const client = await directoryAdmin();
+  try {
+    await client.add(dn, unique ? { objectClass: ["groupOfUniqueNames"], cn: name, uniqueMember: memberDns } : { objectClass: ["groupOfNames"], cn: name, member: memberDns });
+  } finally {
+    await client.unbind();
+  }
+  added.push(dn);
+  return dn;
+}
+
+export async function setGroupMembers(dn: string, memberDns: string[]): Promise<void> {
+  const client = await directoryAdmin();
+  try {
+    await client.modify(dn, new Change({ operation: "replace", modification: new Attribute({ type: "member", values: memberDns }) }));
+  } finally {
+    await client.unbind();
+  }
 }
 
 export async function changePassword(person: Person, password: string): Promise<void> {

@@ -30,6 +30,8 @@ export interface LdapConfig {
   nameAttribute: string;
   titleAttribute: string | null;
   departmentAttribute: string | null;
+  /** Where to look for the groups a person is in (null: groups are not read). */
+  groupBase: string | null;
 }
 
 export type LdapFailure = "config" | "unreachable" | "service_account" | "not_found" | "ambiguous" | "bad_credentials" | "no_email" | "blocked" | "insecure";
@@ -50,6 +52,11 @@ export interface DirectoryEntry {
   name: string | null;
   title: string | null;
   department: string | null;
+  /**
+   * The DNs of the groups this person is a direct member of, when groups are read; null when they are
+   * not, or could not be (which must never be taken as "in no groups").
+   */
+  groups: string[] | null;
 }
 
 /* ------------------------------ pure checks ------------------------------ */
@@ -242,7 +249,31 @@ function toEntry(raw: Record<string, unknown>, config: LdapConfig): DirectoryEnt
     name: first(raw[config.nameAttribute]),
     title: config.titleAttribute ? first(raw[config.titleAttribute]) : null,
     department: config.departmentAttribute ? first(raw[config.departmentAttribute]) : null,
+    groups: null,
   };
+}
+
+/**
+ * The groups `dn` is a direct member of (`member`, as in Active Directory and groupOfNames, or
+ * `uniqueMember`), by searching under the group base. Nested groups are not followed. Null if the
+ * directory cannot answer, so that a hiccup never reads as "left every group".
+ */
+async function readGroups(client: Client, config: LdapConfig, dn: string): Promise<string[] | null> {
+  if (!config.groupBase) return null;
+  try {
+    const { searchEntries } = await client.search(config.groupBase, {
+      scope: "sub",
+      filter: `(|(member=${escapeFilterValue(dn)})(uniqueMember=${escapeFilterValue(dn)}))`,
+      attributes: ["dn"],
+      sizeLimit: 1000,
+      timeLimit: 10,
+      derefAliases: "never",
+    });
+    return searchEntries.map((entry) => String(entry.dn));
+  } catch (error) {
+    console.error(`[ldap] could not read groups: ${String((error as Error)?.message ?? error).split("\n")[0].slice(0, 160)}`);
+    return null;
+  }
 }
 
 const attributesOf = (config: LdapConfig) =>
@@ -343,6 +374,7 @@ export async function authenticate(config: LdapConfig, username: string, passwor
     const entry = await search(client, config, username);
     if (!entry) return { ok: false, reason: "not_found" };
     if (!entry.email) return { ok: false, reason: "no_email" };
+    entry.groups = await readGroups(client, config, entry.dn);
     try {
       // Same connection, bound again as the person: the server checks the password.
       await client.bind(entry.dn, pass);
@@ -393,6 +425,7 @@ export async function checkUser(config: LdapConfig, username: string, password: 
   const client = await connectAsService(config);
   try {
     const entry = await search(client, config, username);
+    if (entry) entry.groups = await readGroups(client, config, entry.dn);
     if (!entry || password === null) return { entry, passwordOk: null };
     try {
       await client.bind(entry.dn, validatePassword(password));

@@ -5,6 +5,16 @@ import { requirePermission } from "@server/lib/permissions";
 import { LDAP_TEST_RULE } from "@server/lib/rate-limit";
 import { ldapTestUserSchema } from "@server/lib/schemas";
 import { requireUserSession } from "@server/lib/session";
+import { chooseRole } from "@server/lib/ldap-roles";
+import { rankOfKind } from "@server/lib/rank";
+import { query } from "@server/db/client";
+
+async function roleNameFor(workspaceId: string, input: { roleMappings: { group: string; roleId: string }[]; defaultRoleId: string | null }, groups: string[] | null): Promise<string | null> {
+  const roles = await query<{ id: string; name: string; kind: string | null }>(`SELECT id, name, kind FROM roles WHERE workspace_id = $1`, [workspaceId]);
+  const byId = new Map(roles.filter((role) => role.kind !== "owner").map((role) => [role.id, role]));
+  const id = chooseRole(input.roleMappings.filter((m) => byId.has(m.roleId)), input.defaultRoleId && byId.has(input.defaultRoleId) ? input.defaultRoleId : null, groups, (roleId) => rankOfKind(byId.get(roleId)?.kind ?? null));
+  return id ? byId.get(id)?.name ?? null : null;
+}
 
 /**
  * Tries one person against the settings as typed: is there exactly one match, what would
@@ -33,6 +43,9 @@ export const POST = handler(async (request: Request) => {
       name: entry.name,
       title: entry.title,
       department: entry.department,
+      groups: entry.groups,
+      // The role the groups would give, under these settings (null: unchanged).
+      roleName: await roleNameFor(workspaceId, input, entry.groups),
       passwordOk,
     });
   } catch (error) {

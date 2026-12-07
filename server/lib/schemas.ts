@@ -72,6 +72,12 @@ export const ldapSettingsSchema = z.object({
   titleAttribute: ldapAttribute.nullable(),
   departmentAttribute: ldapAttribute.nullable(),
   sessionHours: z.number().int().min(1).max(720),
+  /** Where to look for the groups people are in; needed when there are role mappings. */
+  groupBase: z.string().trim().min(1).max(500).nullable().default(null),
+  /** Which role a directory group gives. Checked again in the route (the role must exist, and not be the Owner's). */
+  roleMappings: z.array(z.object({ group: z.string().trim().min(1).max(500), roleId: z.string().min(1).max(200) })).max(50).default([]),
+  /** The role for people in none of the mapped groups; null leaves their role alone. */
+  defaultRoleId: z.string().min(1).max(200).nullable().default(null),
 });
 export const ldapTestSchema = z.object({ settings: ldapSettingsSchema });
 export const ldapTestUserSchema = z.object({

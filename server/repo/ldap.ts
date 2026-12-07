@@ -1,5 +1,6 @@
 import { query, queryOne } from "../db/client";
 import type { LdapConfig } from "../lib/ldap";
+import type { RoleMapping } from "../lib/ldap-roles";
 import { decryptSecret, encryptSecret } from "../lib/secrets";
 
 /** What an administrator sees: everything but the service account's password. */
@@ -18,6 +19,9 @@ export interface LdapSettings {
   nameAttribute: string;
   titleAttribute: string | null;
   departmentAttribute: string | null;
+  groupBase: string | null;
+  roleMappings: RoleMapping[];
+  defaultRoleId: string | null;
   sessionHours: number;
 }
 
@@ -28,6 +32,8 @@ export interface ActiveDirectory {
   enforced: boolean;
   autoCreate: boolean;
   sessionHours: number;
+  roleMappings: RoleMapping[];
+  defaultRoleId: string | null;
 }
 
 interface Row {
@@ -46,6 +52,9 @@ interface Row {
   name_attribute: string;
   title_attribute: string | null;
   department_attribute: string | null;
+  group_base: string | null;
+  role_mappings: RoleMapping[] | null;
+  default_role_id: string | null;
   session_hours: number;
 }
 
@@ -54,6 +63,8 @@ const toActive = (row: Row): ActiveDirectory => ({
   enforced: row.enforced,
   autoCreate: row.auto_create,
   sessionHours: row.session_hours,
+  roleMappings: row.role_mappings ?? [],
+  defaultRoleId: row.default_role_id,
   config: {
     url: row.url,
     startTls: row.start_tls,
@@ -66,6 +77,7 @@ const toActive = (row: Row): ActiveDirectory => ({
     nameAttribute: row.name_attribute,
     titleAttribute: row.title_attribute,
     departmentAttribute: row.department_attribute,
+    groupBase: row.group_base,
   },
 });
 
@@ -83,6 +95,9 @@ export interface LdapInput {
   nameAttribute: string;
   titleAttribute: string | null;
   departmentAttribute: string | null;
+  groupBase: string | null;
+  roleMappings: RoleMapping[];
+  defaultRoleId: string | null;
   sessionHours: number;
 }
 
@@ -105,6 +120,9 @@ export const ldapRepo = {
       nameAttribute: row.name_attribute,
       titleAttribute: row.title_attribute,
       departmentAttribute: row.department_attribute,
+      groupBase: row.group_base,
+      roleMappings: row.role_mappings ?? [],
+      defaultRoleId: row.default_role_id,
       sessionHours: row.session_hours,
     };
   },
@@ -161,15 +179,18 @@ export const ldapRepo = {
     const secret = bindPassword ? encryptSecret(bindPassword) : (existing as { bind_password_enc: string }).bind_password_enc;
     await query(
       `INSERT INTO ldap_providers (workspace_id, enabled, enforced, auto_create, url, start_tls, ca_pem, bind_dn, bind_password_enc,
-                                   user_base, user_filter, email_attribute, name_attribute, title_attribute, department_attribute, session_hours)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+                                   user_base, user_filter, email_attribute, name_attribute, title_attribute, department_attribute, session_hours,
+                                   group_base, role_mappings, default_role_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19)
        ON CONFLICT (workspace_id) DO UPDATE SET
          enabled = $2, enforced = $3, auto_create = $4, url = $5, start_tls = $6, ca_pem = $7, bind_dn = $8, bind_password_enc = $9,
          user_base = $10, user_filter = $11, email_attribute = $12, name_attribute = $13, title_attribute = $14,
-         department_attribute = $15, session_hours = $16, updated_at = now()`,
+         department_attribute = $15, session_hours = $16, group_base = $17, role_mappings = $18::jsonb,
+         default_role_id = $19, updated_at = now()`,
       [
         workspaceId, input.enabled, input.enforced, input.autoCreate, input.url, input.startTls, input.caPem, input.bindDn, secret,
         input.userBase, input.userFilter, input.emailAttribute, input.nameAttribute, input.titleAttribute, input.departmentAttribute, input.sessionHours,
+        input.groupBase, JSON.stringify(input.roleMappings), input.defaultRoleId,
       ],
     );
     return true;

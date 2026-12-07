@@ -1,6 +1,7 @@
 import { audit } from "@server/lib/audit";
 import { handler, json, parseBody, problem } from "@server/lib/http";
-import { validateSettings } from "@server/lib/ldap-admin";
+import { validateRoleMappings, validateSettings } from "@server/lib/ldap-admin";
+import { rankOfUser } from "@server/lib/rank";
 import { requirePermission } from "@server/lib/permissions";
 import { ldapSettingsSchema } from "@server/lib/schemas";
 import { requireUserSession } from "@server/lib/session";
@@ -22,6 +23,8 @@ export const PUT = handler(async (request: Request) => {
 
   const invalid = validateSettings(input);
   if (invalid) return problem(422, "invalid_settings", invalid);
+  const rolesProblem = await validateRoleMappings(workspaceId, (await rankOfUser(workspaceId, user.id)) ?? 1, input);
+  if (rolesProblem) return problem(422, "invalid_settings", rolesProblem);
   // Without a directory switched on, "required" would mean nothing.
   if (input.enforced && !input.enabled) return problem(422, "invalid_settings", "Turn on LDAP sign-in before requiring it.");
 
@@ -34,7 +37,7 @@ export const PUT = handler(async (request: Request) => {
     category: "auth",
     severity: "critical",
     // What changed in kind, never the password.
-    target: `${input.enabled ? "on" : "off"}${input.enforced ? ", required" : ""}${input.autoCreate ? ", creates accounts" : ""} — ${input.url}`,
+    target: `${input.enabled ? "on" : "off"}${input.enforced ? ", required" : ""}${input.autoCreate ? ", creates accounts" : ""}${input.roleMappings.length ? `, ${input.roleMappings.length} group→role mappings` : ""} — ${input.url}`,
     request,
   });
   return json({ settings: await ldapRepo.settings(workspaceId) });
