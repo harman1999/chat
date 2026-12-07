@@ -2,6 +2,7 @@ import { readBytes, handler, json, noContent, problem } from "@server/lib/http";
 import { audit } from "@server/lib/audit";
 import { requirePermission } from "@server/lib/permissions";
 import { UPLOAD_RULE } from "@server/lib/rate-limit";
+import { refuseIfNotClean } from "@server/lib/scan-response";
 import { requireSession } from "@server/lib/session";
 import { MAX_LOGO_BYTES, sniffLogo, workspacesRepo } from "@server/repo/workspaces";
 
@@ -20,6 +21,9 @@ export const PUT = handler(async (request: Request) => {
   if (!mime) {
     return problem(415, "unsupported_image", "Use a PNG, JPEG or WebP image");
   }
+
+  const unclean = await refuseIfNotClean(data, "workspace logo", user.id, request);
+  if (unclean) return unclean;
 
   const logoUrl = await workspacesRepo.setLogo(workspaceId, data, mime);
   await audit({

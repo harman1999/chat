@@ -535,7 +535,7 @@ file is refused (422, "appears to contain malware"), never lands on disk, and th
 - Your own scanner: point `CLAMAV_HOST` / `CLAMAV_PORT` (default 3310) at any `clamd`. `CLAMAV_TIMEOUT_MS` (30000).
 - Files bigger than clamd's `StreamMaxLength` (25 MB by default) are answered with an error; raise it in clamd's config or
   they are refused (or stored unscanned with `open`). The app's own limit is 50 MB.
-- Only attachments are scanned (not profile photos and logos, which must be real PNG/JPEG/WebP images anyway). Files already
+- Attachments, profile photos and workspace logos are all scanned (photos and logos must also be real PNG/JPEG/WebP images). Files already
   stored are checked with the rescan tool below; counters `upload.scanned`, `upload.infected`, `upload.scan_failed` are in the metrics.
 - **Scanning files that were stored before** (scanning switched on later, or the scanner was allowed to fail open): every file
   records whether it was scanned (`scan_status`). Run `docker compose -f docker-compose.prod.yml --env-file .env.production exec web node dist/scripts/rescan-files.mjs`

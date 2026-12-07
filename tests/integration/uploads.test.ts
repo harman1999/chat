@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createUser, request, type Client } from "./helpers";
+import { createUser, db, owner, request, type Client } from "./helpers";
+import { EICAR, SCANNER_ERROR_MARKER } from "./fake-clamd";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 const GIF = Buffer.from("GIF89a\x01\x00\x01\x00\x00\x00\x00;", "latin1");
@@ -106,10 +107,42 @@ describe("profile photos", () => {
     expect([400, 415]).toContain(put.status);
   });
 
+  it("are scanned for malware like any other upload: infected is refused, a scanner that cannot answer means try again", async () => {
+    const person = await createUser("member");
+    const user = await person.signIn();
+    const put = (extra: string) => request("PUT", "/api/v1/users/me/avatar", { raw: new Uint8Array(Buffer.concat([PNG, Buffer.from(extra)])), cookie: user.cookie, ip: user.ip, headers: { "content-type": "image/png" } });
+    const infected = await put(EICAR);
+    expect(infected.status).toBe(422);
+    expect(infected.data.code).toBe("malware_detected");
+    const broken = await put(SCANNER_ERROR_MARKER);
+    expect(broken.status).toBe(503);
+    expect(broken.data.code).toBe("scan_unavailable");
+    expect((await user.get(`/users/${person.id}/avatar`)).status).toBe(404); // neither was stored
+    const audit = await db().query(`SELECT target FROM audit_log WHERE action = 'upload.malware_blocked' AND actor_id = $1`, [person.id]);
+    expect(audit.rows[0].target).toContain("profile photo");
+    expect((await put("")).status).toBe(200); // a clean one still works
+  });
+
   it("refuse a photo over 2 MB", async () => {
     const user = await (await createUser("member")).signIn();
     const big = Buffer.concat([PNG, Buffer.alloc(2 * 1024 * 1024 + 10)]);
     const put = await request("PUT", "/api/v1/users/me/avatar", { raw: new Uint8Array(big), cookie: user.cookie, ip: user.ip, headers: { "content-type": "image/png" } });
     expect(put.status).toBe(413);
+  });
+});
+
+describe("workspace logo", () => {
+  it("is scanned for malware too, and a clean one is accepted", async () => {
+    const boss = await owner();
+    const put = (extra: string) => request("PUT", "/api/v1/admin/workspace/logo", { raw: new Uint8Array(Buffer.concat([PNG, Buffer.from(extra)])), cookie: boss.cookie, ip: boss.ip, headers: { "content-type": "image/png" } });
+    try {
+      const infected = await put(EICAR);
+      expect(infected.status).toBe(422);
+      expect(infected.data.code).toBe("malware_detected");
+      expect((await put(SCANNER_ERROR_MARKER)).status).toBe(503);
+      expect((await put("")).status).toBe(200);
+    } finally {
+      await boss.delete("/admin/workspace/logo");
+    }
   });
 });
