@@ -45,4 +45,28 @@ test.describe("task board", () => {
     await expect(column.getByText("x", { exact: true })).toBeVisible();
     await expect(column.getByRole("button", { name: `Remove column ${name}` })).toHaveCount(0);
   });
+
+  test("dragging a card to another column, and onto another card, moves it there and it stays after a reload", async ({ browser }) => {
+    const person = await makePerson();
+    const { page } = await newPerson(browser);
+    await signInUi(page, person.email, person.password);
+    await page.getByRole("button", { name: "Task board" }).click();
+    const board = page.getByRole("dialog");
+    const [first, second] = [unique("first"), unique("second")];
+    for (const title of [first, second]) {
+      await board.getByLabel("New card in To do").fill(title);
+      await board.getByLabel("New card in To do").press("Enter");
+      await expect(board.getByRole("region", { name: "To do" }).getByText(title)).toBeVisible();
+    }
+    const done = board.getByRole("region", { name: "Done" });
+    await board.getByText(first, { exact: true }).dragTo(done);
+    await expect(done.getByText(first, { exact: true })).toBeVisible();
+    // Onto a card: it takes that card's place.
+    await board.getByText(second, { exact: true }).dragTo(done.getByText(first, { exact: true }));
+    const mine = async (region: typeof done) => (await region.locator("[data-card-id]").allInnerTexts()).map((text) => text.split("\n")[0]).filter((text) => text === first || text === second);
+    await expect.poll(() => mine(done)).toEqual([second, first]);
+    await page.reload();
+    await page.getByRole("button", { name: "Task board" }).click();
+    await expect.poll(() => mine(page.getByRole("dialog").getByRole("region", { name: "Done" }))).toEqual([second, first]);
+  });
 });

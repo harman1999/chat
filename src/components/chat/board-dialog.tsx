@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 import type { Channel } from "@/types";
 
 const today = () => new Date().toISOString().slice(0, 10);
+/** What a dragged card carries: its id. */
+const DRAG_TYPE = "application/x-helix-card";
 const select = "h-8 w-full rounded-md border border-border bg-surface px-2 text-xs text-fg";
 
 /** The channel's task board: columns of cards. Cards are moved with a menu, not by dragging. */
@@ -76,8 +78,22 @@ function Column({ column, columns, readOnly, editing, setEditing, members, chann
 }) {
   const [title, setTitle] = useState("");
   const [name, setName] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
   return (
-    <section aria-label={column.name} className="flex w-64 shrink-0 flex-col rounded-lg bg-surface-sunken p-2">
+    <section aria-label={column.name} className={cn("flex w-64 shrink-0 flex-col rounded-lg bg-surface-sunken p-2", over && "ring-2 ring-accent")}
+      onDragOver={(event) => { if (!readOnly && event.dataTransfer.types.includes(DRAG_TYPE)) { event.preventDefault(); setOver(true); } }}
+      onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false); }}
+      onDrop={(event) => {
+        setOver(false);
+        const cardId = event.dataTransfer.getData(DRAG_TYPE);
+        if (readOnly || !cardId) return;
+        event.preventDefault();
+        // Dropped on a card: take its place. Dropped on the column: go to the end.
+        const overId = (event.target as HTMLElement).closest<HTMLElement>("[data-card-id]")?.dataset.cardId;
+        const others = column.cards.filter((card) => card.id !== cardId);
+        const index = overId ? others.findIndex((card) => card.id === overId) : -1;
+        void change(() => boardService.updateCard(channelId, cardId, { columnId: column.id, position: index === -1 ? others.length : index }), "Could not move the card");
+      }}>
       <header className="mb-2 flex items-center gap-1 px-1">
         {name === null ? (
           <button type="button" disabled={readOnly} className="flex-1 truncate text-left text-sm font-semibold" onClick={() => setName(column.name)}>
@@ -120,7 +136,9 @@ function Card({ card, columnId, columns, readOnly, open, setOpen, members, chann
   const overdue = card.dueDate !== null && card.dueDate < today();
   if (!open) {
     return (
-      <button type="button" onClick={() => { setDraft({ title: card.title, description: card.description, assigneeId: card.assigneeId ?? "", dueDate: card.dueDate ?? "" }); setOpen(true); }}
+      <button type="button" data-card-id={card.id} draggable={!readOnly}
+        onDragStart={(event) => { event.dataTransfer.setData(DRAG_TYPE, card.id); event.dataTransfer.effectAllowed = "move"; }}
+        onClick={() => { setDraft({ title: card.title, description: card.description, assigneeId: card.assigneeId ?? "", dueDate: card.dueDate ?? "" }); setOpen(true); }}
         className="rounded-md border border-border bg-surface p-2 text-left text-sm shadow-sm hover:bg-surface-hover">
         <div className="break-words">{card.title}</div>
         {(card.assigneeName || card.dueDate) && (

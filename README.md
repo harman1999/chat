@@ -1484,7 +1484,7 @@ Test the watch with `npm run test:health-watch`.
 
 ## Task boards
 
-Open a channel and press the board icon in its header. Cards are edited by clicking them (title, description, assignee, due date) and moved with the *Move to* menu; a column can be renamed by clicking its name and removed when it is empty.
+Open a channel and press the board icon in its header. Cards are edited by clicking them (title, description, assignee, due date) and moved by dragging them onto a column (to the end) or onto another card (into its place), or with the *Move to* menu (for keyboard and touch); a column can be renamed by clicking its name and removed when it is empty.
 
 Every channel can have a board of cards in columns. It is made the first time it is opened, with **To do**, **In progress** and **Done**. Only people in the channel can see or change it (anyone else gets a 404); archived channels keep their board but it becomes read-only; deleting the channel deletes the board.
 
@@ -1497,4 +1497,4 @@ Every channel can have a board of cards in columns. It is made the first time it
 | `PATCH .../board/cards/{cardId}` | Edit any of those fields; add `columnId` (and `position`, from 0) to move it |
 | `DELETE .../board/cards/{cardId}` | Remove a card |
 
-When a card is given to someone else (when it is made, or when its assignee changes), that person gets a notification and a push, saying who did it; assigning to yourself, or saving a card with the same person, notifies nobody. There are no playbooks (reusable checklists), card comments, labels, or drag and drop. Changes show up live: every change tells the channel's members over the realtime connection (`board.updated`), and an open board re-reads itself.
+When a card is given to someone else (when it is made, or when its assignee changes), that person gets a notification and a push, saying who did it; assigning to yourself, or saving a card with the same person, notifies nobody. There are no playbooks (reusable checklists), card comments, or labels. Changes show up live: every change tells the channel's members over the realtime connection (`board.updated`), and an open board re-reads itself.
