@@ -855,6 +855,15 @@ messages"). There is at most one email per person per conversation every 10
 minutes. Nobody is emailed about a channel they are not in. The rules are in
 `server/lib/notify-email.ts`, in one readable function.
 
+Two more reasons to be emailed (and pushed to phones), both for channel messages in channels the person is in, and neither if
+they were already told because they were mentioned:
+
+- **Replies in a thread you follow** (you follow a thread when you start it or reply in it, or choose Follow). Controlled by
+  **Thread replies** in Settings → Notifications; it does not depend on the channel level.
+- **Watch words** (**Keywords** in Settings → Notifications): a message containing one of your words, whole word, any case
+  (`deploy` matches "Deploy!" but not "redeployment"). Not sent if your channel level is "Nothing". Nobody has any keywords
+  until they add some.
+
 ### SAML single sign-on
 
 **Administration → Authentication → SAML single sign-on** connects a SAML 2.0

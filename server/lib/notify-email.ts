@@ -5,6 +5,9 @@ import { messageEmail } from "./mail-templates";
 import { redis } from "./redis";
 import { notificationsRepo, type EmailTarget } from "../repo/notifications";
 
+/** Why someone is being told about a message. */
+export type MessageNotificationKind = "mention" | "direct" | "thread" | "keyword";
+
 /** One email per person per conversation in this window; the rest are in the app. */
 const THROTTLE_SECONDS = 600;
 
@@ -53,7 +56,7 @@ export function inQuietHours(
  */
 export function shouldEmail(
   target: EmailTarget,
-  kind: "mention" | "direct",
+  kind: MessageNotificationKind,
   now: Date = new Date(),
 ): boolean {
   const prefs = target.notifications;
@@ -65,6 +68,8 @@ export function shouldEmail(
   if (kind === "direct") {
     return (prefs.directMessages ?? defaultPreferences.notifications.directMessages) === "all";
   }
+  // Replies in a thread you follow have their own switch (Settings → Notifications → Thread replies).
+  if (kind === "thread") return prefs.threadReplies ?? defaultPreferences.notifications.threadReplies;
   return (prefs.channelLevel ?? defaultPreferences.notifications.channelLevel) !== "none";
 }
 
@@ -73,13 +78,15 @@ export function shouldEmail(
  * Detached by callers and never throws: a mail problem must not fail a send.
  */
 export async function emailAboutMessage(input: {
-  kind: "mention" | "direct";
+  kind: MessageNotificationKind;
   recipientIds: string[];
   actor: { id: string; displayName: string };
   channelId: string;
-  /** "#general" for a mention; ignored for a direct message. */
+  /** "#general"; ignored for a direct message. */
   channelLabel: string;
   text: string;
+  /** For a keyword: the word that matched. */
+  detail?: string;
 }): Promise<void> {
   try {
     if (!mailEnabled()) return;
@@ -95,7 +102,9 @@ export async function emailAboutMessage(input: {
           to: target.email,
           name: target.name,
           actorName: input.actor.displayName,
-          channelLabel: input.kind === "mention" ? input.channelLabel : null,
+          channelLabel: input.kind === "direct" ? null : input.channelLabel,
+          reason: input.kind === "direct" ? "mention" : input.kind,
+          detail: input.detail,
           preview: input.text.replace(/\s+/g, " ").trim().slice(0, 200),
           url: `${env.publicUrl}/workspace`,
           settingsUrl: `${env.publicUrl}/settings/notifications`,

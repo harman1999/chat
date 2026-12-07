@@ -6,6 +6,7 @@ import { ForbiddenError, requireSession } from "@server/lib/session";
 import { channelsRepo } from "@server/repo/channels";
 import { messagesRepo } from "@server/repo/messages";
 import { emailAboutMessage } from "@server/lib/notify-email";
+import { matchingWatchWord } from "@server/lib/watch-words";
 import { pushAboutMessage } from "@server/lib/notify-push";
 import { notificationsRepo } from "@server/repo/notifications";
 import { threadsRepo } from "@server/repo/threads";
@@ -97,6 +98,39 @@ export const POST = handler(async (request: Request, ctx: { params: Promise<{ id
     };
     void emailAboutMessage(about);
     void pushAboutMessage(about);
+  }
+
+  // Replies in a thread someone follows, and messages containing a word someone watches: the same email and
+  // push, for people not already told above (a mention, or a direct message, is the stronger reason).
+  if (channel && channel.kind !== "dm" && channel.kind !== "group_dm") {
+    const told = new Set<string>([user.id, ...message.mentionedUserIds]);
+    const label = `#${channel.name}`;
+    void (async () => {
+      try {
+        if (message.threadRootId) {
+          const followers = (await notificationsRepo.threadFollowerIds(message.threadRootId, id)).filter((who) => !told.has(who));
+          followers.forEach((who) => told.add(who));
+          if (followers.length > 0) {
+            const about = { kind: "thread" as const, recipientIds: followers, actor: user, channelId: id, channelLabel: label, text };
+            void emailAboutMessage(about);
+            void pushAboutMessage(about);
+          }
+        }
+        const byWord = new Map<string, string[]>();
+        for (const { userId, words } of await notificationsRepo.watchWordsIn(id)) {
+          if (told.has(userId)) continue;
+          const word = matchingWatchWord(text, words);
+          if (word) byWord.set(word, [...(byWord.get(word) ?? []), userId]);
+        }
+        for (const [word, recipientIds] of byWord) {
+          const about = { kind: "keyword" as const, recipientIds, actor: user, channelId: id, channelLabel: label, text, detail: word };
+          void emailAboutMessage(about);
+          void pushAboutMessage(about);
+        }
+      } catch (error) {
+        console.error("[notify] thread and keyword notifications failed:", String(error));
+      }
+    })();
   }
 
   // Detached on purpose: a slow external endpoint must not hold up the sender.

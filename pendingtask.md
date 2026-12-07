@@ -68,8 +68,8 @@ Done:
 - [x] Saved preferences load from the account on a new browser — 2026-11-13
 
 To do:
-- [ ] Email for thread replies and keywords (only mentions and direct messages are emailed today)
-- [x] Mobile push notifications (Web Push; iPhone needs the app added to the Home Screen) — done 2026-12-05. Still open: push for thread replies and keywords (like email, only mentions and DMs today); badge counts on the icon.
+- [x] Email and push for thread replies and keywords — done 2026-12-07 (README → Notification emails). Keywords now start empty, and only apply to people who add them.
+- [x] Mobile push notifications (Web Push; iPhone needs the app added to the Home Screen) — done 2026-12-05. Push for thread replies and keywords done 2026-12-07. Still open: badge counts on the icon.
 
 ## 4. Apps
 - [x] Installable web app (PWA): app icon, full-screen, offline page, and Web Push notifications for mentions and direct messages — done 2026-12-05 (README → Phones and the installable app)

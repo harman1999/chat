@@ -26,6 +26,7 @@ export interface EmailTarget {
     emailNotifications?: boolean;
     channelLevel?: "all" | "mentions" | "none";
     directMessages?: "all" | "mentions" | "none";
+    threadReplies?: boolean;
     doNotDisturb?: { enabled: boolean; from: string; to: string };
   };
 }
@@ -61,6 +62,32 @@ export const notificationsRepo = {
       timezone: row.preferences?.timezone || row.timezone || "UTC",
       notifications: row.preferences?.notifications ?? {},
     }));
+  },
+
+  /** People following this thread who are in the channel (the same guard as `emailTargets`). */
+  async threadFollowerIds(rootId: string, channelId: string): Promise<string[]> {
+    const rows = await query<{ user_id: string }>(
+      `SELECT tf.user_id FROM thread_follows tf
+         JOIN channel_members m ON m.user_id = tf.user_id AND m.channel_id = $2
+        WHERE tf.root_id = $1 LIMIT 2000`,
+      [rootId, channelId],
+    );
+    return rows.map((row) => row.user_id);
+  },
+
+  /** Channel members who have watch words saved, with those words. Nobody gets any by default. */
+  async watchWordsIn(channelId: string): Promise<{ userId: string; words: unknown }[]> {
+    const rows = await query<{ user_id: string; words: unknown }>(
+      `SELECT m.user_id, p.preferences->'notifications'->'keywords' AS words
+         FROM channel_members m
+         JOIN user_preferences p ON p.user_id = m.user_id
+        WHERE m.channel_id = $1
+          AND jsonb_typeof(p.preferences->'notifications'->'keywords') = 'array'
+          AND jsonb_array_length(p.preferences->'notifications'->'keywords') > 0
+        LIMIT 2000`,
+      [channelId],
+    );
+    return rows.map((row) => ({ userId: row.user_id, words: row.words }));
   },
 
   async list(userId: string): Promise<AppNotification[]> {

@@ -1,6 +1,6 @@
 import { defaultPreferences } from "../../src/config";
 import { notificationsRepo, type EmailTarget } from "../repo/notifications";
-import { inQuietHours } from "./notify-email";
+import { inQuietHours, type MessageNotificationKind } from "./notify-email";
 import { log } from "./log";
 import { sendPush } from "./push";
 
@@ -12,11 +12,12 @@ import { sendPush } from "./push";
  *  - not on Do not disturb, and not inside their quiet hours;
  *  - their level for this kind of conversation is not "Nothing" (for a direct message: "All messages").
  */
-export function shouldPush(target: EmailTarget, kind: "mention" | "direct", now: Date = new Date()): boolean {
+export function shouldPush(target: EmailTarget, kind: MessageNotificationKind, now: Date = new Date()): boolean {
   const prefs = target.notifications;
   if (target.presence === "dnd") return false;
   if (inQuietHours(prefs.doNotDisturb ?? defaultPreferences.notifications.doNotDisturb, target.timezone, now)) return false;
   if (kind === "direct") return (prefs.directMessages ?? defaultPreferences.notifications.directMessages) === "all";
+  if (kind === "thread") return prefs.threadReplies ?? defaultPreferences.notifications.threadReplies;
   return (prefs.channelLevel ?? defaultPreferences.notifications.channelLevel) !== "none";
 }
 
@@ -25,13 +26,15 @@ export function shouldPush(target: EmailTarget, kind: "mention" | "direct", now:
  * throws: a push service being slow or down must not fail a send.
  */
 export async function pushAboutMessage(input: {
-  kind: "mention" | "direct";
+  kind: MessageNotificationKind;
   recipientIds: string[];
   actor: { id: string; displayName: string };
   channelId: string;
-  /** "#general" for a mention; ignored for a direct message. */
+  /** "#general"; ignored for a direct message. */
   channelLabel: string;
   text: string;
+  /** For a keyword: the word that matched. */
+  detail?: string;
 }): Promise<void> {
   try {
     const ids = input.recipientIds.filter((id) => id !== input.actor.id);
@@ -40,7 +43,11 @@ export async function pushAboutMessage(input: {
     await sendPush(
       targets.map((target) => target.userId),
       {
-        title: input.kind === "mention" ? `${input.actor.displayName} mentioned you in ${input.channelLabel}` : input.actor.displayName,
+        title:
+          input.kind === "mention" ? `${input.actor.displayName} mentioned you in ${input.channelLabel}`
+          : input.kind === "thread" ? `${input.actor.displayName} replied in a thread in ${input.channelLabel}`
+          : input.kind === "keyword" ? `${input.actor.displayName} wrote "${input.detail ?? "a word you watch"}" in ${input.channelLabel}`
+          : input.actor.displayName,
         body: input.text.replace(/\s+/g, " ").trim().slice(0, 140),
         url: "/workspace",
         // One notification per conversation: a new message replaces the one still showing.

@@ -20,7 +20,7 @@ export const defaultPreferences: UserPreferences = {
     channelLevel: "mentions",
     directMessages: "all",
     threadReplies: true,
-    keywords: ["deploy", "incident", "on-call"],
+    keywords: [], // nobody is emailed about a word they did not choose
     emailNotifications: true,
     doNotDisturb: { enabled: true, from: "20:00", to: "08:00" },
   },

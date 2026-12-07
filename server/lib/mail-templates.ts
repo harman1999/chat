@@ -70,19 +70,25 @@ export function messageEmail(input: {
   actorName: string;
   /** "#general" for a channel, null for a direct message. */
   channelLabel: string | null;
+  /** Why a channel message is being sent to this person (default: they were mentioned). */
+  reason?: "mention" | "thread" | "keyword";
+  /** For a keyword: the word that matched. */
+  detail?: string;
   preview: string;
   url: string;
   settingsUrl: string;
 }): Mail {
+  const what =
+    input.reason === "thread" ? `${input.actorName} replied in a thread you follow in ${input.channelLabel}`
+    : input.reason === "keyword" ? `${input.actorName} wrote "${input.detail ?? "a word you watch"}" in ${input.channelLabel}`
+    : `${input.actorName} mentioned you in ${input.channelLabel}`;
   const lead = input.channelLabel
-    ? `${input.actorName} mentioned you in ${input.channelLabel}.`
+    ? `${what}.`
     : `${input.actorName} sent you a direct message.`;
   const note = "You get these emails when you are away. You can turn them off in Settings → Notifications.";
   return {
     to: input.to,
-    subject: input.channelLabel
-      ? `${input.actorName} mentioned you in ${input.channelLabel}`
-      : `${input.actorName} sent you a message`,
+    subject: input.channelLabel ? what : `${input.actorName} sent you a message`,
     text: [`Hi ${input.name},`, "", lead, "", `"${input.preview}"`, "", `Open Helix: ${input.url}`, "", note, input.settingsUrl].join("\n"),
     html: layout(
       lead.replace(/\.$/, ""),
