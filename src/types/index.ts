@@ -626,3 +626,13 @@ export interface LegalHold {
   releasedByName: string | null;
   messages: number;
 }
+
+export interface DlpRule {
+  id: ID;
+  name: string;
+  builtin: string | null;
+  pattern: string | null;
+  action: "block" | "flag";
+  enabled: boolean;
+  createdAt: string;
+}

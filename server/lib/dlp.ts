@@ -1,0 +1,112 @@
+import { audit } from "./audit";
+import { query } from "../db/client";
+
+export type DlpAction = "block" | "flag";
+
+export interface DlpRule {
+  id: string;
+  name: string;
+  builtin: string | null;
+  pattern: string | null;
+  action: DlpAction;
+  enabled: boolean;
+}
+
+/** Whether a digit string passes the Luhn check — what separates a card number from any long number. */
+export function luhn(digits: string): boolean {
+  if (digits.length < 13 || digits.length > 19) return false;
+  let sum = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
+/** Detectors a workspace can switch on without writing a pattern. */
+export const BUILTINS: Record<string, { label: string; test: (text: string) => boolean }> = {
+  credit_card: {
+    label: "Payment card numbers",
+    test: (text) => (text.match(/\b(?:\d[ -]?){12,18}\d\b/g) ?? []).some((hit) => luhn(hit.replace(/\D/g, ""))),
+  },
+  us_ssn: {
+    label: "US Social Security numbers",
+    test: (text) => /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/.test(text),
+  },
+  aws_access_key: { label: "AWS access keys", test: (text) => /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/.test(text) },
+  private_key: { label: "Private keys", test: (text) => /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/.test(text) },
+  api_token: {
+    label: "API tokens (GitHub, Slack, Google, OpenAI-style)",
+    test: (text) => /\b(?:ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{50,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9]{32,})\b/.test(text),
+  },
+};
+
+export const MAX_PATTERN_LENGTH = 200;
+
+/**
+ * Why a custom pattern is not accepted, or null. Patterns run on every message, so one that can take
+ * exponential time would let any member stall the server: nested quantifiers and backreferences, the
+ * usual causes, are refused, and the length is capped.
+ */
+export function patternProblem(pattern: string): string | null {
+  if (pattern.length === 0 || pattern.length > MAX_PATTERN_LENGTH) return `A pattern can be up to ${MAX_PATTERN_LENGTH} characters.`;
+  try {
+    new RegExp(pattern, "i");
+  } catch {
+    return "That is not a valid pattern.";
+  }
+  if (/\\[1-9]|\\k</.test(pattern)) return "Backreferences are not allowed in patterns.";
+  if (/\((?:[^()\\]|\\.)*[+*}](?:[^()\\]|\\.)*\)\s*[+*{]/.test(pattern)) return "Nested repetition such as (a+)+ is not allowed; it can make sending messages very slow.";
+  return null;
+}
+
+/** The names of the rules `text` trips, strongest action first. Never returns what matched. */
+export function scan(rules: DlpRule[], text: string): { block: string[]; flag: string[] } {
+  const hits = { block: [] as string[], flag: [] as string[] };
+  for (const rule of rules) {
+    if (!rule.enabled) continue;
+    let matched = false;
+    if (rule.builtin) matched = BUILTINS[rule.builtin]?.test(text) ?? false;
+    else if (rule.pattern) {
+      try {
+        matched = new RegExp(rule.pattern, "i").test(text);
+      } catch {
+        matched = false;
+      }
+    }
+    if (matched) hits[rule.action].push(rule.name);
+  }
+  return hits;
+}
+
+export async function activeRules(workspaceId: string): Promise<DlpRule[]> {
+  return query<DlpRule>(
+    `SELECT id, name, builtin, pattern, action, enabled FROM dlp_rules WHERE workspace_id = $1 AND enabled ORDER BY created_at`,
+    [workspaceId],
+  );
+}
+
+export interface DlpVerdict {
+  blocked: string[];
+  flagged: string[];
+}
+
+/** Checks outgoing text against the workspace's rules. */
+export async function checkText(workspaceId: string, text: string): Promise<DlpVerdict> {
+  const rules = await activeRules(workspaceId);
+  if (rules.length === 0) return { blocked: [], flagged: [] };
+  const hits = scan(rules, text);
+  return { blocked: hits.block, flagged: hits.flag };
+}
+
+export const dlpBlockedMessage = (names: string[]) =>
+  `This message was not sent because it appears to contain sensitive data (${names.join(", ")}). Remove it and try again.`;
+
+/** Records that a message that went through tripped a flag-only rule. The text itself is never logged. */
+export async function recordFlag(actorId: string, messageId: string, names: string[]): Promise<void> {
+  await audit({ actorId, action: "dlp.flagged", category: "system", severity: "warning", target: `message ${messageId}: ${names.join(", ")}` });
+}

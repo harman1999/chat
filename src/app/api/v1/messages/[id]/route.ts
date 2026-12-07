@@ -1,4 +1,5 @@
 import { handler, json, noContent, parseBody, problem } from "@server/lib/http";
+import { checkText, dlpBlockedMessage, recordFlag } from "@server/lib/dlp";
 import { requireMessageAccess } from "@server/lib/access";
 import { publish } from "@server/lib/events";
 import { messageEditSchema } from "@server/lib/schemas";
@@ -15,16 +16,21 @@ export const GET = handler(async (_request: Request, ctx: { params: Promise<{ id
 });
 
 export const PATCH = handler(async (request: Request, ctx: { params: Promise<{ id: string }> }) => {
-  const { user } = await requireSession();
+  const { user, workspaceId } = await requireSession();
   const { id } = await ctx.params;
   const { body: text } = await parseBody(request, messageEditSchema);
   // Someone removed from a channel can no longer change what they wrote there (the edit is announced to its members).
   await requireMessageAccess(id, user.id);
 
+  const verdict = await checkText(workspaceId, text);
+  if (verdict.blocked.length > 0) return problem(422, "dlp_blocked", dlpBlockedMessage(verdict.blocked));
+
   // Ownership is enforced in the UPDATE itself, so a miss means not yours.
   if (!(await messagesRepo.update(id, user.id, text))) {
     return problem(403, "forbidden", "You can only edit your own messages");
   }
+
+  if (verdict.flagged.length > 0) await recordFlag(user.id, id, verdict.flagged);
 
   const updated = await messagesRepo.get(id, user.id);
   if (updated) await publish("message.updated", updated, { channelId: updated.channelId });

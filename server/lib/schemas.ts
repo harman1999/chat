@@ -473,3 +473,18 @@ export const legalHoldSchema = z
   })
   .refine((v) => v.scope !== "channels" || v.channelIds.length > 0, { message: "Pick at least one channel", path: ["channelIds"] })
   .refine((v) => v.scope !== "users" || v.userIds.length > 0, { message: "Pick at least one person", path: ["userIds"] });
+
+export const dlpRuleSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    builtin: z.string().min(1).max(40).optional(),
+    pattern: z.string().max(200).optional(),
+    action: z.enum(["block", "flag"]),
+  })
+  .refine((v) => (v.builtin === undefined) !== (v.pattern === undefined), { message: "Give a built-in detector or a pattern, not both", path: ["builtin"] });
+
+export const dlpRulePatchSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  action: z.enum(["block", "flag"]).optional(),
+  enabled: z.boolean().optional(),
+});

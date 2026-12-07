@@ -1268,6 +1268,17 @@ Administration → System → **Compliance export** downloads every message as n
 
 `GET /api/v1/admin/compliance-export?from=2026-01-01&to=2026-02-01&channelId=…&userId=…` does the same from a script (`to` is exclusive; `userId` is the author). It is streamed a page at a time, needs the settings permission, is limited to 10 an hour, and every export is in the audit log as `compliance.exported`. File contents are not included, only their names.
 
+### Data-loss prevention
+
+Administration → System → **Data-loss prevention**. Rules look at message text as it is sent or edited, in every channel and direct message. A rule is a built-in detector (payment card numbers — checked with the Luhn digit, not just "16 digits" — US Social Security numbers, AWS access keys, private keys, API tokens) or a pattern you write, and its action is:
+
+- **Block**: nothing is posted; the sender is told which rule matched (never the matched text) and can fix the message. A scheduled message that trips one fails when it comes due, with that reason.
+- **Flag**: it is posted, and the audit log records `dlp.flagged` with the message id and rule name. The matched text is never logged.
+
+Applies to messages, edits, incoming-webhook posts (refused with 422) and in-channel slash-command replies (shown only to the person who ran the command). Custom patterns are regular expressions, case-insensitive, up to 200 characters; nested repetition such as `(a+)+` and backreferences are refused because they can make matching very slow. Up to 50 rules; adding, changing and removing rules is audited.
+
+Not covered: file contents and file names, and messages from before a rule was added.
+
 ### Inviting people
 
 **Invite people** (app menu) makes a link that expires after 1, 7 or 30 days and

@@ -18,6 +18,7 @@ import { adminService } from "@/services";
 import { isApiError } from "@/services/http";
 import { AdminPage } from "./admin-page";
 import { ComplianceExport } from "./compliance-export";
+import { DlpSettings } from "./dlp-settings";
 import { LegalHoldSettings } from "./legal-hold-settings";
 
 /** Mirrors the server: raster only (SVG can carry script), 1 MB. */
@@ -385,6 +386,8 @@ export function SystemAdmin() {
         <LegalHoldSettings />
 
         <ComplianceExport />
+
+        <DlpSettings />
       </div>
     </AdminPage>
   );

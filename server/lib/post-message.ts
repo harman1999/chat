@@ -1,4 +1,5 @@
 import type { Message, User } from "@/types";
+import { checkText, dlpBlockedMessage, recordFlag } from "./dlp";
 import { dispatchOutgoing } from "./dispatch";
 import { publish } from "./events";
 import { emailAboutMessage } from "./notify-email";
@@ -16,7 +17,7 @@ function mentionedUsernames(body: string): string[] {
 
 export type PostResult =
   | { ok: true; message: Message }
-  | { ok: false; status: 400 | 403 | 422; code: "not_member" | "channel_archived" | "invalid_request" | "invalid_thread"; message: string };
+  | { ok: false; status: 400 | 403 | 422; code: "not_member" | "channel_archived" | "invalid_request" | "invalid_thread" | "dlp_blocked"; message: string };
 
 /**
  * Posts a message as `user` — everything that follows from it too: the live event, the mention
@@ -50,6 +51,12 @@ export async function postMessage(input: {
     return { ok: false, status: 422, code: "invalid_thread", message: "That thread is not in this channel" };
   }
 
+  // Sensitive data policy: a blocking rule stops the message; a flag-only rule lets it through and notes it.
+  const verdict = await checkText(workspaceId, text);
+  if (verdict.blocked.length > 0) {
+    return { ok: false, status: 422, code: "dlp_blocked", message: dlpBlockedMessage(verdict.blocked) };
+  }
+
   const message = await messagesRepo.create({
     channelId: id,
     authorId: user.id,
@@ -58,6 +65,8 @@ export async function postMessage(input: {
     attachmentIds: body.attachmentIds,
     mentionedUsernames: mentionedUsernames(text),
   });
+
+  if (verdict.flagged.length > 0) await recordFlag(user.id, message.id, verdict.flagged);
 
   if (message.threadRootId) await threadsRepo.ensureFollowing(message.threadRootId, user.id);
 

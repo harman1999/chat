@@ -1,4 +1,5 @@
 import type {
+  DlpRule,
   LegalHold,
   AdminUser,
   AuditLogEntry,
@@ -259,6 +260,26 @@ export const adminService = {
   async releaseLegalHold(id: ID): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 200);
     return request<void>(`/admin/legal-holds/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  async dlpRules(): Promise<{ rules: DlpRule[]; builtins: { id: string; label: string }[]; maxRules: number }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ rules: [], builtins: [], maxRules: 50 }, 100);
+    return request<{ rules: DlpRule[]; builtins: { id: string; label: string }[]; maxRules: number }>("/admin/dlp");
+  },
+
+  async addDlpRule(input: { name: string; builtin?: string; pattern?: string; action: DlpRule["action"] }): Promise<{ id: string }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ id: "dlp_mock" }, 200);
+    return request<{ id: string }>("/admin/dlp", { method: "POST", body: input });
+  },
+
+  async updateDlpRule(id: ID, patch: { name?: string; action?: DlpRule["action"]; enabled?: boolean }): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 100);
+    return request<void>(`/admin/dlp/${encodeURIComponent(id)}`, { method: "PATCH", body: patch });
+  },
+
+  async deleteDlpRule(id: ID): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 100);
+    return request<void>(`/admin/dlp/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   /** Who is locked out now, and recent lockouts — for the banner across Administration. */

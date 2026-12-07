@@ -1,3 +1,4 @@
+import { checkText, dlpBlockedMessage, recordFlag } from "@server/lib/dlp";
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { publish } from "@server/lib/events";
 import { incomingWebhookPayloadSchema } from "@server/lib/schemas";
@@ -36,6 +37,10 @@ export const POST = handler(
 
     const body = await parseBody(request, incomingWebhookPayloadSchema);
 
+    // The same data policy as people's messages: a blocked post is refused, so the sender sees why.
+    const verdict = await checkText(hook.workspace_id, body.text);
+    if (verdict.blocked.length > 0) return problem(422, "dlp_blocked", dlpBlockedMessage(verdict.blocked));
+
     const message = await messagesRepo.create({
       channelId: hook.channel_id,
       authorId: hook.bot_user_id,
@@ -43,6 +48,7 @@ export const POST = handler(
       threadRootId: null,
     });
 
+    if (verdict.flagged.length > 0) await recordFlag(hook.bot_user_id, message.id, verdict.flagged);
     await integrationsRepo.recordIncomingUse(hook.id);
     await publish("message.created", message, { channelId: hook.channel_id });
 

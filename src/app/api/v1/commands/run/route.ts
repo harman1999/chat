@@ -4,6 +4,7 @@ import { deliver } from "@server/lib/outbound";
 import { publish } from "@server/lib/events";
 import { UPLOAD_RULE } from "@server/lib/rate-limit";
 import { runSlashCommandSchema } from "@server/lib/schemas";
+import { checkText, dlpBlockedMessage, recordFlag } from "@server/lib/dlp";
 import { ForbiddenError, requireSession } from "@server/lib/session";
 import { channelsRepo } from "@server/repo/channels";
 import { integrationsRepo } from "@server/repo/integrations";
@@ -65,12 +66,16 @@ export const POST = handler(async (request: Request) => {
   // "in_channel" means everyone sees it, so it becomes a real message authored
   // by the person who ran the command.
   if (reply.responseType === "in_channel" && reply.text) {
+    // A reply that trips a blocking rule is shown only to the person who ran the command.
+    const verdict = await checkText(workspaceId, reply.text);
+    if (verdict.blocked.length > 0) return json({ responseType: "ephemeral", text: dlpBlockedMessage(verdict.blocked) } satisfies SlashCommandResult);
     const message = await messagesRepo.create({
       channelId: body.channelId,
       authorId: user.id,
       body: reply.text,
       threadRootId: null,
     });
+    if (verdict.flagged.length > 0) await recordFlag(user.id, message.id, verdict.flagged);
     await publish("message.created", message, { channelId: body.channelId });
   }
 

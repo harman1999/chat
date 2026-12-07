@@ -100,7 +100,7 @@ To do:
 - [x] Compliance export
 - [x] Legal hold
 - [ ] Multi-server setup (high availability; today it is one web process and one gateway, ~650 requests/s measured)
-- [ ] Data-loss-prevention tools
+- [x] Data-loss-prevention tools
 
 ## 9. Other done work
 - [x] Custom sidebar and top bar colours with a colour picker — 2026-11-14
