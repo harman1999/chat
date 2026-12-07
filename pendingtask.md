@@ -95,7 +95,7 @@ To do:
 
 ## 7. Beyond chat
 - [ ] Workflow builder
-- [ ] Task boards and playbooks — boards done 2026-12-07 (API and screen: a board per channel, columns, cards with assignee and due date, moving; `tests/integration/boards.test.ts` (8), `tests/e2e/board.spec.ts` (2); README → Task boards). Assignee notifications done too (notification + push; `boards.test.ts` now 9, three guards broken on purpose and caught). Live updates done too (`board.updated` to the channel's members; `boards.test.ts` now 10, listens on real WebSocket connections). Drag and drop done too (`tests/e2e/board.spec.ts` now 3; dropping on a card keeps its place, broken on purpose and caught). Still to do: playbooks, card comments
+- [x] Task boards and playbooks — done 2026-12-07 (a board per channel: columns, cards with assignee, due date, comments, drag and drop and a move menu; assignee notifications; live updates; playbooks that add a card per step; `boards.test.ts` (12), `playbooks.test.ts` (5), `tests/e2e/board.spec.ts` (5), guards broken on purpose and caught; README → Task boards, Playbooks). Not done: labels, per-card checklists, playbook edit screen (edit by API)
 - [ ] App marketplace
 
 ## 8. Enterprise

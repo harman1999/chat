@@ -1497,4 +1497,15 @@ Every channel can have a board of cards in columns. It is made the first time it
 | `PATCH .../board/cards/{cardId}` | Edit any of those fields; add `columnId` (and `position`, from 0) to move it |
 | `DELETE .../board/cards/{cardId}` | Remove a card |
 
-When a card is given to someone else (when it is made, or when its assignee changes), that person gets a notification and a push, saying who did it; assigning to yourself, or saving a card with the same person, notifies nobody. There are no playbooks (reusable checklists), card comments, or labels. Changes show up live: every change tells the channel's members over the realtime connection (`board.updated`), and an open board re-reads itself.
+When a card is given to someone else (when it is made, or when its assignee changes), that person gets a notification and a push, saying who did it; assigning to yourself, or saving a card with the same person, notifies nobody. Cards have comments (open a card and write one; up to 200 per card, 2000 characters each; only the author can delete theirs; the person the card is given to is notified of others' comments). In the API: `GET`/`POST .../board/cards/{cardId}/comments` and `DELETE .../comments/{commentId}`. There are no labels. Changes show up live: every change tells the channel's members over the realtime connection (`board.updated`), and an open board re-reads itself.
+
+### Playbooks
+
+A playbook is a named list of steps (up to 30) that anyone in the workspace can make (up to 50 per workspace) and anyone in a channel can run. Running one adds a card for each step, in order, to the end of a column of that channel's board (the first by default; all of the steps or none if the board has no room), and each card says which playbook it came from. In the board, press **Playbooks**: *Run* next to a playbook, or write a name and one step per line to make one. Only the person who made a playbook, or someone who can change workspace settings, can edit or delete it.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/v1/playbooks` | The workspace's playbooks |
+| `POST /api/v1/playbooks` `{name, steps}` | Make one (names are unique, ignoring case) |
+| `PATCH` / `DELETE /api/v1/playbooks/{id}` | Change (`name` and/or `steps`) or delete |
+| `POST /api/v1/channels/{id}/board/playbooks` `{playbookId, columnId?}` | Run it on that channel's board |

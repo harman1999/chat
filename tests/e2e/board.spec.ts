@@ -69,4 +69,47 @@ test.describe("task board", () => {
     await page.getByRole("button", { name: "Task board" }).click();
     await expect.poll(() => mine(page.getByRole("dialog").getByRole("region", { name: "Done" }))).toEqual([second, first]);
   });
+
+  test("comment on a card: it shows in the card, the count shows on the closed card, and the author can delete it", async ({ browser }) => {
+    const person = await makePerson();
+    const { page } = await newPerson(browser);
+    await signInUi(page, person.email, person.password);
+    await page.getByRole("button", { name: "Task board" }).click();
+    const board = page.getByRole("dialog");
+    const title = unique("talk");
+    await board.getByLabel("New card in To do").fill(title);
+    await board.getByLabel("New card in To do").press("Enter");
+    await board.getByText(title, { exact: true }).click();
+    const comment = unique("note");
+    await board.getByLabel("Write a comment").fill(comment);
+    await board.getByLabel("Write a comment").press("Enter");
+    await expect(board.getByText(comment)).toBeVisible();
+    await board.getByRole("button", { name: "Cancel" }).click();
+    await expect(board.locator("[data-card-id]").filter({ hasText: title })).toContainText("1 comment");
+    await board.getByText(title, { exact: true }).click();
+    await board.getByRole("button", { name: "Delete comment" }).click();
+    await expect(board.getByText(comment)).toHaveCount(0);
+  });
+
+  test("make a playbook, run it: a card per step appears on the board", async ({ browser }) => {
+    const person = await makePerson();
+    const { page } = await newPerson(browser);
+    await signInUi(page, person.email, person.password);
+    await page.getByRole("button", { name: "Task board" }).click();
+    const board = page.getByRole("dialog");
+    await board.getByRole("button", { name: "Playbooks" }).click();
+    const name = unique("Welcome");
+    const [one, two] = [unique("step-a"), unique("step-b")];
+    await board.getByLabel("Playbook name").fill(name);
+    await board.getByLabel("Playbook steps").fill(`${one}\n${two}`);
+    await board.getByRole("button", { name: "Save playbook" }).click();
+    await expect(board.getByRole("button", { name: `Run ${name}` })).toBeVisible();
+    await board.getByRole("button", { name: `Run ${name}` }).click();
+    const first = board.getByRole("region", { name: "To do" });
+    await expect(first.getByText(one, { exact: true })).toBeVisible();
+    await expect(first.getByText(two, { exact: true })).toBeVisible();
+    await board.getByRole("button", { name: "Playbooks" }).click();
+    await board.getByRole("button", { name: `Delete ${name}` }).click();
+    await expect(board.getByRole("button", { name: `Run ${name}` })).toHaveCount(0);
+  });
 });

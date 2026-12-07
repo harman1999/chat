@@ -16,6 +16,7 @@ export async function refuseIfArchived(channelId: string): Promise<Response | nu
 export function boardProblem(result: Extract<BoardResult, { ok: false }>): Response {
   switch (result.reason) {
     case "not_found": return problem(404, "not_found", "Not found");
+    case "forbidden": return problem(403, "forbidden", "Only the person who wrote it can delete it.");
     case "column_not_empty": return problem(409, "column_not_empty", "Move or delete this column's cards first.");
     case "limit": return problem(409, "limit", "The board is full.");
     case "bad_column": return problem(400, "bad_column", "That column is not on this board.");

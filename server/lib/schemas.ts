@@ -507,6 +507,12 @@ export const scimMappingSchema = z.object({
 export const scimPreviewSchema = z.object({ user: z.record(z.string(), z.unknown()), mapping: scimMappingSchema.optional() });
 
 const dueDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value), "Not a real date");
+const playbookSteps = z.array(z.string().trim().min(1).max(200)).min(1).max(30);
+export const playbookSchema = z.object({ name: z.string().trim().min(1).max(80), steps: playbookSteps });
+export const playbookPatchSchema = z.object({ name: z.string().trim().min(1).max(80).optional(), steps: playbookSteps.optional() })
+  .refine((value) => value.name !== undefined || value.steps !== undefined, { message: "Nothing to change" });
+export const playbookRunSchema = z.object({ playbookId: z.string().min(1).max(100), columnId: z.string().min(1).max(100).optional() });
+export const boardCommentSchema = z.object({ body: z.string().trim().min(1).max(2000) });
 export const boardColumnSchema = z.object({ name: z.string().trim().min(1).max(60) });
 export const boardCardSchema = z.object({
   columnId: z.string().min(1).max(100),

@@ -133,6 +133,42 @@ describe("task boards", () => {
     outside.socket.close();
   });
 
+  it("lets members comment on a card, counts them, tells the assignee, and lets only the author delete", async () => {
+    const [todo] = await board();
+    const card = await addCard(todo.id, "Discuss", { assigneeId: member.id });
+    const url = `/channels/${channel}/board/cards/${card}/comments`;
+    const noticesFor = async (client: Client) => ((await client.get("/notifications")).data as { title: string; preview: string }[]).filter((n) => n.title.includes("commented on a card"));
+
+    const made = await boss.post(url, { body: "  Looks good  " });
+    expect(made.status, JSON.stringify(made.data)).toBe(201);
+    const listed = (await memberClient.get(url)).data.items as { id: string; authorId: string; authorName: string; body: string }[];
+    expect(listed).toMatchObject([{ id: made.data.id, authorId: boss.userId, body: "Looks good" }]);
+    expect((await board())[0].cards.find((c: { id: string }) => c.id === card)).toMatchObject({ commentCount: 1 });
+    const notices = await noticesFor(memberClient);
+    expect(notices[0].preview).toContain("Discuss: Looks good");
+
+    await memberClient.post(url, { body: "my own comment" }); // the assignee commenting is not told
+    expect(await noticesFor(memberClient)).toHaveLength(notices.length);
+    expect((await memberClient.delete(`${url}/${made.data.id}`)).data.code).toBe("forbidden"); // not theirs
+    expect((await boss.delete(`${url}/${made.data.id}`)).status).toBe(204);
+    expect((await boss.get(url)).data.items).toHaveLength(1);
+
+    expect((await boss.post(url, { body: "   " })).status).toBe(400);
+    expect((await boss.post(url, { body: "x".repeat(2001) })).status).toBe(400);
+    expect((await outsiderClient.get(url)).status).toBe(404);
+    expect((await outsiderClient.post(url, { body: "hi" })).status).toBe(404);
+    expect((await boss.get(`/channels/${channel}/board/cards/nope/comments`)).status).toBe(404);
+    expect((await boss.delete(`/channels/${channel}/board/cards/${card}`)).status).toBe(204);
+    expect((await db().query(`SELECT count(*)::int AS n FROM board_card_comments WHERE card_id = $1`, [card])).rows[0].n).toBe(0);
+  });
+
+  it("limits comments per card", async () => {
+    const [todo] = await board();
+    const card = await addCard(todo.id, "Busy");
+    await db().query(`INSERT INTO board_card_comments (id, card_id, channel_id, author_id, body) SELECT 'bm_t' || g, $1, $2, $3, 'x' FROM generate_series(1, 200) g`, [card, channel, boss.userId]);
+    expect((await boss.post(`/channels/${channel}/board/cards/${card}/comments`, { body: "one more" })).data.code).toBe("limit");
+  });
+
   it("moves a card to another column at a position, renumbering both", async () => {
     const [, doing] = await board();
     const a = await addCard(doing.id, "a");

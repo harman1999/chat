@@ -3,6 +3,7 @@ import { query, queryOne, transaction } from "../db/client";
 
 export const MAX_COLUMNS = 20;
 export const MAX_CARDS = 500;
+export const MAX_COMMENTS_PER_CARD = 200;
 const DEFAULT_COLUMNS = ["To do", "In progress", "Done"];
 
 export interface BoardCard {
@@ -13,6 +14,15 @@ export interface BoardCard {
   assigneeName: string | null;
   dueDate: string | null;
   position: number;
+  commentCount: number;
+}
+
+export interface CardComment {
+  id: string;
+  authorId: string | null;
+  authorName: string | null;
+  body: string;
+  createdAt: string;
 }
 export interface BoardColumn {
   id: string;
@@ -21,13 +31,13 @@ export interface BoardColumn {
   cards: BoardCard[];
 }
 
-export type BoardResult<T = void> = { ok: true; value: T } | { ok: false; reason: "not_found" | "column_not_empty" | "limit" | "bad_assignee" | "bad_column" };
+export type BoardResult<T = void> = { ok: true; value: T } | { ok: false; reason: "not_found" | "forbidden" | "column_not_empty" | "limit" | "bad_assignee" | "bad_column" };
 const ok = <T>(value: T): BoardResult<T> => ({ ok: true, value });
 const fail = (reason: Extract<BoardResult, { ok: false }>["reason"]): BoardResult<never> => ({ ok: false, reason });
 
 interface CardRow {
   id: string; column_id: string; title: string; description: string; assignee_id: string | null;
-  assignee_name: string | null; due_date: string | null; position: number;
+  assignee_name: string | null; due_date: string | null; position: number; comments: number;
 }
 
 export interface CardFields {
@@ -53,7 +63,8 @@ export const boardsRepo = {
     }
     const columns = await query<{ id: string; name: string; position: number }>(`SELECT id, name, position FROM board_columns WHERE channel_id = $1 ORDER BY position, id`, [channelId]);
     const cards = await query<CardRow>(
-      `SELECT k.id, k.column_id, k.title, k.description, k.assignee_id, u.display_name AS assignee_name, to_char(k.due_date, 'YYYY-MM-DD') AS due_date, k.position
+      `SELECT k.id, k.column_id, k.title, k.description, k.assignee_id, u.display_name AS assignee_name, to_char(k.due_date, 'YYYY-MM-DD') AS due_date, k.position,
+              (SELECT count(*)::int FROM board_card_comments c WHERE c.card_id = k.id) AS comments
          FROM board_cards k LEFT JOIN users u ON u.id = k.assignee_id
         WHERE k.channel_id = $1 ORDER BY k.position, k.created_at, k.id`,
       [channelId],
@@ -62,7 +73,7 @@ export const boardsRepo = {
       ...column,
       cards: cards.filter((card) => card.column_id === column.id).map((card) => ({
         id: card.id, title: card.title, description: card.description, assigneeId: card.assignee_id,
-        assigneeName: card.assignee_name, dueDate: card.due_date, position: card.position,
+        assigneeName: card.assignee_name, dueDate: card.due_date, position: card.position, commentCount: card.comments,
       })),
     }));
   },
@@ -140,5 +151,38 @@ export const boardsRepo = {
   async removeCard(channelId: string, cardId: string): Promise<BoardResult> {
     const rows = await query(`DELETE FROM board_cards WHERE id = $2 AND channel_id = $1 RETURNING id`, [channelId, cardId]);
     return rows.length ? ok(undefined) : fail("not_found");
+  },
+
+  async comments(channelId: string, cardId: string): Promise<BoardResult<CardComment[]>> {
+    if (!(await queryOne(`SELECT 1 FROM board_cards WHERE id = $2 AND channel_id = $1`, [channelId, cardId]))) return fail("not_found");
+    const rows = await query<{ id: string; author_id: string | null; author_name: string | null; body: string; created_at: Date }>(
+      `SELECT c.id, c.author_id, u.display_name AS author_name, c.body, c.created_at
+         FROM board_card_comments c LEFT JOIN users u ON u.id = c.author_id
+        WHERE c.card_id = $1 ORDER BY c.created_at, c.id`,
+      [cardId],
+    );
+    return ok(rows.map((row) => ({ id: row.id, authorId: row.author_id, authorName: row.author_name, body: row.body, createdAt: row.created_at.toISOString() })));
+  },
+
+  /** The card's title and assignee come back so the assignee can be told. */
+  async addComment(channelId: string, cardId: string, authorId: string, body: string): Promise<BoardResult<{ id: string; cardTitle: string; assigneeId: string | null }>> {
+    return transaction(async (client) => {
+      const card = await client.query<{ title: string; assignee_id: string | null }>(`SELECT title, assignee_id FROM board_cards WHERE id = $2 AND channel_id = $1 FOR UPDATE`, [channelId, cardId]);
+      if (!card.rowCount) return fail("not_found");
+      const count = await client.query(`SELECT count(*)::int AS n FROM board_card_comments WHERE card_id = $1`, [cardId]);
+      if (count.rows[0].n >= MAX_COMMENTS_PER_CARD) return fail("limit");
+      const id = `bm_${randomUUID()}`;
+      await client.query(`INSERT INTO board_card_comments (id, card_id, channel_id, author_id, body) VALUES ($1,$2,$3,$4,$5)`, [id, cardId, channelId, authorId, body]);
+      return ok({ id, cardTitle: card.rows[0].title, assigneeId: card.rows[0].assignee_id });
+    });
+  },
+
+  /** Only the author can delete a comment. */
+  async removeComment(channelId: string, cardId: string, commentId: string, userId: string): Promise<BoardResult> {
+    const row = await queryOne<{ author_id: string | null }>(`SELECT author_id FROM board_card_comments WHERE id = $3 AND card_id = $2 AND channel_id = $1`, [channelId, cardId, commentId]);
+    if (!row) return fail("not_found");
+    if (row.author_id !== userId) return fail("forbidden");
+    await query(`DELETE FROM board_card_comments WHERE id = $1`, [commentId]);
+    return ok(undefined);
   },
 };
