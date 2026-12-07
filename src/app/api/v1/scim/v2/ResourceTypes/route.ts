@@ -12,5 +12,14 @@ export const GET = scimRoute(async (scim) => {
     schemaExtensions: [{ schema: SCHEMA.enterprise, required: false }],
     meta: { resourceType: "ResourceType", location: `${scim.baseUrl}/ResourceTypes/User` },
   };
-  return scimJson({ schemas: [SCHEMA.list], totalResults: 1, startIndex: 1, itemsPerPage: 1, Resources: [user] });
+  const group = {
+    schemas: [SCHEMA.resourceType],
+    id: "Group",
+    name: "Group",
+    endpoint: "/Groups",
+    description: "A team of people, kept up to date by the provider",
+    schema: SCHEMA.group,
+    meta: { resourceType: "ResourceType", location: `${scim.baseUrl}/ResourceTypes/Group` },
+  };
+  return scimJson({ schemas: [SCHEMA.list], totalResults: 2, startIndex: 1, itemsPerPage: 2, Resources: [user, group] });
 });

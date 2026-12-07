@@ -173,7 +173,7 @@ describe("SCIM provisioning", () => {
       expect(config.bulk.supported).toBe(false);
       expect(config.authenticationSchemes[0].type).toBe("oauthbearertoken");
       const types = (await scim("GET", "/ResourceTypes")).data;
-      expect(types.Resources.map((r: { id: string }) => r.id)).toEqual(["User"]);
+      expect(types.Resources.map((r: { id: string }) => r.id)).toEqual(["User", "Group"]);
       const schemas = (await scim("GET", "/Schemas")).data;
       expect(schemas.Resources[0].id).toBe(USER);
       expect(schemas.Resources[0].attributes.map((a: { name: string }) => a.name)).toContain("userName");
@@ -484,14 +484,5 @@ describe("SCIM provisioning", () => {
     });
   });
 
-  describe("groups", () => {
-    it("are not supported: an empty list for the providers that ask, and a clear refusal to create one", async () => {
-      const list = await scim("GET", "/Groups");
-      expect(list.status).toBe(200);
-      expect(list.data).toMatchObject({ totalResults: 0, Resources: [] });
-      const made = await scim("POST", "/Groups", { schemas: ["urn:ietf:params:scim:schemas:core:2.0:Group"], displayName: "Admins" });
-      expect(made.status).toBe(501);
-      expect(made.data.schemas).toContain("urn:ietf:params:scim:api:messages:2.0:Error");
-    });
-  });
+  // Groups are tested in scim-groups.test.ts.
 });

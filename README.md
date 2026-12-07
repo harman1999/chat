@@ -1048,8 +1048,14 @@ How it is protected:
   (Entra), path-less patch objects (Okta), email filter paths, and attributes this server does
   not model (ignored, as the standard allows). Every value that is used is validated.
 
-Not included: **Groups** (`GET /Groups` is an empty list, creating one is refused: roles are
-managed in Helix), bulk operations, sorting, ETags, password sync, and more than one token.
+**Groups.** Groups the provider pushes (`/Groups`) become **teams** of the same name, and their members are the team's members — so joining a group puts someone in the team's channels, and leaving takes them out. It handles what Okta and Entra send: create with members, add, remove (by value list or `members[value eq "id"]`), replace, rename, `PUT`, and delete.
+
+- The provider owns only the teams it created. A team made by hand is invisible to it (404 on read, change and delete), and a pushed group with the same name as one is refused (409).
+- Groups **never change anyone's role**, whatever they are called ("Administrators" is just a team). Roles are managed in Helix, so a stolen provider token cannot hand out authority. Owners and administrators may be members of a team.
+- Deleting a group deletes the team; its channels stay, and everyone keeps their access to them. A group's people must already exist (create users first); naming someone unknown is a 400. Up to 1,000 people in one request.
+- Audited as `scim.group_created`, `scim.group_updated` and `scim.group_deleted`.
+
+Not included: bulk operations, sorting, ETags and password sync.
 
 ### Passkeys
 

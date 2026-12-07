@@ -23,5 +23,17 @@ export const GET = scimRoute(async (scim) => {
     ],
     meta: { resourceType: "Schema", location: `${scim.baseUrl}/Schemas/${SCHEMA.user}` },
   };
-  return scimJson({ schemas: [SCHEMA.list], totalResults: 1, startIndex: 1, itemsPerPage: 1, Resources: [user] });
+  const group = {
+    schemas: [SCHEMA.schema],
+    id: SCHEMA.group,
+    name: "Group",
+    description: "A team of people",
+    attributes: [
+      attribute("displayName", { required: true, description: "The team's name" }),
+      attribute("externalId", { description: "The provider's own id", caseExact: true }),
+      attribute("members", { type: "complex", multiValued: true, subAttributes: [attribute("value", { mutability: "immutable" }), attribute("display", { mutability: "immutable" })] }),
+    ],
+    meta: { resourceType: "Schema", location: `${scim.baseUrl}/Schemas/${SCHEMA.group}` },
+  };
+  return scimJson({ schemas: [SCHEMA.list], totalResults: 2, startIndex: 1, itemsPerPage: 2, Resources: [user, group] });
 });

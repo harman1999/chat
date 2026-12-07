@@ -11,6 +11,7 @@
 
 export const SCHEMA = {
   user: "urn:ietf:params:scim:schemas:core:2.0:User",
+  group: "urn:ietf:params:scim:schemas:core:2.0:Group",
   enterprise: "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User",
   list: "urn:ietf:params:scim:api:messages:2.0:ListResponse",
   error: "urn:ietf:params:scim:api:messages:2.0:Error",
@@ -216,4 +217,98 @@ export function parsePaging(startIndex: string | null, count: string | null): { 
     startIndex: Number.isInteger(start) && start >= 1 ? Math.min(start, 1_000_000) : 1,
     count: Number.isInteger(size) && size >= 0 ? Math.min(size, 100) : 100,
   };
+}
+
+/* --------------------------------- groups ---------------------------------- */
+
+export const MAX_GROUP_MEMBERS = 1000;
+const MAX_GROUP_NAME = 80;
+
+export interface ScimGroupAttributes {
+  displayName?: string;
+  externalId?: string | null;
+  /** The people ("value" is their Helix id), when the request names them. */
+  members?: string[];
+}
+
+function groupName(value: unknown): string {
+  const name = text(value, "displayName", MAX_GROUP_NAME);
+  if (!name) throw new ScimError(400, "invalidValue", "displayName cannot be empty");
+  return name;
+}
+
+function memberIds(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new ScimError(400, "invalidValue", "members must be a list");
+  if (value.length > MAX_GROUP_MEMBERS) throw new ScimError(400, "tooMany", `A request can name at most ${MAX_GROUP_MEMBERS} members`);
+  const ids = value.map((item) => {
+    const id = item && typeof item === "object" ? (item as { value?: unknown }).value : undefined;
+    if (typeof id !== "string" || !id || id.length > 200) throw new ScimError(400, "invalidValue", "Each member needs a value (the person's id)");
+    return id;
+  });
+  return [...new Set(ids)];
+}
+
+/** The attributes in the body of a group create (POST) or replace (PUT). */
+export function extractGroup(body: unknown): ScimGroupAttributes {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new ScimError(400, "invalidSyntax", "The request body must be a JSON object");
+  const out: ScimGroupAttributes = {};
+  for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+    switch (key.toLowerCase()) {
+      case "displayname": out.displayName = groupName(value); break;
+      case "externalid": out.externalId = value === null || value === "" ? null : text(value, "externalId", 255); break;
+      case "members": out.members = memberIds(value ?? []); break;
+      default: break;
+    }
+  }
+  return out;
+}
+
+export type GroupOperation =
+  | { kind: "rename"; name: string }
+  | { kind: "externalId"; value: string | null }
+  | { kind: "add"; ids: string[] }
+  | { kind: "remove"; ids: string[] | "all" }
+  | { kind: "replace"; ids: string[] };
+
+/**
+ * The operations in a group PatchOp, in order. Understands what Okta and Entra send: members added
+ * (`path: "members"`), removed by filter (`members[value eq "id"]`) or by a value list, replaced
+ * wholesale, and the name changed by path or by a path-less object.
+ */
+export function applyGroupPatch(body: unknown): GroupOperation[] {
+  const operations = (body as { Operations?: unknown })?.Operations ?? (body as { operations?: unknown })?.operations;
+  if (!Array.isArray(operations) || operations.length === 0) throw new ScimError(400, "invalidSyntax", "A PatchOp request needs an Operations list");
+  if (operations.length > 50) throw new ScimError(400, "tooMany", "Too many operations in one request");
+
+  const out: GroupOperation[] = [];
+  for (const raw of operations as PatchOperation[]) {
+    const op = typeof raw?.op === "string" ? raw.op.toLowerCase() : "";
+    if (!["add", "replace", "remove"].includes(op)) throw new ScimError(400, "invalidValue", `Unknown operation "${String(raw?.op)}"`);
+    const path = typeof raw.path === "string" ? raw.path.trim() : "";
+    const filtered = /^members\[\s*value\s+eq\s+"((?:[^"\\]|\\.)*)"\s*\]$/i.exec(path);
+
+    if (filtered) {
+      if (op !== "remove") throw new ScimError(400, "invalidPath", "A filtered members path can only be used to remove");
+      out.push({ kind: "remove", ids: [filtered[1].replace(/\\(["\\])/g, "$1")] });
+    } else if (path.toLowerCase() === "members") {
+      if (op === "remove") out.push({ kind: "remove", ids: raw.value === undefined ? "all" : memberIds(raw.value) });
+      else if (op === "add") out.push({ kind: "add", ids: memberIds(raw.value) });
+      else out.push({ kind: "replace", ids: memberIds(raw.value ?? []) });
+    } else if (path.toLowerCase() === "displayname") {
+      if (op === "remove") throw new ScimError(400, "mutability", "displayName cannot be removed");
+      out.push({ kind: "rename", name: groupName(raw.value) });
+    } else if (path.toLowerCase() === "externalid") {
+      out.push({ kind: "externalId", value: op === "remove" || raw.value === null || raw.value === "" ? null : text(raw.value, "externalId", 255) });
+    } else if (!path) {
+      if (op === "remove") throw new ScimError(400, "noTarget", "A remove operation needs a path");
+      if (!raw.value || typeof raw.value !== "object" || Array.isArray(raw.value)) throw new ScimError(400, "invalidSyntax", "A path-less operation needs an object value");
+      for (const [key, value] of Object.entries(raw.value as Record<string, unknown>)) {
+        if (key.toLowerCase() === "displayname") out.push({ kind: "rename", name: groupName(value) });
+        else if (key.toLowerCase() === "externalid") out.push({ kind: "externalId", value: value === null || value === "" ? null : text(value, "externalId", 255) });
+        else if (key.toLowerCase() === "members") out.push({ kind: op === "add" ? "add" : "replace", ids: memberIds(value) });
+      }
+    }
+    // any other path is an attribute a group does not have here: ignored
+  }
+  return out;
 }

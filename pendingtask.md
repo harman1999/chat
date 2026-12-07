@@ -48,7 +48,8 @@ To do:
 - [x] LDAP: people removed from the directory are signed out within the hour (careful background check with a safety stop; tested against a real OpenLDAP, broken on purpose and caught) — done 2026-12-07
 - [x] LDAP: sign in with a bare username (sAMAccountName), and several servers with failover
 - [x] Automatic provisioning and removal of people (SCIM 2.0, users) — done 2026-12-04
-- [ ] SCIM: Groups (map provider groups to teams, or to roles) and bulk operations
+- [x] SCIM: Groups (provider groups become teams; deliberately never roles) — done 2026-12-07
+- [ ] SCIM: bulk operations (`/Bulk`; no major provider uses it)
 - [x] SCIM: more than one token (up to 5, one per provider, each named and removable alone)
 - [ ] SCIM: a per-attribute mapping screen
 - [ ] SCIM: test against a real Okta / Entra tenant (it is built to the spec and to their documented quirks, and tested with their request shapes, not with their service)
