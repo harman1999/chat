@@ -12,4 +12,5 @@ Build installers (needs the signing certificates for your platforms, which are n
     npm run dist
 
 What it does beyond a tab: one window only, an unread badge from the page title, links to other sites open in the system browser, the camera, microphone and the system screen-share picker work for calls. What it refuses: any address that is not `https` (except localhost for testing), any permission other than the few above, and any navigation away from your server.
+Tested 2026-12-08: the shell was run for real (Electron 39 on a virtual display, against the production server): it opens the app, renders the sign-in page, and `npm run smoke` (`desktop/smoke.sh`) checks that the page has no `require`/`process`/Electron objects and cannot navigate to another site or a file. Not tested: a real desktop session (tray, badge, notifications, calls with a camera, the system screen-share picker), macOS and Windows.
 Not done here: code signing and notarisation (macOS), a Windows certificate, auto-update — each needs an account or certificate of yours.

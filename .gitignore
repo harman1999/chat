@@ -101,3 +101,4 @@ Thumbs.db
 # the location database fetched by `npm run geoip-update`, and the integration tests' fixture
 /.geoip/
 /.tmp-test-geoip/
+/desktop/node_modules
