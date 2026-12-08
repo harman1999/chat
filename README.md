@@ -1590,3 +1590,7 @@ Manage it in Administration → System → Shared channels (offer, accept, decli
 ## Desktop app
 
 A thin Electron shell in `desktop/` shows your server in a window of its own, with an unread badge, one instance only, and links opening in the system browser. The page runs sandboxed from your server as in a browser; only `https` servers (and localhost for testing), a few permissions (camera, microphone, notifications, screen share via the system picker) and navigation within your own server are allowed. The rules are in `desktop/policy.mjs` and tested in `tests/unit/desktop-policy.test.ts`. Run and build instructions, and what is still needed (signing certificates, auto-update), are in `desktop/README.md`. The shell has not been run on a real desktop yet.
+
+## Mobile apps
+
+A Capacitor shell in `mobile/` shows your server in an iOS and Android app. The configuration is generated from the server address by `mobile/config.mjs` (https only; the app may navigate only within your server; Android debugging and mixed content off) and tested in `tests/unit/mobile-config.test.ts`. Build steps and what you still need to supply (developer accounts, signing keys, store listings, push credentials) are in `mobile/README.md`. Nothing has been built or run on a device yet.

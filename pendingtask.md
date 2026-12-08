@@ -76,7 +76,7 @@ To do:
 
 ## 4. Apps
 - [x] Installable web app (PWA): app icon, full-screen, offline page, and Web Push notifications for mentions and direct messages — done 2026-12-05 (README → Phones and the installable app)
-- [ ] Native mobile apps (App Store / Google Play listings: wrap the web app with Capacitor, or build native)
+- [ ] Native mobile apps — Capacitor scaffold done 2026-12-08 (`mobile/`: config generated from the server address, https only, navigation limited to the server, unit-tested). Not yet built or run on a device: needs a Mac with Xcode and/or Android Studio, an Apple Developer and a Google Play account, signing keys, store listings, and Firebase/APNs credentials for push when the app is closed (mobile push is not wired to the server yet). See `mobile/README.md`.
 - [ ] Native desktop apps — scaffold done 2026-12-08 (`desktop/`, Electron: its own window, unread badge, links open in the browser, calls and screen share, sandboxed; the security rules are unit-tested). Not yet run on a real desktop or built into installers: that needs Electron installed on a machine with a display, plus your signing certificates (macOS notarisation, Windows) and, if wanted, auto-update. See `desktop/README.md`.
 
 ## 5. Calls
