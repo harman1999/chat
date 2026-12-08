@@ -1509,3 +1509,21 @@ A playbook is a named list of steps (up to 30) that anyone in the workspace can 
 | `POST /api/v1/playbooks` `{name, steps}` | Make one (names are unique, ignoring case) |
 | `PATCH` / `DELETE /api/v1/playbooks/{id}` | Change (`name` and/or `steps`) or delete |
 | `POST /api/v1/channels/{id}/board/playbooks` `{playbookId, columnId?}` | Run it on that channel's board |
+
+## Workflows
+
+Administration → System → **Workflows**: "when this happens in a channel, do this".
+
+- **When:** a message in a channel contains a word or phrase (any case, anywhere in the message), or a board card in a channel is moved to a chosen column (moving it within its own column does nothing).
+- **Then** (1 to 5 steps, in order): post a message in a channel, or add a card to a channel's board column. Text can use `{{user}}` (who sent the message or moved the card), `{{channel}}`, `{{text}}` (the message, up to 300 characters), `{{card}}` and `{{column}}`. What is filled in is never searched for more placeholders.
+- **Who does it:** the person who saved the workflow. Steps can only reach channels that person is in (checked when saving, and again each time it runs), the channels must be public or private channels (not direct messages), and a card's column must be on that channel's board. If that person is deactivated or has left a channel, the run is recorded as failed, with the reason, and nothing after the failing step is done.
+- **Safety:** what a workflow posts or adds never starts another workflow, so there are no loops. One workflow runs at most 30 times a minute; after that runs are skipped (once noted in its history). Posted messages go through the same checks as any message, including data-loss rules and archived channels.
+- **Limits:** 50 workflows per workspace; the last 50 runs of each are kept, the last 20 shown under **History**. Turning one off keeps it. Creating, changing and deleting are audited. Needs the "change workspace settings" permission.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/v1/admin/workflows` | The workflows, each with how its last run went |
+| `POST /api/v1/admin/workflows` `{name, trigger, actions, enabled?}` | Make one (triggers `message_keyword` / `card_moved`, actions `post_message` / `create_card`) |
+| `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; turn on or off (`enabled`) or rename; delete |
+
+Not included: editing a saved workflow (delete and make it again), triggers on schedules, new members, reactions or webhooks, conditions, branching, and steps that call outside services.

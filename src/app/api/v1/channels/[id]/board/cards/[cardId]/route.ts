@@ -2,6 +2,7 @@ import { handler, noContent, parseBody, problem } from "@server/lib/http";
 import { requireSession } from "@server/lib/session";
 import { boardProblem, mayAssign, refuseIfArchived, requireBoardAccess } from "@server/lib/board-access";
 import { boardCardPatchSchema } from "@server/lib/schemas";
+import { runCardMovedWorkflows } from "@server/lib/workflow-engine";
 import { announceBoardChange, notifyCardAssigned } from "@server/lib/board-notify";
 import { boardsRepo } from "@server/repo/boards";
 
@@ -9,7 +10,7 @@ type Ctx = { params: Promise<{ id: string; cardId: string }> };
 
 /** Edits a card; with `columnId` (and `position`) it is moved. */
 export const PATCH = handler(async (request: Request, ctx: Ctx) => {
-  const { user } = await requireSession();
+  const { user, workspaceId } = await requireSession();
   const { id, cardId } = await ctx.params;
   await requireBoardAccess(id, user.id);
   const body = await parseBody(request, boardCardPatchSchema);
@@ -20,6 +21,9 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
   const result = await boardsRepo.updateCard(id, cardId, fields, columnId ? { columnId, position } : undefined);
   if (!result.ok) return boardProblem(result);
   await announceBoardChange(id);
+  if (columnId && columnId !== result.value.previousColumnId) {
+    void runCardMovedWorkflows({ workspaceId, channelId: id, columnId, cardTitle: result.value.title, userName: user.displayName });
+  }
   if (fields.assigneeId && fields.assigneeId !== result.value.previousAssigneeId) {
     await notifyCardAssigned({ assigneeId: fields.assigneeId, actor: user, channelId: id, cardTitle: result.value.title });
   }

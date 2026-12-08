@@ -94,7 +94,7 @@ To do:
 - [ ] External shared channels
 
 ## 7. Beyond chat
-- [ ] Workflow builder
+- [x] Workflow builder — first version done 2026-12-08 (when a message has a word, or a board card is moved to a column → post a message / add a card, up to 5 steps, with templates; run as the person who made it; no loops, rate-capped, run history; admin screen; `tests/unit/workflows.test.ts` (5), `tests/integration/workflows.test.ts` (7), `tests/e2e/workflow.spec.ts` (2); three safety guards broken on purpose and caught; README → Workflows). Not done: editing a saved workflow, schedule/new-member/reaction/webhook triggers, conditions, outside-service steps
 - [x] Task boards and playbooks — done 2026-12-07 (a board per channel: columns, cards with assignee, due date, comments, drag and drop and a move menu; assignee notifications; live updates; playbooks that add a card per step; `boards.test.ts` (12), `playbooks.test.ts` (5), `tests/e2e/board.spec.ts` (5), guards broken on purpose and caught; README → Task boards, Playbooks). Not done: labels, per-card checklists, playbook edit screen (edit by API)
 - [ ] App marketplace
 

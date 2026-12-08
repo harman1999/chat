@@ -1,0 +1,92 @@
+import { randomUUID } from "node:crypto";
+import { query, queryOne } from "../db/client";
+import { announceBoardChange } from "./board-notify";
+import { postMessage } from "./post-message";
+import { matches, MAX_RUNS_PER_MINUTE, render, type Action, type Trigger, type WorkflowEvent } from "./workflows";
+import { boardsRepo } from "../repo/boards";
+import { channelsRepo } from "../repo/channels";
+import { usersRepo } from "../repo/users";
+
+interface Row { id: string; name: string; trigger: Trigger; actions: Action[]; created_by: string | null }
+
+const KEEP_RUNS = 50;
+
+async function record(workflowId: string, status: "ok" | "failed" | "skipped", detail: string) {
+  await query(`INSERT INTO workflow_runs (id, workflow_id, status, detail) VALUES ($1,$2,$3,$4)`, [`wr_${randomUUID()}`, workflowId, status, detail.slice(0, 300)]);
+  await query(`DELETE FROM workflow_runs WHERE workflow_id = $1 AND id NOT IN (SELECT id FROM workflow_runs WHERE workflow_id = $1 ORDER BY ran_at DESC, id LIMIT $2)`, [workflowId, KEEP_RUNS]);
+}
+
+/** Does what the workflow's actions say, as the person who made it. Throws with a reason on the first one that cannot be done. */
+async function perform(workflow: Row, event: WorkflowEvent): Promise<void> {
+  const creatorId = workflow.created_by;
+  if (!creatorId || (await usersRepo.accountStatus(creatorId)) !== "active") throw new Error("The person who made this workflow is no longer active.");
+  const creator = await usersRepo.get(creatorId, event.workspaceId);
+  if (!creator) throw new Error("The person who made this workflow is no longer in the workspace.");
+
+  for (const [index, action] of workflow.actions.entries()) {
+    const where = `Step ${index + 1}`;
+    if (!(await channelsRepo.isMember(action.channelId, creatorId))) throw new Error(`${where}: ${creator.displayName} is not in that channel.`);
+    if (action.type === "post_message") {
+      const text = render(action.text, event).trim();
+      if (!text) throw new Error(`${where}: the message came out empty.`);
+      const posted = await postMessage({ user: creator, workspaceId: event.workspaceId, channelId: action.channelId, text, viaWorkflow: true });
+      if (!posted.ok) throw new Error(`${where}: ${posted.message}`);
+    } else {
+      if (await channelsRepo.isArchived(action.channelId)) throw new Error(`${where}: that channel is archived.`);
+      const title = render(action.title, event).trim().slice(0, 200);
+      if (!title) throw new Error(`${where}: the card title came out empty.`);
+      await boardsRepo.get(action.channelId);
+      const added = await boardsRepo.addCard(action.channelId, action.columnId, creatorId, { title, description: `Added by the workflow “${workflow.name}”` });
+      if (!added.ok) throw new Error(`${where}: could not add the card (${added.reason}).`);
+      await announceBoardChange(action.channelId);
+    }
+  }
+}
+
+/**
+ * Runs every enabled workflow in the workspace that waits for `event`. Never throws and is not awaited by
+ * the request: what a workflow does is not the concern of the person whose message or card started it.
+ * What a workflow posts or adds does not start workflows (no loops), and one workflow runs at most
+ * MAX_RUNS_PER_MINUTE times a minute.
+ */
+export async function runWorkflows(event: WorkflowEvent): Promise<void> {
+  try {
+    const type = event.kind === "message" ? "message_keyword" : "card_moved";
+    const rows = await query<Row>(
+      `SELECT id, name, trigger, actions, created_by FROM workflows
+        WHERE workspace_id = $1 AND enabled AND trigger->>'type' = $2 AND trigger->>'channelId' = $3`,
+      [event.workspaceId, type, event.channelId],
+    );
+    for (const workflow of rows.filter((row) => matches(row.trigger, event))) {
+      try {
+        const recent = await queryOne<{ n: number; skipped: number }>(
+          `SELECT count(*) FILTER (WHERE status <> 'skipped')::int AS n, count(*) FILTER (WHERE status = 'skipped')::int AS skipped
+             FROM workflow_runs WHERE workflow_id = $1 AND ran_at > now() - interval '1 minute'`,
+          [workflow.id],
+        );
+        if ((recent?.n ?? 0) >= MAX_RUNS_PER_MINUTE) {
+          if (!recent?.skipped) await record(workflow.id, "skipped", `More than ${MAX_RUNS_PER_MINUTE} runs in a minute; the rest were skipped.`);
+          continue;
+        }
+        try {
+          await perform(workflow, event);
+          await record(workflow.id, "ok", "");
+        } catch (error) {
+          await record(workflow.id, "failed", error instanceof Error ? error.message : String(error));
+        }
+      } catch (error) {
+        console.error("[workflows] could not run", workflow.id, String(error));
+      }
+    }
+  } catch (error) {
+    console.error("[workflows] pass failed:", String(error));
+  }
+}
+
+/** For a card moved to a column: finds the names the templates may use, then runs the workflows. */
+export async function runCardMovedWorkflows(input: { workspaceId: string; channelId: string; columnId: string; cardTitle: string; userName: string }): Promise<void> {
+  const column = await queryOne<{ name: string }>(`SELECT name FROM board_columns WHERE id = $1 AND channel_id = $2`, [input.columnId, input.channelId]);
+  const channel = await queryOne<{ name: string }>(`SELECT name FROM channels WHERE id = $1`, [input.channelId]);
+  if (!column) return;
+  await runWorkflows({ kind: "card_moved", workspaceId: input.workspaceId, channelId: input.channelId, channelName: channel?.name ?? "", columnId: input.columnId, columnName: column.name, cardTitle: input.cardTitle, userName: input.userName });
+}

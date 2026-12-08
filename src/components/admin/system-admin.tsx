@@ -20,6 +20,7 @@ import { AdminPage } from "./admin-page";
 import { ComplianceExport } from "./compliance-export";
 import { DlpSettings } from "./dlp-settings";
 import { LegalHoldSettings } from "./legal-hold-settings";
+import { WorkflowSettings } from "./workflow-settings";
 
 /** Mirrors the server: raster only (SVG can carry script), 1 MB. */
 const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
@@ -388,6 +389,8 @@ export function SystemAdmin() {
         <ComplianceExport />
 
         <DlpSettings />
+
+        <WorkflowSettings />
       </div>
     </AdminPage>
   );

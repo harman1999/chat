@@ -4,6 +4,7 @@ import { dispatchOutgoing } from "./dispatch";
 import { publish } from "./events";
 import { emailAboutMessage } from "./notify-email";
 import { pushAboutMessage } from "./notify-push";
+import { runWorkflows } from "./workflow-engine";
 import { matchingWatchWord } from "./watch-words";
 import { channelsRepo } from "../repo/channels";
 import { messagesRepo } from "../repo/messages";
@@ -31,6 +32,8 @@ export async function postMessage(input: {
   text: string;
   threadRootId?: string | null;
   attachmentIds?: string[];
+  /** Set by a workflow's own action: what a workflow posts never starts another workflow. */
+  viaWorkflow?: boolean;
 }): Promise<PostResult> {
   const { user, workspaceId, channelId: id } = input;
   if (!(await channelsRepo.isMember(id, user.id))) {
@@ -151,6 +154,10 @@ export async function postMessage(input: {
     author: user,
     channelName: channel?.name ?? "",
   });
+
+  if (!input.viaWorkflow) {
+    void runWorkflows({ kind: "message", workspaceId, channelId: id, channelName: channel?.name ?? "", text, userName: user.displayName });
+  }
 
   return { ok: true, message };
 }
