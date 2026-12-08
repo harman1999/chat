@@ -1,6 +1,7 @@
 import { query, queryOne } from "../db/client";
 import { env } from "../env";
 import { clientIpFromHeaders } from "./client-ip";
+import { locate } from "./geoip";
 import { recordDevice } from "./device";
 import { sendMail } from "./mail";
 import { securityNoticeEmail } from "./mail-templates";
@@ -58,7 +59,8 @@ export async function notifySecurity(
     const base = { to: context.to ?? who.email, name: who.display_name, workspaceName: who.workspace_name };
     const forgot = { label: "Reset your password", url: `${env.publicUrl}/forgot-password` };
     const notYou = "If this was not you, reset your password now and tell a workspace administrator.";
-    const here = [["Time", when(new Date())], ["Address", ip ?? "not available"]] as [string, string][];
+    const place = locate(ip);
+    const here = [["Time", when(new Date())], ["Address", ip ?? "not available"], ...(place ? [["Near", `${place} (approximate, from the address)`]] : [])] as [string, string][];
 
     const mail = (() => {
       switch (event.kind) {

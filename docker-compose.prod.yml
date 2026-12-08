@@ -49,6 +49,8 @@ x-app: &app
     S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
     # Set on every server when running more than one (README → Several servers).
     MULTI_SERVER: ${MULTI_SERVER:-}
+    # Where sign-ins came from, for the security emails: path of a location database (README → Where a sign-in came from).
+    GEOIP_DB: ${GEOIP_DB:-}
     # Calls: the STUN server (default Google's) and, for people behind strict firewalls, your own TURN server.
     STUN_URL: ${STUN_URL:-}
     TURN_URL: ${TURN_URL:-}

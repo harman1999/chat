@@ -25,6 +25,7 @@
     "db:migrate": "tsx server/db/migrate.ts",
     "migrate-storage": "tsx scripts/migrate-storage-to-s3.ts",
     "check-s3": "tsx scripts/check-s3.ts",
+    "geoip-update": "tsx scripts/geoip-update.ts",
     "db:seed": "tsx server/db/seed.ts",
     "create-user": "tsx scripts/create-user.ts",
     "reset-two-factor": "tsx scripts/reset-two-factor.ts",

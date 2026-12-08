@@ -17,6 +17,38 @@ describe.skipIf(!up)("security emails", () => {
     await clearSecurityCounters();
   });
 
+  describe("sign-ins from a new device, with a place", () => {
+    it("say roughly where an address is when it is in the location database, and nothing for one that is not or is private", async () => {
+      const user = await createUser("member");
+      const from = (ip: string, userAgent: string) => api("POST", "/auth/login", { body: { email: user.email, password: user.password }, ip, headers: { "user-agent": userAgent } });
+      await mailbox.clear();
+      await from("198.51.100.20", CHROME_WIN); // the first device is recorded quietly
+      const textOf = async () => {
+        for (let i = 0; i < 100; i += 1) {
+          const mail = (await mailbox.all()).find((m) => m.subject.includes("New sign-in"));
+          if (mail) return mailbox.text(mail.id);
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        throw new Error("the sign-in email never arrived");
+      };
+
+      await from("203.0.113.40", FIREFOX_LINUX); // a known place
+      const located = await textOf();
+      expect(located).toContain("Address: 203.0.113.40");
+      expect(located).toContain("Near: Mumbai, Maharashtra, India (approximate, from the address)");
+
+      await mailbox.clear();
+      await from("198.51.100.21", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15"); // not in the database
+      const unknown = await textOf();
+      expect(unknown).toContain("Address: 198.51.100.21");
+      expect(unknown).not.toContain("Near:");
+
+      await mailbox.clear();
+      await from("10.9.8.7", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36 Edg/120.0"); // private: never looked up
+      expect(await textOf()).not.toContain("Near:");
+    });
+  });
+
   describe("sign-ins from a new device", () => {
     it("record the first device quietly, ignore a repeat, and mention a new one with its details", async () => {
       const user = await createUser("member");

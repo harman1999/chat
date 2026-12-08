@@ -31,6 +31,8 @@ export PUBLIC_URL=https://localhost:$PORT
 # so they do not spend one another's per-address allowance.
 export TRUSTED_PROXY_HOPS=1
 export STORAGE_DIR=./.tmp-test-storage
+# A small location database, so the sign-in alert tests can check the place that is shown.
+export GEOIP_DB=./.tmp-test-geoip/test.mmdb
 export SMTP_HOST=localhost SMTP_PORT=1027 SMTP_SECURE=false
 export MAIL_FROM="Helix Test <test@helix.invalid>"
 # Set explicitly, even to nothing: Next.js also reads .env.local, and a value left unset
@@ -94,7 +96,8 @@ if [ -z "${SKIP_BUILD:-}" ] || [ ! -d "$NEXT_DIST_DIR" ]; then
 fi
 
 echo "▸ starting the app on :$PORT"
-rm -rf .tmp-test-storage
+rm -rf .tmp-test-storage .tmp-test-geoip
+node_modules/.bin/tsx tests/integration/make-geoip-fixture.ts
 node node_modules/next/dist/bin/next start -p $PORT > .next-test-server.log 2>&1 &
 APP_PID=$!
 for _ in $(seq 1 60); do

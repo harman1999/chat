@@ -1562,3 +1562,14 @@ What is safe to run more than once, and how (all tested with a second real gatew
 5. Keep `TRUSTED_PROXY_HOPS` at the number of proxies in front. If the proxy itself is several machines behind a load balancer, set it to match.
 
 Not covered, and still a single point of failure: **Postgres and Redis.** Use your provider's replicated or managed versions (with failover) to remove them. If Redis is down, live updates, sessions and rate limits stop, and the app tells people so. The proxy is also one machine unless you run several behind a load balancer of your own. Not tested: more than two gateways, or more than one web server (the web tier keeps no state of its own, but only the gateway was run twice in the tests).
+
+## Where a sign-in came from (approximate)
+
+The "New sign-in" email (and the other security emails that list the address) can say roughly where the address is: `Near: Bengaluru, Karnataka, India (approximate, from the address)`. It comes from a location database **on this machine**: looking an address up reads the file and sends nothing anywhere. Without the database, nothing changes and the emails say only the address.
+
+- **Get it:** `npm run geoip-update` downloads the free DB-IP "City Lite" database (about 125 MB, CC BY 4.0) to `./.geoip/dbip-city-lite.mmdb`, checks that it opens and knows a test address, and only then replaces the old one. Set `GEOIP_DB` to keep it somewhere else (it is read by the web server, so the path must be readable there; with Docker, mount the folder and set `GEOIP_DB`). The app notices a replaced file within a minute, no restart needed.
+- **Keep it current:** the database is published monthly. Run the command from a monthly cron job (for example `0 4 3 * * cd /var/www/chat && npm run geoip-update >> /var/log/helix-geoip.log 2>&1`).
+- **Credit:** DB-IP asks for a credit where you describe the feature: *IP Geolocation by [DB-IP](https://db-ip.com)*. This README and the update command carry it; add it to your own privacy or security page too.
+- **How good it is:** city-level at best, and sometimes wrong, especially for mobile networks, company VPNs and addresses of big providers (the email says "approximate" for that reason). It is a hint for the person reading, not proof of anything. Private, loopback and reserved addresses are never looked up. A location is never stored: it is worked out when the email is written.
+- **Your own database:** any MaxMind DB file with `city`, `subdivisions` and `country` names in English works (for example MaxMind's GeoLite2-City, which needs a free MaxMind account); point `GEOIP_DB` at it.
+- Helix reads the file with its own small reader (`server/lib/mmdb.ts`), so there is no extra package to install.
