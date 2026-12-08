@@ -1,7 +1,20 @@
 # Pending tasks — what Helix lacks
 
-Started 2026-11-12, last updated 2026-12-05. Not every item was re-checked against
+Started 2026-11-12, last updated 2026-12-08. Not every item was re-checked against
 the code, so confirm before starting one. `[x]` = done, `[ ]` = still to do.
+
+## 0. Open after the 2026-12-08 deploy (needs you)
+
+Production now runs everything up to the shared-channels screen (migrations 0034–0039). These are what is left from that deploy; each needs something only you can supply.
+
+- [ ] **Push the unpushed commits and watch CI.** `git push origin dev` for `74a1fb5` (alerts recorded) and `4c9ee38` (several alert destinations). CI run 19 (`827333d`, the first with the v5 actions) has shown "running" for over an hour: open it on GitHub, cancel and re-run it, or paste the failing step.
+- [ ] **Check the live site by hand.** Sign in on https://chat.example.com and click through a board, a workflow, a call and a shared channel. Nothing was signed in on production after the deploy; the new features are proven only by CI and tests.
+- [ ] **A second alert destination outside the site.** Send a Slack or Discord (append `/slack`) webhook URL; it is appended to `ALERT_WEBHOOK` in `/etc/helix-cron.env` and tested with a failure and a recovery. The current webhook is on chat.example.com itself, so it cannot report the site being down.
+- [ ] **Rotate the exposed webhook and bot token.** The incoming webhook URL and bot token pasted into chat on 2026-12-08 count as exposed: make a new webhook in Administration → Integrations, delete the old one, and update `ALERT_WEBHOOK`.
+- [ ] **Off-site backup copy** (item 2). Send the storage destination (a new bucket and a NEW key) and the public `age1…` key (`age-keygen` on your own machine; keep the private file off this server); put the storage credentials into `/etc/helix-cron.env` yourself as `RCLONE_CONFIG_OFFSITE_*`. Then: `scripts/offsite.sh --check`, a nightly cron line, and `--watch`. `age` and `rclone` are installed; the pipeline was proven with a scratch key. Until then backups live only on this disk.
+- [ ] **Test email** (item 4). Create a NEW SMTP account (the one pasted earlier is exposed), enter it in Administration → Notifications, tell me, and I send the test. Mail stays off until then (allowed).
+- [ ] **Rotate the earlier exposed SMTP and Spaces credentials** (pasted into chat before 2026-12-08), whether or not you use them again.
+- [ ] **Run the desktop shell once on a real desktop** (`cd desktop && npm install && HELIX_URL=... npm start`) and report what you see; nothing in `desktop/` or `mobile/` has been run on a device yet.
 
 ## 1. Before real users (production readiness)
 
