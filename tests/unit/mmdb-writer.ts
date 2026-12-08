@@ -22,7 +22,7 @@ export function encode(value: V): Buffer {
   if (typeof value === "number") {
     if (!Number.isInteger(value)) { const b = Buffer.alloc(8); b.writeDoubleBE(value); return Buffer.concat([control(3, 8), b]); }
     const b = Buffer.alloc(4); b.writeUInt32BE(value);
-    let bytes = [...b]; while (bytes.length > 0 && bytes[0] === 0) bytes.shift();
+    const bytes = [...b]; while (bytes.length > 0 && bytes[0] === 0) bytes.shift();
     return Buffer.concat([control(value > 0xffff ? 6 : 5, bytes.length), Buffer.from(bytes)]);
   }
   if (Array.isArray(value)) return Buffer.concat([control(11, value.length), ...value.map(encode)]);
