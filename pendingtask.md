@@ -7,7 +7,7 @@ the code, so confirm before starting one. `[x]` = done, `[ ]` = still to do.
 
 Production now runs everything up to the shared-channels screen (migrations 0034–0039). These are what is left from that deploy; each needs something only you can supply.
 
-- [ ] **Push the unpushed commits and watch CI.** `git push origin dev` for `74a1fb5` (alerts recorded) and `4c9ee38` (several alert destinations). CI run 19 (`827333d`, the first with the v5 actions) has shown "running" for over an hour: open it on GitHub, cancel and re-run it, or paste the failing step.
+- [ ] **Push the unpushed commits and watch CI.** `git push origin dev` for the commits listed below. CI run 19 (`827333d`, the first with the v5 actions) passed (checked 2026-12-08), so the v5 actions are fine. Still unpushed: `74a1fb5`, `4c9ee38`, `c4dfa94`, `e3c453f` and this note.
 - [ ] **Check the live site by hand.** Sign in on https://chat.example.com and click through a board, a workflow, a call and a shared channel. Nothing was signed in on production after the deploy; the new features are proven only by CI and tests.
 - [ ] **A second alert destination outside the site.** Send a Slack or Discord (append `/slack`) webhook URL; it is appended to `ALERT_WEBHOOK` in `/etc/helix-cron.env` and tested with a failure and a recovery. The current webhook is on chat.example.com itself, so it cannot report the site being down.
 - [ ] **Rotate the exposed webhook and bot token.** The incoming webhook URL and bot token pasted into chat on 2026-12-08 count as exposed: make a new webhook in Administration → Integrations, delete the old one, and update `ALERT_WEBHOOK`.
