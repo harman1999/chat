@@ -47,7 +47,7 @@ describe("page security headers", () => {
     expect(response.headers.get("x-frame-options")).toBe("DENY");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(response.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
-    expect(response.headers.get("permissions-policy")).toMatch(/camera=\(\)/);
+    expect(response.headers.get("permissions-policy")).toMatch(/camera=\(self\)/);
     expect(response.headers.get("cross-origin-opener-policy")).toBe("same-origin");
     expect(response.headers.get("strict-transport-security")).toMatch(/max-age=\d{7,}/);
     expect(response.headers.get("x-powered-by")).toBeNull();

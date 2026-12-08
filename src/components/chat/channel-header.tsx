@@ -18,7 +18,7 @@ import {
   UserPlus,
   Video,
 } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/common";
@@ -34,11 +34,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Hint } from "@/components/ui/tooltip";
-import { useUserMap } from "@/hooks";
-import { channelService } from "@/services";
+import { useCurrentUser, useUserMap } from "@/hooks";
+import { callManager, callService, channelService } from "@/services";
 import { cn } from "@/lib/utils";
 import { formatMembers } from "@/lib/format";
-import { useUIStore, useWorkspaceStore } from "@/store";
+import { useCallStore, useUIStore, useWorkspaceStore } from "@/store";
 import type { Channel } from "@/types";
 
 export function ChannelHeader({ conversation }: { conversation: Channel }) {
@@ -54,6 +54,16 @@ export function ChannelHeader({ conversation }: { conversation: Channel }) {
   const [isFavorite, setIsFavorite] = useState(conversation.isFavorite);
   const [isMuted, setIsMuted] = useState(conversation.isMuted);
   const [isBoardOpen, setBoardOpen] = useState(false);
+  const { data: me } = useCurrentUser();
+  const callStatus = useCallStore((state) => state.status);
+  const callChannel = useCallStore((state) => state.channelId);
+  const announced = useCallStore((state) => state.rosters[conversation.id]);
+  // Who is in this channel's call: what was last announced, else asked once when the channel opens.
+  const { data: asked } = useQuery({ queryKey: ["call", conversation.id], queryFn: () => callService.participants(conversation.id), staleTime: 15_000 });
+  const inCall = (announced ?? asked ?? []).length;
+  const inThisCall = callStatus !== "idle" && callChannel === conversation.id;
+  const inOtherCall = callStatus !== "idle" && callChannel !== conversation.id;
+  const callLabel = inThisCall ? "Leave the call" : inOtherCall ? "You are in a call in another channel" : inCall > 0 ? `Join the call (${inCall} in it)` : "Start a call";
   const [pendingAction, setPendingAction] = useState<"archive" | "leave" | null>(null);
 
   const refreshChannels = () => queryClient.invalidateQueries({ queryKey: ["channels"] });
@@ -158,23 +168,18 @@ export function ChannelHeader({ conversation }: { conversation: Channel }) {
 
         <Separator orientation="vertical" className="mx-1 hidden h-5 sm:block" />
 
-        {/* Calling is specified as a placeholder. Disabled and labelled rather
-            than silently inert, so the control does not promise anything. */}
-        <Hint label="Calls are not available yet">
+        <Hint label={callLabel}>
           <span className="hidden sm:inline-flex">
-            <Button variant="ghost" size="icon-sm" aria-label="Start a call — not available yet" disabled>
+            <Button variant={inThisCall ? "danger" : "ghost"} size="icon-sm" aria-label={callLabel} disabled={inOtherCall || callStatus === "joining"}
+              onClick={() => (inThisCall ? callManager.leave() : void callManager.join(conversation.id, me?.id ?? "", false))}>
               <Phone />
             </Button>
           </span>
         </Hint>
-        <Hint label="Video meetings are not available yet">
+        <Hint label={inThisCall ? "Use the call controls for the camera" : "Start a video call"}>
           <span className="hidden sm:inline-flex">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Start a video meeting — not available yet"
-              disabled
-            >
+            <Button variant="ghost" size="icon-sm" aria-label="Start a video call" disabled={inThisCall || inOtherCall || callStatus === "joining"}
+              onClick={() => void callManager.join(conversation.id, me?.id ?? "", true)}>
               <Video />
             </Button>
           </span>

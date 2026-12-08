@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { CallDock } from "@/components/chat/call-dock";
 import { ChannelDialogs } from "@/components/chat/channel-dialogs";
 import { SearchDialog } from "@/components/search";
 import { WorkspaceBootstrap } from "@/components/workspace/workspace-bootstrap";
@@ -141,6 +142,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SearchDialog />
       <ShortcutsDialog />
       <ChannelDialogs />
+      <CallDock />
     </div>
   );
 }

@@ -1527,3 +1527,16 @@ Administration → System → **Workflows**: "when this happens in a channel, do
 | `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; turn on or off (`enabled`) or rename; delete |
 
 Not included: editing a saved workflow (delete and make it again), triggers on schedules, new members, reactions or webhooks, conditions, branching, and steps that call outside services.
+
+## Calls, huddles and screen sharing
+
+Every channel and direct message has one call. Press the phone icon in its header to start it, or **Join the call (n in it)** when someone is already in (the count is live, and shows before you join). The video icon starts it with your camera on. In the call (a small window at the bottom right) you can mute, turn the camera on and off, share a screen (it appears as its own picture, with no sound), and leave. In a direct message, the other people get a notification that a call started; channels are not rung.
+
+How it works: browsers connect directly to each other (WebRTC), so sound and pictures never pass through Helix; the gateway only says who is in each call and relays the small setup messages (`call.join`, `call.leave`, `call.signal`; the server sends `call.state`, `call.signal`, `call.error`). Because everyone connects to everyone, **a call holds at most 8 people**.
+
+- **Rules the gateway enforces:** you can only join a call in a channel you are in; you are taken out if you are removed from the channel or your connection closes; you are in a call once (joining from another tab takes it over, and the first tab leaves); you can only send setup messages to someone in the same call, from the connection you joined with; messages must be a session description or an ICE candidate, at most 16 KB; setup messages have their own, higher rate limit (150 a second), other frames keep the 4 KB / 20 a second limits.
+- **Servers for connecting** (`GET /api/v1/calls/config`, signed-in people only): `STUN_URL` (default `stun:stun.l.google.com:19302`, which sends each person's public address to Google while a call is being set up; set your own to avoid that). People behind strict firewalls or some mobile networks cannot connect without a relay: set `TURN_URL`, `TURN_USERNAME` and `TURN_CREDENTIAL` to your own TURN server (for example coturn) and everyone is given it. Without TURN, calls work between people who can reach each other directly or through STUN.
+- **Permissions:** the page's `Permissions-Policy` now allows camera, microphone and screen capture for Helix itself (they were blocked outright before); the browser still asks each person.
+- `GET /api/v1/channels/{id}/call` lists who is in a channel's call (channel members only).
+
+Not included: recording, a call longer than the browser keeps its connections, more than 8 people (that needs a media server), ringing in channels, call history, background blur and noise suppression beyond what the browser does, and calls on the native apps (there are none yet). Not tested: real networks with NAT or a TURN server (the tests run two browsers on one machine), or Safari and Firefox.

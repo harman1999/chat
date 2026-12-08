@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { realtimeClient } from "@/services";
+import { callManager, realtimeClient } from "@/services";
 import { useMessageStore } from "@/store";
 import type { ID, Message, Reaction } from "@/types";
 
@@ -82,6 +82,11 @@ export function useRealtimeBridge() {
       realtimeClient.on("notification.created", () => {
         void queryClient.invalidateQueries({ queryKey: ["notifications"] });
       }),
+
+      // Calls: who is in a channel's call, and setup messages from the other people in it.
+      realtimeClient.on<{ channelId: ID; participants: ID[] }>("call.state", ({ payload }) => callManager.onState(payload)),
+      realtimeClient.on<{ channelId: ID; from: ID; data: Record<string, unknown> }>("call.signal", ({ payload }) => void callManager.onSignal(payload)),
+      realtimeClient.on<{ code: string }>("call.error", ({ payload }) => callManager.onError(payload)),
 
       // Someone changed a board that may be open on this screen.
       realtimeClient.on<{ channelId: ID }>("board.updated", ({ payload }) => {

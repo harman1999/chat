@@ -6,10 +6,13 @@
  * publishes to Redis, and this process only decides which sockets should see
  * each event.
  */
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 import { env } from "../env";
+import { callsRepo, validSignal } from "../lib/calls";
 import { isGuest } from "../lib/guests";
+import { notificationsRepo } from "../repo/notifications";
 import { installJsonConsole } from "../lib/log";
 import { query, queryOne } from "../db/client";
 import { startDirectorySyncJob } from "../jobs/directory-sync";
@@ -34,12 +37,22 @@ interface Client {
   /** Frames received in the current second, for flood control. */
   frames: number;
   windowStart: number;
+  /** A fresh id for this connection, to tell it from the same person's other tabs in a call. */
+  socketId: string;
+  /** Channels this connection is in a call in. */
+  calls: Set<string>;
+  /** Call signalling frames this second: allowed more than other frames, as a connection sends a burst of candidates. */
+  signals: number;
+  signalWindowStart: number;
 }
 
 const clients = new Set<Client>();
 
 /** The only client frames are small typing notices; anything bigger is abuse. */
 const MAX_FRAME_BYTES = 4 * 1024;
+/** Call signalling carries session descriptions, which are bigger than a typing notice. */
+const MAX_SIGNAL_FRAME_BYTES = 24 * 1024;
+const MAX_SIGNALS_PER_SECOND = 150;
 const MAX_FRAMES_PER_SECOND = 20;
 const MAX_SOCKETS_PER_USER = 10;
 const MAX_SOCKETS_TOTAL = 5_000;
@@ -126,6 +139,64 @@ function shouldDeliver(
   return false;
 }
 
+/** Puts an event on the same Redis channel the web process uses, so it reaches every gateway process. */
+async function emit(event: string, payload: unknown, audience: { userIds?: string[]; channelId?: string }): Promise<void> {
+  await redis.publish(REALTIME_CHANNEL, JSON.stringify({ event, seq: await redis.incr("helix:seq"), emittedAt: new Date().toISOString(), payload, audience }));
+}
+
+const sendTo = (client: Client, event: string, payload: unknown) => {
+  if (client.socket.readyState === client.socket.OPEN) client.socket.send(JSON.stringify({ event, payload }));
+};
+
+/** Tells the other people in a direct message that a call started in it. Channels are not rung: they show a Join button. */
+async function notifyCallStarted(client: Client, channelId: string): Promise<void> {
+  const channel = await queryOne<{ kind: string }>(`SELECT kind FROM channels WHERE id = $1`, [channelId]);
+  if (!channel || (channel.kind !== "dm" && channel.kind !== "group_dm")) return;
+  const caller = await queryOne<{ display_name: string }>(`SELECT display_name FROM users WHERE id = $1`, [client.userId]);
+  const others = await query<{ user_id: string }>(`SELECT user_id FROM channel_members WHERE channel_id = $1 AND user_id <> $2`, [channelId, client.userId]);
+  for (const { user_id } of others) {
+    const title = `${caller?.display_name ?? "Someone"} started a call`;
+    const notification = await notificationsRepo.createNotice({ userId: user_id, actorId: client.userId, channelId, title, preview: "Open the conversation to join." });
+    await emit("notification.created", notification, { userIds: [user_id] });
+  }
+}
+
+async function leaveCall(client: Client, channelId: string): Promise<void> {
+  client.calls.delete(channelId);
+  if (await callsRepo.leave(channelId, client.userId, client.socketId)) {
+    await emit("call.state", { channelId, participants: await callsRepo.participants(channelId) }, { channelId });
+  }
+}
+
+/**
+ * Calls. A person can only join a call in a channel they are in, can only signal people in the same call,
+ * and only from the connection they joined on. Media goes between browsers; this relays small setup messages.
+ */
+async function handleCallFrame(client: Client, event: string, payload: unknown): Promise<void> {
+  const body = (payload ?? {}) as { channelId?: unknown; to?: unknown; data?: unknown };
+  const channelId = typeof body.channelId === "string" ? body.channelId : "";
+  if (!channelId) return;
+
+  if (event === "call.join") {
+    if (!client.channelIds.has(channelId)) return sendTo(client, "call.error", { channelId, code: "not_member" });
+    if (client.calls.size >= 1 && !client.calls.has(channelId)) return sendTo(client, "call.error", { channelId, code: "already_in_call" });
+    if (!(await callsRepo.join(channelId, client.userId, client.socketId))) return sendTo(client, "call.error", { channelId, code: "full" });
+    client.calls.add(channelId);
+    const participants = await callsRepo.participants(channelId);
+    await emit("call.state", { channelId, participants }, { channelId });
+    if (participants.length === 1) void notifyCallStarted(client, channelId).catch((error) => console.error("[ws] call notice failed:", String(error)));
+    return;
+  }
+  if (event === "call.leave") return leaveCall(client, channelId);
+
+  // call.signal
+  const to = typeof body.to === "string" ? body.to : "";
+  if (!to || to === client.userId || !validSignal(body.data)) return;
+  if (!client.calls.has(channelId) || !(await callsRepo.isIn(channelId, client.userId, client.socketId))) return;
+  if (!(await callsRepo.has(channelId, to))) return;
+  await emit("call.signal", { channelId, from: client.userId, data: body.data }, { userIds: [to] });
+}
+
 async function main() {
   installJsonConsole("ws");
   assertProductionConfig();
@@ -143,7 +214,7 @@ async function main() {
   const wss = new WebSocketServer({
     server: httpServer,
     // The library default is 100 MiB per frame, held in memory.
-    maxPayload: MAX_FRAME_BYTES,
+    maxPayload: MAX_SIGNAL_FRAME_BYTES,
     // Refused during the handshake, before a socket exists: a page on another
     // origin must not be able to open this connection with the visitor's cookie.
     verifyClient: (info: { origin?: string }) => originAllowed(info.origin),
@@ -195,6 +266,10 @@ async function main() {
       sessionId,
       frames: 0,
       windowStart: Date.now(),
+      socketId: randomUUID(),
+      calls: new Set(),
+      signals: 0,
+      signalWindowStart: Date.now(),
     };
     clients.add(client);
     let ready = false;
@@ -207,17 +282,39 @@ async function main() {
       // Each frame fans out through Redis, so a flood from one socket would be
       // amplified to everyone in the channel.
       const now = Date.now();
-      if (now - client.windowStart >= 1_000) {
-        client.windowStart = now;
-        client.frames = 0;
-      }
-      if (++client.frames > MAX_FRAMES_PER_SECOND) {
-        socket.close(4029, "Slow down");
-        return;
+      const text = raw.toString();
+      // Only a call signal may be bigger than a typing notice, and it has its own, larger allowance.
+      const isSignal = text.startsWith('{"event":"call.signal"');
+      if (isSignal) {
+        if (now - client.signalWindowStart >= 1_000) {
+          client.signalWindowStart = now;
+          client.signals = 0;
+        }
+        if (++client.signals > MAX_SIGNALS_PER_SECOND) {
+          socket.close(4029, "Slow down");
+          return;
+        }
+      } else {
+        if (text.length > MAX_FRAME_BYTES) {
+          socket.close(1009, "Frame too big");
+          return;
+        }
+        if (now - client.windowStart >= 1_000) {
+          client.windowStart = now;
+          client.frames = 0;
+        }
+        if (++client.frames > MAX_FRAMES_PER_SECOND) {
+          socket.close(4029, "Slow down");
+          return;
+        }
       }
       if (!ready) return; // still loading who this is; nothing to relay yet
       try {
-        const frame = JSON.parse(raw.toString()) as { event: string; payload: unknown };
+        const frame = JSON.parse(text) as { event: string; payload: unknown };
+        if (frame.event === "call.join" || frame.event === "call.leave" || frame.event === "call.signal") {
+          await handleCallFrame(client, frame.event, frame.payload);
+          return;
+        }
         // Typing is the only client-originated event, and it is relayed rather
         // than stored — the sender is taken from the session, never the frame.
         if (frame.event === "typing.started" || frame.event === "typing.stopped") {
@@ -244,6 +341,7 @@ async function main() {
     socket.on("close", async () => {
       try {
       clients.delete(client);
+      for (const channelId of [...client.calls]) await leaveCall(client, channelId).catch((error) => console.error("[ws] could not leave a call:", String(error)));
       const stillConnected = [...clients].some((other) => other.userId === userId);
       if (stillConnected) return;
 
@@ -322,8 +420,10 @@ async function main() {
         const isNamed = affected ? affected.includes(client.userId) : true;
         if (!isNamed && !shouldDeliver(client, envelope.audience ?? {})) continue;
         void channelsFor(client.userId)
-          .then((channelIds) => {
+          .then(async (channelIds) => {
             client.channelIds = channelIds;
+            // Removed from a channel: out of its call too.
+            for (const channelId of [...client.calls]) if (!channelIds.has(channelId)) await leaveCall(client, channelId);
           })
           .catch(() => undefined);
       }

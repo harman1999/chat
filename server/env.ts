@@ -23,6 +23,12 @@ export const env = {
       }
     : undefined,
   /**
+   * Servers that help browsers reach each other for calls. STUN finds a public address; people behind strict
+   * firewalls also need TURN (set TURN_URL, TURN_USERNAME and TURN_CREDENTIAL). STUN_URL defaults to Google's.
+   */
+  stunUrl: process.env.STUN_URL || "stun:stun.l.google.com:19302",
+  turn: process.env.TURN_URL ? { url: process.env.TURN_URL, username: process.env.TURN_USERNAME ?? "", credential: process.env.TURN_CREDENTIAL ?? "" } : undefined,
+  /**
    * Encrypts outgoing OAuth client secrets and tokens at rest.
    *
    * Has a development fallback so the app runs from a clean checkout, but

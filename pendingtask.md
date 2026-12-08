@@ -80,9 +80,10 @@ To do:
 - [ ] Native desktop apps (today there is only the responsive web page)
 
 ## 5. Calls
-- [ ] Voice and video calls
-- [ ] Huddles
-- [ ] Screen sharing
+_Done 2026-12-08 as a mesh of up to 8 people. Tested with two real browsers on one machine (`tests/e2e/call.spec.ts`, `tests/integration/calls.test.ts` (7), `tests/unit/call-helpers.test.ts`, 8 safety rules broken on purpose and caught). **Still to do:** try it across real networks (needs `TURN_URL` for people behind strict firewalls), Safari and Firefox, and a media server if calls of more than 8 are wanted._
+- [x] Voice and video calls — done 2026-12-08 (browser-to-browser WebRTC with signalling through the gateway; see Calls, huddles and screen sharing in the README)
+- [x] Huddles — done 2026-12-08 (the same call: one per channel or direct message, joined with a click, live "n in it" count)
+- [x] Screen sharing — done 2026-12-08 (in a call, as its own stream; `tests/e2e/call.spec.ts`)
 
 ## 6. Messaging extras
 - [x] Scheduled messages (text; files and editing a scheduled message are not done)

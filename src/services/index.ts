@@ -23,3 +23,4 @@ export { playbookService } from "./playbookService";
 export type { Playbook } from "./playbookService";
 export { workflowService } from "./workflowService";
 export type { Workflow, WorkflowAction, WorkflowRun, WorkflowTrigger } from "./workflowService";
+export { callManager, callService } from "./callService";

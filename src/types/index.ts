@@ -314,7 +314,15 @@ export type RealtimeEventName =
   /** Channel membership changed — recipients must re-read their channel list. */
   | "channel.membership"
   /** A channel's task board changed; anyone with it open should re-read it. */
-  | "board.updated";
+  | "board.updated"
+  /** Who is in a channel's call changed: `{ channelId, participants: userId[] }`. */
+  /** Sent by a client: join or leave the call in a channel. */
+  | "call.join"
+  | "call.leave"
+  | "call.state"
+  /** A call setup message from another participant, sent to one person. */
+  | "call.signal"
+  | "call.error";
 
 export interface RealtimeEnvelope<T = unknown> {
   event: RealtimeEventName;
