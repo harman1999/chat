@@ -55,10 +55,10 @@ Done:
 To do:
 - [x] Admin "Unlock account" button, "Locked" badge, and email alerts to administrators on lockout patterns — done 2026-12-04
 - [x] Single sign-on: SAML 2.0 (SP-initiated; signature, audience, issuer, recipient, timing, InResponseTo and replay checks; metadata endpoint; admin settings; tested with a forging test IdP and a real SimpleSAMLphp IdP) — done 2026-12-05
-- [ ] SAML: test against a real Okta / Entra / ADFS tenant; add provider-initiated sign-in and single logout only if needed (both are deliberately off)
+- [ ] SAML: test against a real Okta / Entra / ADFS tenant (2026-12-08: now also tested against Keycloak, an independent real IdP, in `tests/integration/saml-keycloak.test.ts`: assertion-signed, response-signed, both, RSA-SHA512, persistent name id, wrong password, wrong certificate; run with `SAML_INTEROP=1`. Still unproven: your tenant's own metadata, attribute names and encrypted assertions); add provider-initiated sign-in and single logout only if needed (both are deliberately off)
 - [x] Directory sign-in: LDAP / Active Directory (search, then bind as the person), with test buttons, auto-create, requirement, STARTTLS/ldaps with verification — done 2026-12-05
 - [x] LDAP: group→role mapping — done 2026-12-07
-- [ ] LDAP: test against a real Active Directory (nested groups are done 2026-12-07: opt-in "Include groups inside groups", walked by Helix up to 10 levels / 1000 groups, tested on OpenLDAP; only the real-AD run is left)
+- [ ] LDAP: test against a real Active Directory (2026-12-08: now also tested against Samba acting as an AD domain controller, `tests/integration/ldap-ad.test.ts`, run with `LDAP_AD=1`: short-name and email sign-in, disabled accounts, password changes, direct and nested group roles. Known limit found: a user principal name that differs from the `mail` address cannot be typed to sign in, because anything with an "@" is looked up as an email address; short names and the mail address work. Not covered: LDAPS/StartTLS against AD's own certificate, large forests, referrals; nested groups are done 2026-12-07: opt-in "Include groups inside groups", walked by Helix up to 10 levels / 1000 groups, tested on OpenLDAP; only the real-AD run is left)
 - [x] LDAP: people removed from the directory are signed out within the hour (careful background check with a safety stop; tested against a real OpenLDAP, broken on purpose and caught) — done 2026-12-07
 - [x] LDAP: sign in with a bare username (sAMAccountName), and several servers with failover
 - [x] Automatic provisioning and removal of people (SCIM 2.0, users) — done 2026-12-04
@@ -66,7 +66,7 @@ To do:
 - [x] SCIM: bulk operations — done 2026-12-07 (`POST /scim/v2/Bulk`: up to 100 operations, POST/PUT/PATCH/DELETE on `/Users` and `/Groups`, `bulkId:` references, `failOnErrors`; each operation runs the single-request code so validation, refusals and audit are unchanged; `tests/integration/scim-bulk.test.ts` (9) and `tests/unit/scim-bulk.test.ts` (6), two mutations caught)
 - [x] SCIM: more than one token (up to 5, one per provider, each named and removable alone)
 - [x] SCIM: a per-attribute mapping screen — done 2026-12-07
-- [ ] SCIM: test against a real Okta / Entra tenant (it is built to the spec and to their documented quirks, and tested with their request shapes, not with their service)
+- [ ] SCIM: test against a real Okta / Entra tenant (2026-12-08: no independent SCIM server exists to run here, so nothing new was added; Entra's validator and Okta's SCIM test suite are hosted services that need your tenant; it is built to the spec and to their documented quirks, and tested with their request shapes, not with their service)
 - [x] Passkeys (WebAuthn): passwordless sign-in and a second factor, with management in Settings — done 2026-12-04
 - [x] Passkeys: offered during the forced two-factor setup; administrators can require a passkey for everyone — done 2026-12-05
 - [x] Passkeys: switch passwords off for chosen accounts (passkey-only accounts)

@@ -1598,3 +1598,13 @@ A Capacitor shell in `mobile/` shows your server in an iOS and Android app. The 
 ## Scheduled jobs on a host without Docker
 
 When the services run under systemd (not the `backup` container of `docker-compose.prod.yml`), schedule the jobs with cron. `deploy/helix-jobs.cron` goes to `/etc/cron.d/helix-jobs` and `deploy/helix-cron.env.example` to `/etc/helix-cron.env` (mode 600; add `ALERT_WEBHOOK` and the `OFFSITE_*` values there). It runs a backup every night at 02:15, a restore drill every Sunday, and the site watch every minute. `ALERT_WEBHOOK` may hold several destinations separated by spaces or commas; each gets every alert and a dead one does not stop the others (for Discord, append `/slack` to its webhook URL). Keep at least one outside the site being watched: a Helix webhook on the site itself cannot report that the site is down. Output goes to `/var/log/helix-backup.log` and `/var/log/helix-watch.log`. Set `PG_DOCKER_CONTAINER` if Postgres runs in Docker, or `DATABASE_URL` (and install `pg_dump`) if it does not. A backup on the same disk does not survive losing the machine: set `OFFSITE_REMOTE` and `OFFSITE_AGE_RECIPIENT` and add a line for `scripts/offsite.sh` as described in "Off-site copies".
+
+## Interoperability tests (SAML and LDAP)
+
+Besides the fast tests, two slower suites check Helix against independent implementations. They start containers and are run on request:
+
+    SAML_INTEROP=1 npm run test:integration -- saml-keycloak    # Keycloak as the identity provider
+    LDAP_AD=1      npm run test:integration -- ldap-ad          # Samba as an Active Directory domain controller
+
+SAML is checked with the assertion signed, the whole response signed, both, RSA-SHA512 and an opaque name identifier, and refuses a wrong password and an untrusted certificate. LDAP is checked for sign-in by short name and by email, disabled accounts, password changes made in the domain, and roles from direct and nested groups.
+Known limit: an Active Directory user principal name that differs from the person's `mail` address cannot be typed at sign-in (anything with an "@" is looked up as an email address, so it must be the one in `mail`); use the short name or the mail address. These tests are not a substitute for one run against your own tenant.
