@@ -307,6 +307,13 @@ export const addMembersSchema = z.object({
   userIds: z.array(id).min(1).max(200),
 });
 
+export const shareChannelSchema = z.object({
+  channelId: z.string().min(1).max(100),
+  /** The address (slug) of the workspace to offer the channel to. */
+  workspace: z.string().trim().min(1).max(100),
+});
+export const answerShareSchema = z.object({ accept: z.boolean() });
+
 export const archiveSchema = z.object({ isArchived: z.boolean() });
 
 /**

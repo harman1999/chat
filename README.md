@@ -1573,3 +1573,16 @@ The "New sign-in" email (and the other security emails that list the address) ca
 - **How good it is:** city-level at best, and sometimes wrong, especially for mobile networks, company VPNs and addresses of big providers (the email says "approximate" for that reason). It is a hint for the person reading, not proof of anything. Private, loopback and reserved addresses are never looked up. A location is never stored: it is worked out when the email is written.
 - **Your own database:** any MaxMind DB file with `city`, `subdivisions` and `country` names in English works (for example MaxMind's GeoLite2-City, which needs a free MaxMind account); point `GEOIP_DB` at it.
 - Helix reads the file with its own small reader (`server/lib/mmdb.ts`), so there is no extra package to install.
+
+## Shared channels between workspaces
+
+A channel of one workspace (the *host*) can be opened to another workspace (the *partner*) on the same server. Both sides must agree, and either can end it.
+
+- The host's administrator (`p_admin_settings`) offers a public or private channel: `POST /api/v1/shared-channels {channelId, workspace: "<partner slug>"}`. Direct messages cannot be shared.
+- The partner's administrator accepts or declines: `PATCH /api/v1/shared-channels/:id {accept}`. Until then nothing opens.
+- Once accepted, a member of the channel on either side adds **their own** workspace's people (`POST /channels/:id/members`); nobody can add or remove people of the other workspace. The partner's administrator may place the first of its own people without being in the channel.
+- The partner's people see the channel in their own sidebar data (`external: true`, `sharedWith`), read and post as themselves, and see each other's names. Archiving the channel stays with the host.
+- Either administrator ends it with `DELETE /api/v1/shared-channels/:id` (or the host withdraws an unanswered offer). The partner's people are removed at once and told over the gateway; the host keeps every message. The offer can be made again later.
+- Offering, accepting, declining and ending are written to each administrator's audit log.
+
+Limits: `@mentions` resolve within the sender's own workspace only, so you cannot mention someone from the other side by username; there is no admin screen yet (API only); the channel's board, workflows and playbooks belong to the host.

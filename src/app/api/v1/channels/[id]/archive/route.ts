@@ -21,6 +21,8 @@ export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id:
     return problem(409, "not_archivable", "Direct messages cannot be archived");
   }
 
+  if (channel.external) return problem(403, "external_channel", "Only the workspace that owns a shared channel can archive it");
+
   const { isArchived } = await parseBody(request, archiveSchema);
   await channelsRepo.setArchived(id, isArchived);
 

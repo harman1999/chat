@@ -4,6 +4,7 @@ import { publish } from "@server/lib/events";
 import { requirePermission } from "@server/lib/permissions";
 import { ForbiddenError, requireSession } from "@server/lib/session";
 import { channelsRepo } from "@server/repo/channels";
+import { usersRepo } from "@server/repo/users";
 
 type Ctx = { params: Promise<{ id: string; userId: string }> };
 
@@ -21,6 +22,10 @@ export const DELETE = handler(async (request: Request, ctx: Ctx) => {
   }
 
   const channel = await channelsRepo.get(id, user.id, workspaceId);
+  // Across a share each side manages its own people: nobody removes someone from the other workspace.
+  if (target !== user.id && channel?.external === true && !(await usersRepo.get(target, workspaceId))) {
+    return problem(404, "not_found", "That person is not in this channel");
+  }
   if (!(await channelsRepo.removeMember(id, target))) {
     return problem(404, "not_found", "That person is not in this channel");
   }

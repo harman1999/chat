@@ -166,6 +166,10 @@ export interface Channel {
   participantIds?: ID[];
   /** The team this channel belongs to, if any. */
   teamId: ID | null;
+  /** On a shared channel: true when it belongs to another workspace, false when this workspace is the host. */
+  external?: boolean;
+  /** The other workspaces in on a shared channel (never this viewer's own). */
+  sharedWith?: string[];
 }
 
 /** A named group of people inside the workspace, with channels of its own. */

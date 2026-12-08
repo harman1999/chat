@@ -92,7 +92,7 @@ _Done 2026-12-08 as a mesh of up to 8 people. Tested with two real browsers on o
 - [x] Link previews (title and description, fetched by the server; no images and no per-message dismiss yet)
 - [x] Sidebar categories (personal; menus rather than drag and drop)
 - [x] Guest accounts (made by an administrator; limited to their channels and the people in them; no invite link or expiry yet)
-- [ ] External shared channels
+- [x] External shared channels — API done (offer, accept/decline, end; each side adds only its own people). No admin screen yet: see README "Shared channels between workspaces".
 
 ## 7. Beyond chat
 - [x] Workflow builder — first version done 2026-12-08 (when a message has a word, or a board card is moved to a column → post a message / add a card, up to 5 steps, with templates; run as the person who made it; no loops, rate-capped, run history; admin screen; `tests/unit/workflows.test.ts` (5), `tests/integration/workflows.test.ts` (7), `tests/e2e/workflow.spec.ts` (2); three safety guards broken on purpose and caught; README → Workflows). Not done: editing a saved workflow, schedule/new-member/reaction/webhook triggers, conditions, outside-service steps
