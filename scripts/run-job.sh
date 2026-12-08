@@ -20,10 +20,16 @@ notify() {
   [ -n "${ALERT_WEBHOOK:-}" ] || return 0
   # Quotes and backslashes would break the JSON; the text is ours, so just drop them.
   TEXT=$(printf '%s' "$1" | tr -d '"\\' | tr '\n' ' ')
-  wget -q -O /dev/null -T 15 --header 'Content-Type: application/json' \
-    --post-data "{\"text\":\"$TEXT\"}" "$ALERT_WEBHOOK" 2>/dev/null \
-    || curl -fsS -m 15 -H 'Content-Type: application/json' -d "{\"text\":\"$TEXT\"}" "$ALERT_WEBHOOK" >/dev/null 2>&1 \
-    || printf 'run-job: could not deliver the alert to the webhook\n' >&2
+  # ALERT_WEBHOOK may hold several destinations, separated by spaces or commas; each is tried on its own, so a dead
+  # one never stops the others. (For Discord, append /slack to its webhook URL: it then accepts this format.)
+  set -f
+  for URL in $(printf '%s' "$ALERT_WEBHOOK" | tr ',' ' '); do
+    wget -q -O /dev/null -T 15 --header 'Content-Type: application/json' \
+      --post-data "{\"text\":\"$TEXT\"}" "$URL" 2>/dev/null \
+      || curl -fsS -m 15 -H 'Content-Type: application/json' -d "{\"text\":\"$TEXT\"}" "$URL" >/dev/null 2>&1 \
+      || printf '%s: could not deliver the alert to %s\n' "$(basename "$0")" "$(printf '%s' "$URL" | cut -d/ -f1-3)" >&2
+  done
+  set +f
 }
 
 OUT=$(mktemp)

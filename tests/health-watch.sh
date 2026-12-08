@@ -26,7 +26,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.reply(200, f'# TYPE helix_ratelimit_unavailable_total counter\nhelix_ratelimit_unavailable_total{{label="a"}} {read("limit")}\nhelix_ratelimit_unavailable_total{{label="b"}} 1\nhelix_ratelimit_rejected_total{{label="x"}} 999\n'.encode())
         self.reply(404)
     def do_POST(self):
-        n = int(self.headers.get("Content-Length", 0)); open(f"{work}/hooks", "a").write(self.rfile.read(n).decode() + "\n"); self.reply(200)
+        n = int(self.headers.get("Content-Length", 0)); open(f"{work}/hooks", "a").write(self.path + " " + self.rfile.read(n).decode() + "\n"); self.reply(200)
 http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 PY
 SERVER=$!
@@ -80,5 +80,29 @@ wget -q -O /dev/null --header "Authorization: Bearer wrong" "http://127.0.0.1:$P
 unset METRICS_TOKEN; rm -rf "$WORK/state"; echo 100 > "$WORK/limit"; run && run && pass "without METRICS_TOKEN the counters are skipped" || fail "counters skipped without a token"
 
 kill $SERVER 2>/dev/null
+# Several destinations: each gets the alert, and a dead one does not stop the others. (Its own receiver: it
+# records the path of every post.)
+RPORT=$((40000 + RANDOM % 20000)); : > "$WORK/received"
+python3 - "$WORK" "$RPORT" <<'PY' &
+import sys, http.server
+work, port = sys.argv[1], int(sys.argv[2])
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0)); open(f"{work}/received", "a").write(self.path + " " + self.rfile.read(n).decode() + "\n")
+        self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers()
+http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+PY
+RECEIVER=$!
+for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/$RPORT) 2>/dev/null && break; sleep 0.1; done
+rm -rf "$WORK/state"; echo 503 > "$WORK/ready"; echo 200 > "$WORK/gateway"
+SAVED_HOOK=$ALERT_WEBHOOK
+export ALERT_WEBHOOK="http://127.0.0.1:9/dead, http://127.0.0.1:$RPORT/hook2 http://127.0.0.1:$RPORT/hook3"
+run; run; run
+grep -q "^/hook2 .*PROBLEM" "$WORK/received" && grep -q "^/hook3 .*PROBLEM" "$WORK/received" && pass "an alert goes to every destination (comma or space separated), even after a dead one" || fail "alert goes to every destination"
+grep -q "could not deliver the alert to http://127.0.0.1:9" "$WORK/out" && pass "and the dead one is named in the log" || fail "dead destination is named"
+export ALERT_WEBHOOK=$SAVED_HOOK; kill $RECEIVER 2>/dev/null
+
 echo
 [ $FAILED -eq 0 ] && echo "health-watch: ALL PASSED" || { echo "health-watch: $FAILED FAILED"; exit 1; }
+
