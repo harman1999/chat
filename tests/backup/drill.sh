@@ -33,10 +33,16 @@ trap cleanup EXIT
 docker rm -f "$NAME" >/dev/null 2>&1
 docker run -d --name "$NAME" -e POSTGRES_USER=helix -e POSTGRES_PASSWORD=drillpw -e POSTGRES_DB=helix \
   -p "$PORT:5432" postgres:16-alpine >/dev/null || { echo "could not start Postgres"; exit 1; }
-for _ in $(seq 1 40); do
-  docker exec "$NAME" pg_isready -U helix -d helix >/dev/null 2>&1 && break
+# The image starts a temporary server (socket only) to set itself up, then restarts as the real one. A
+# check over the socket can pass against the temporary one and the next command then meets the restart, so
+# ask over TCP, which only the real server answers, and want it three times running.
+OK=0
+for _ in $(seq 1 90); do
+  if docker exec "$NAME" pg_isready -h 127.0.0.1 -U helix -d helix >/dev/null 2>&1; then OK=$((OK + 1)); else OK=0; fi
+  [ "$OK" -ge 3 ] && break
   sleep 1
 done
+[ "$OK" -ge 3 ] || { echo "Postgres did not become ready"; exit 1; }
 
 export DATABASE_URL="postgresql://helix:drillpw@localhost:$PORT/helix"
 export REDIS_URL="redis://localhost:1"        # never contacted by migrate/bootstrap
