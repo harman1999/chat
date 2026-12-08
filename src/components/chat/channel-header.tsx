@@ -115,6 +115,12 @@ export function ChannelHeader({ conversation }: { conversation: Channel }) {
             {isChannel && <Glyph className="size-4 shrink-0 text-fg-subtle" aria-hidden />}
             <span className="truncate">{conversation.name}</span>
           </h1>
+          {conversation.sharedWith && conversation.sharedWith.length > 0 && (
+            <span className="shrink-0 rounded bg-surface-sunken px-1.5 py-0.5 text-xs text-fg-muted" data-testid="shared-badge"
+              title={`Shared with ${conversation.sharedWith.join(", ")}`}>
+              {conversation.external ? `External · ${conversation.sharedWith[0]}` : `Shared · ${conversation.sharedWith.join(", ")}`}
+            </span>
+          )}
 
           <Hint label={isFavorite ? "Remove from favourites" : "Add to favourites"}>
             <button

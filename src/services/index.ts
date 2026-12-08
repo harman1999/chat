@@ -21,6 +21,8 @@ export { boardService } from "./boardService";
 export type { BoardCard, BoardColumn, CardComment } from "./boardService";
 export { playbookService } from "./playbookService";
 export type { Playbook } from "./playbookService";
+export { sharedChannelService } from "./sharedChannelService";
+export type { ChannelShare } from "./sharedChannelService";
 export { workflowService } from "./workflowService";
 export type { Workflow, WorkflowAction, WorkflowRun, WorkflowTrigger } from "./workflowService";
 export { callManager, callService } from "./callService";

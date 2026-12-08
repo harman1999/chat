@@ -1585,4 +1585,4 @@ A channel of one workspace (the *host*) can be opened to another workspace (the 
 - Either administrator ends it with `DELETE /api/v1/shared-channels/:id` (or the host withdraws an unanswered offer). The partner's people are removed at once and told over the gateway; the host keeps every message. The offer can be made again later.
 - Offering, accepting, declining and ending are written to each administrator's audit log.
 
-Limits: `@mentions` resolve within the sender's own workspace only, so you cannot mention someone from the other side by username; there is no admin screen yet (API only); the channel's board, workflows and playbooks belong to the host.
+Manage it in Administration → System → Shared channels (offer, accept, decline, end); a shared channel shows an "External · <host>" or "Shared · <partner>" badge in its header. Limits: `@mentions` resolve within the sender's own workspace only, so you cannot mention someone from the other side by username; the channel's board, workflows and playbooks belong to the host.
