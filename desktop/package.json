@@ -1,0 +1,24 @@
+{
+  "name": "helix-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Helix desktop app: the web app in its own window",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.example.helix",
+    "productName": "Helix",
+    "files": ["main.mjs", "policy.mjs", "app-config.json", "package.json"],
+    "mac": { "category": "public.app-category.business", "hardenedRuntime": true },
+    "win": { "target": ["nsis"] },
+    "linux": { "target": ["AppImage", "deb"], "category": "Network" }
+  }
+}

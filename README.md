@@ -1586,3 +1586,7 @@ A channel of one workspace (the *host*) can be opened to another workspace (the 
 - Offering, accepting, declining and ending are written to each administrator's audit log.
 
 Manage it in Administration → System → Shared channels (offer, accept, decline, end); a shared channel shows an "External · <host>" or "Shared · <partner>" badge in its header. Limits: `@mentions` resolve within the sender's own workspace only, so you cannot mention someone from the other side by username; the channel's board, workflows and playbooks belong to the host.
+
+## Desktop app
+
+A thin Electron shell in `desktop/` shows your server in a window of its own, with an unread badge, one instance only, and links opening in the system browser. The page runs sandboxed from your server as in a browser; only `https` servers (and localhost for testing), a few permissions (camera, microphone, notifications, screen share via the system picker) and navigation within your own server are allowed. The rules are in `desktop/policy.mjs` and tested in `tests/unit/desktop-policy.test.ts`. Run and build instructions, and what is still needed (signing certificates, auto-update), are in `desktop/README.md`. The shell has not been run on a real desktop yet.

@@ -77,7 +77,7 @@ To do:
 ## 4. Apps
 - [x] Installable web app (PWA): app icon, full-screen, offline page, and Web Push notifications for mentions and direct messages — done 2026-12-05 (README → Phones and the installable app)
 - [ ] Native mobile apps (App Store / Google Play listings: wrap the web app with Capacitor, or build native)
-- [ ] Native desktop apps (today there is only the responsive web page)
+- [ ] Native desktop apps — scaffold done 2026-12-08 (`desktop/`, Electron: its own window, unread badge, links open in the browser, calls and screen share, sandboxed; the security rules are unit-tested). Not yet run on a real desktop or built into installers: that needs Electron installed on a machine with a display, plus your signing certificates (macOS notarisation, Windows) and, if wanted, auto-update. See `desktop/README.md`.
 
 ## 5. Calls
 _Done 2026-12-08 as a mesh of up to 8 people. Tested with two real browsers on one machine (`tests/e2e/call.spec.ts`, `tests/integration/calls.test.ts` (7), `tests/unit/call-helpers.test.ts`, 8 safety rules broken on purpose and caught). **Still to do:** try it across real networks (needs `TURN_URL` for people behind strict firewalls), Safari and Firefox, and a media server if calls of more than 8 are wanted._

@@ -1,0 +1,15 @@
+# Helix desktop
+
+The web app in a window of its own. It is a thin shell: the page runs sandboxed from your server exactly as in a browser (no Node, no file access), so every server-side rule still applies and updates arrive with the server.
+
+Run against a server:
+
+    cd desktop && npm install && HELIX_URL=https://chat.example.com npm start
+
+Build installers (needs the signing certificates for your platforms, which are not in this repository):
+
+    echo '{"url":"https://chat.example.com"}' > app-config.json
+    npm run dist
+
+What it does beyond a tab: one window only, an unread badge from the page title, links to other sites open in the system browser, the camera, microphone and the system screen-share picker work for calls. What it refuses: any address that is not `https` (except localhost for testing), any permission other than the few above, and any navigation away from your server.
+Not done here: code signing and notarisation (macOS), a Windows certificate, auto-update — each needs an account or certificate of yours.
