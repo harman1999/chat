@@ -1,0 +1,9 @@
+# Helix scheduled jobs. Settings come from /etc/helix-cron.env (mode 600).
+SHELL=/bin/sh
+PATH=/usr/local/bin:/usr/bin:/bin
+# Backup every night at 02:15 (a failure is logged, and sent to ALERT_WEBHOOK once that is set).
+15 2 * * * root . /etc/helix-cron.env; cd /var/www/chat && sh scripts/run-job.sh backup sh scripts/backup.sh >> /var/log/helix-backup.log 2>&1
+# Prove a backup restores, every Sunday at 03:30.
+30 3 * * 0 root . /etc/helix-cron.env; cd /var/www/chat && sh scripts/run-job.sh restore-drill sh scripts/restore.sh --drill >> /var/log/helix-backup.log 2>&1
+# Watch the site every minute; it speaks only after three problems in a row.
+* * * * * root . /etc/helix-cron.env; cd /var/www/chat && sh scripts/health-watch.sh >> /var/log/helix-watch.log 2>&1
