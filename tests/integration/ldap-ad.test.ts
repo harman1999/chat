@@ -77,8 +77,6 @@ describe.skipIf(!ON)("LDAP with Active Directory (Samba)", () => {
   });
 
   it("signs a person in by short name and by email — and only with the right password", async () => {
-    // (A user principal name that differs from the person's mail address cannot be used: anything with an "@" is looked up as
-    // an email address, so it must be the one the directory reports in `mail`. Known limit, noted in the README.)
     await configure();
     const who = await person();
     for (const name of [who.account, who.user.email]) {
@@ -89,6 +87,21 @@ describe.skipIf(!ON)("LDAP with Active Directory (Samba)", () => {
     expect((await login(who.account, `${who.password}x`)).status).toBe(401);
     expect((await login(who.account.toUpperCase(), who.password)).status, "AD names are not case-sensitive").toBe(200);
   });
+
+  it("signs a person in by their user principal name even when it differs from their mail address", async () => {
+    await configure();
+    const who = await person();
+    const upn = `${who.account}@helix.test`;
+    expect(upn.toLowerCase()).not.toBe(who.user.email.toLowerCase());
+    const ok = await login(upn, who.password);
+    expect(ok.status, JSON.stringify(ok.data)).toBe(200);
+    expect(JSON.stringify(ok.data).toLowerCase()).toContain(who.user.email.toLowerCase());
+    expect((await login(upn, `${who.password}x`)).status, "the wrong password").toBe(401);
+    // A principal name for someone with no account here gets nothing (the directory vouches, but nothing makes them an account).
+    tool("user", "create", `${who.account}z`, strongPassword(), "--mail-address", `nobody-${who.account}@test.helix.invalid`);
+    made.push(`${who.account}z`);
+    expect((await login(`${who.account}z@helix.test`, who.password)).status).toBe(401);
+  }, 60_000);
 
   it("refuses an account that the domain has disabled, and lets it back in when it is enabled again", async () => {
     await configure();

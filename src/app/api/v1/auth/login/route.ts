@@ -127,7 +127,10 @@ export const POST = handler(async (request: Request) => {
   // Someone the directory vouches for but Helix has not met: where the workspace says so,
   // they get an account (as a Member) the first time they sign in.
   const metWorkspaces = new Set(candidates.map((row) => row.workspace_id));
-  for (const directory of await ldapRepo.autoCreateTargets(body.workspace, bareUsername)) {
+  // A name with an "@" that matches no account here may still be one the directory knows (an Active Directory user
+  // principal name that differs from the person's mail address), so it is asked like a bare username: it vouches only
+  // with the right password, and the person must already have an account (or the workspace makes them one).
+  for (const directory of await ldapRepo.autoCreateTargets(body.workspace, bareUsername || candidates.length === 0)) {
     if (metWorkspaces.has(directory.workspaceId) || matches.length > 0) continue;
     // The same wrong-password allowance as above: people the directory knows but Helix does not
     // are just as open to being locked out of the company by a flood of attempts.
