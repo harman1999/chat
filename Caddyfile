@@ -6,6 +6,9 @@
 # 80 and 443 must be reachable from the internet. `localhost` gives a locally
 # trusted certificate for trying it out.
 #
+# One server: leave WEB_UPSTREAMS and WS_UPSTREAMS unset. Several: list them, separated by spaces (README →
+# Several servers), e.g. WEB_UPSTREAMS="10.0.0.11:3000 10.0.0.12:3000".
+#
 # Exactly one proxy sits in front of the app, so TRUSTED_PROXY_HOPS is 1. Caddy
 # throws away any X-Forwarded-For a client sends and writes the address it really
 # saw, which is what lets the app trust the last entry.
@@ -40,11 +43,25 @@
 	# The live connection (WebSocket). NEXT_PUBLIC_WS_URL is wss://<domain>/ws.
 	@socket path /ws /ws/*
 	handle @socket {
-		reverse_proxy ws:3101
+		reverse_proxy {$WS_UPSTREAMS:ws:3101} {
+			lb_policy least_conn
+			# More than one gateway: ones that stop answering /health are skipped.
+			health_uri /health
+			health_interval 10s
+			fail_duration 30s
+		}
 	}
 
 	handle {
-		reverse_proxy web:3000
+		reverse_proxy {$WEB_UPSTREAMS:web:3000} {
+			lb_policy least_conn
+			# More than one web server: one that fails its health check, or that cannot be reached, is skipped
+			# (and the request is tried on another for up to 3 seconds).
+			health_uri /api/v1/health
+			health_interval 10s
+			fail_duration 30s
+			lb_try_duration 3s
+		}
 	}
 
 	# The app sets its own security headers; these only drop the server banner.

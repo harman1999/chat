@@ -1540,3 +1540,25 @@ How it works: browsers connect directly to each other (WebRTC), so sound and pic
 - `GET /api/v1/channels/{id}/call` lists who is in a channel's call (channel members only).
 
 Not included: recording, a call longer than the browser keeps its connections, more than 8 people (that needs a media server), ringing in channels, call history, background blur and noise suppression beyond what the browser does, and calls on the native apps (there are none yet). Not tested: real networks with NAT or a TURN server (the tests run two browsers on one machine), or Safari and Firefox.
+
+## Several servers
+
+One web process and one gateway handle about 650 requests a second (measured). To go beyond that, or to keep running when one machine fails, run more than one of each behind the proxy. Everything that has to be shared already is: **one Postgres, one Redis, and file storage in S3.**
+
+What is safe to run more than once, and how (all tested with a second real gateway, `tests/integration/multi-gateway.test.ts`):
+
+- **Live events** go through Redis, so a message, typing notice, call setup message or notification reaches people on every gateway; people can be on different gateways.
+- **Presence** is counted across gateways (`helix:conns:<person>` in Redis): someone is shown offline only when their last connection, on any gateway, has closed. A gateway that dies leaves its people marked online for up to two minutes at most.
+- **Calls:** the roster is in Redis; a person who joins from another gateway takes over from the first.
+- **Background jobs** (retention, the directory check) take a Redis lock, so only one server does each round; scheduled messages and reminders are claimed in the database (`FOR UPDATE SKIP LOCKED`), so each is sent once.
+- **Sessions, sign-in state, rate limits and lockouts** are in Redis or Postgres. Each server keeps its own metrics, so scrape every one (`/api/v1/admin/metrics/prometheus`) and add them up.
+
+**Set up:**
+
+1. Store files in S3 (README → File storage on S3) and set `MULTI_SERVER=true` on every server. With it set, a server **refuses to start** if `S3_BUCKET` and its keys are not set, because a file saved on one server's disk would be missing on the others.
+2. Give every server the same `.env` (same `ENCRYPTION_SECRET`, `DATABASE_URL`, `REDIS_URL`, `PUBLIC_URL`).
+3. Run the migrations once, from one machine.
+4. Point the proxy at all of them. With the supplied Caddy, set `WEB_UPSTREAMS` and `WS_UPSTREAMS` to space-separated `host:port` lists, for example `WEB_UPSTREAMS="10.0.0.11:3000 10.0.0.12:3000"` and `WS_UPSTREAMS="10.0.0.11:3101 10.0.0.12:3101"`. Requests go to the server with the fewest open connections; a server that fails its health check (`/api/v1/health`, `/health`) or cannot be reached is skipped and the request is tried on another. No "sticky" sessions are needed.
+5. Keep `TRUSTED_PROXY_HOPS` at the number of proxies in front. If the proxy itself is several machines behind a load balancer, set it to match.
+
+Not covered, and still a single point of failure: **Postgres and Redis.** Use your provider's replicated or managed versions (with failover) to remove them. If Redis is down, live updates, sessions and rate limits stop, and the app tells people so. The proxy is also one machine unless you run several behind a load balancer of your own. Not tested: more than two gateways, or more than one web server (the web tier keeps no state of its own, but only the gateway was run twice in the tests).

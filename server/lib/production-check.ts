@@ -35,6 +35,12 @@ export function productionConfigProblems(env: NodeJS.ProcessEnv = process.env): 
   if (!env.PUBLIC_URL) problems.push("PUBLIC_URL is not set (it is used for webhook URLs, invite links, emailed links and single sign-on).");
   else if (!/^https:\/\//i.test(env.PUBLIC_URL)) problems.push("PUBLIC_URL must be an https:// address in production.");
 
+  // Several servers share one database and one Redis, but not a disk: a file saved on one would not exist on the others.
+  if (/^(true|1|yes)$/i.test(env.MULTI_SERVER ?? "")) {
+    if (!env.S3_BUCKET) problems.push("MULTI_SERVER is on but S3_BUCKET is not set: uploaded files would be saved on one server's disk and missing on the others. Store files in S3 (see README → File storage on S3).");
+    else if (!env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY) problems.push("MULTI_SERVER is on and S3_BUCKET is set, but S3_ACCESS_KEY_ID or S3_SECRET_ACCESS_KEY is missing.");
+  }
+
   return problems;
 }
 

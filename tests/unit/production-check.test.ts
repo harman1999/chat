@@ -15,6 +15,13 @@ describe("production start-up check", () => {
     expect(() => assertProductionConfig(good)).not.toThrow();
   });
 
+  it("with several servers, requires shared file storage", () => {
+    expect(productionConfigProblems({ ...good, MULTI_SERVER: "true" })).toEqual([expect.stringMatching(/S3_BUCKET is not set/)]);
+    expect(productionConfigProblems({ ...good, MULTI_SERVER: "true", S3_BUCKET: "b" })).toEqual([expect.stringMatching(/S3_ACCESS_KEY_ID or S3_SECRET_ACCESS_KEY/)]);
+    expect(productionConfigProblems({ ...good, MULTI_SERVER: "true", S3_BUCKET: "b", S3_ACCESS_KEY_ID: "k", S3_SECRET_ACCESS_KEY: "s" })).toEqual([]);
+    expect(productionConfigProblems({ ...good, MULTI_SERVER: "false" })).toEqual([]); // one server: local disk is fine
+  });
+
   it("checks the old secrets kept for key rotation", () => {
     const old = "0ld-s3cret-0ld-s3cret-0ld-s3cret-0001";
     expect(productionConfigProblems({ ...good, ENCRYPTION_SECRET_PREVIOUS: old })).toEqual([]);

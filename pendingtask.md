@@ -102,7 +102,7 @@ _Done 2026-12-08 as a mesh of up to 8 people. Tested with two real browsers on o
 ## 8. Enterprise
 - [x] Compliance export
 - [x] Legal hold
-- [ ] Multi-server setup (high availability; today it is one web process and one gateway, ~650 requests/s measured)
+- [x] Multi-server setup — done 2026-12-08, with limits (several web servers and gateways behind the proxy; fixed a real bug on the way: a gateway marked someone offline while they were still connected to another; `MULTI_SERVER` refuses to start without S3; Caddy load-balances `WEB_UPSTREAMS`/`WS_UPSTREAMS` with health checks; `tests/integration/multi-gateway.test.ts` (4, a second real gateway process), two guards broken on purpose and caught; README → Several servers). **Not done:** Postgres and Redis are still single instances (use managed/replicated ones), and only two gateways were tested, not several web servers
 - [x] Data-loss-prevention tools
 
 ## 9. Other done work

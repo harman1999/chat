@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 import { env } from "../env";
 import { callsRepo, validSignal } from "../lib/calls";
+import { connectionAlive, connectionClosed } from "../lib/connections";
 import { isGuest } from "../lib/guests";
 import { notificationsRepo } from "../repo/notifications";
 import { installJsonConsole } from "../lib/log";
@@ -342,7 +343,9 @@ async function main() {
       try {
       clients.delete(client);
       for (const channelId of [...client.calls]) await leaveCall(client, channelId).catch((error) => console.error("[ws] could not leave a call:", String(error)));
-      const stillConnected = [...clients].some((other) => other.userId === userId);
+      // Still connected to this gateway or to another one: not offline.
+      const elsewhere = await connectionClosed(userId, client.socketId); // always: this connection's own entry must go
+      const stillConnected = [...clients].some((other) => other.userId === userId) || elsewhere > 0;
       if (stillConnected) return;
 
       await redis.del(presenceKey(userId));
@@ -373,6 +376,7 @@ async function main() {
       // leave them shown as online with nobody connected.
       if (socket.readyState !== socket.OPEN) return;
       ready = true;
+      await connectionAlive(userId, client.socketId);
 
       await redis.set(presenceKey(userId), "online", "EX", 120);
       await query(`UPDATE users SET presence = 'online', last_active_at = now() WHERE id = $1`, [userId]);
@@ -446,6 +450,7 @@ async function main() {
       }
       client.isAlive = false;
       client.socket.ping();
+      void connectionAlive(client.userId, client.socketId).catch(() => undefined);
       // Signing out, a password change or a deactivation ends the session; the
       // socket it opened must end too, not keep receiving messages.
       void sessionUser(client.sessionId)
