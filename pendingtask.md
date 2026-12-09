@@ -18,7 +18,7 @@ Production now runs everything up to the shared-channels screen (migrations 0034
 - [x] **Old Spaces key `DO8014…` deleted** (confirmed 2026-12-08: it now answers 403 InvalidAccessKeyId). The new key (`DO801WAN…`) is in the production `.env` (the two key lines were briefly commented out by hand and restored; with `S3_BUCKET` set and no keys the app cannot load its storage, so never comment only the keys). Verified by `check-s3` and a restart. Still open: try one real upload in a channel; the new key's secret was pasted into chat, so rotate it again later and prefer a key limited to the one bucket. The new key (`DO801WAN…`) is in the production `.env` since 2026-12-08 (verified: write, read, delete; services restarted), and the old key appears nowhere else on this host. The new key's secret was pasted into chat too, so rotate it again later and prefer a key limited to the one bucket. (SMTP was replaced 2026-12-08, see above.) (pasted into chat before 2026-12-08), whether or not you use them again.
 - [ ] **Run the desktop shell once on a real desktop** (`cd desktop && npm install && HELIX_URL=... npm start`) and report what you see; nothing in `desktop/` or `mobile/` has been run on a device yet.
 
-- [x] **Administrator could sign in as the Owner through a provider** — fixed 2026-12-09: the owner signs in with a password only (no directory/SSO for the owner). See `docs/security-audit.md`.
+- [x] **Administrator could sign in as the Owner through a provider** — fixed and deployed 2026-12-09 (with the other review fixes, migration 0041): the owner signs in with a password only (no directory/SSO for the owner). See `docs/security-audit.md`.
 
 ## 1. Before real users (production readiness)
 
