@@ -59,6 +59,14 @@ rm -rf "$PUSH_DIR" && mkdir -p "$PUSH_DIR"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$PUSH_DIR/key.pem" -out "$PUSH_DIR/cert.pem" -days 2 \
   -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" >/dev/null 2>&1
 export NODE_EXTRA_CA_CERTS="$PWD/$PUSH_DIR/cert.pem" PUSH_EXTRA_HOSTS=localhost TEST_PUSH_DIR="$PWD/$PUSH_DIR" TEST_PUSH_PORT=13443
+# Notifications to the native phone apps go through Firebase: the app is pointed at a stand-in the tests start
+# (tests/integration/fake-fcm.ts) and given a throwaway service-account key.
+openssl genrsa -out "$PUSH_DIR/fcm-key.pem" 2048 >/dev/null 2>&1
+openssl pkcs8 -topk8 -nocrypt -in "$PUSH_DIR/fcm-key.pem" -out "$PUSH_DIR/fcm-key-pkcs8.pem" >/dev/null 2>&1
+node -e 'const fs=require("fs");const d=process.argv[1];fs.writeFileSync(d+"/fcm-account.json",JSON.stringify({project_id:"helix-test",client_email:"push@helix-test.iam.gserviceaccount.com",private_key:fs.readFileSync(d+"/fcm-key-pkcs8.pem","utf8")}))' "$PUSH_DIR"
+export FCM_SERVICE_ACCOUNT_FILE="$PWD/$PUSH_DIR/fcm-account.json" FCM_API_BASE=http://127.0.0.1:13444 FCM_TOKEN_URL=http://127.0.0.1:13444/token TEST_FCM_PORT=13444
+export TEST_FCM_PUBLIC_KEY="$PWD/$PUSH_DIR/fcm-pub.pem"
+openssl rsa -in "$PUSH_DIR/fcm-key.pem" -pubout -out "$PUSH_DIR/fcm-pub.pem" >/dev/null 2>&1
 export WS_PORT=3399
 # The gateway's log, which the gateway tests read to be sure it never crashed.
 export TEST_WS_LOG="$PWD/.next-test-ws.log"

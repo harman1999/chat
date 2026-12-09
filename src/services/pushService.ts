@@ -35,6 +35,17 @@ export const pushService = {
     await request<void>("/users/me/push", { method: "DELETE", body: { endpoint } });
   },
 
+  /** The native phone app hands over its Firebase token (see src/lib/native-push.ts). */
+  async addNative(device: { platform: "android" | "ios"; token: string }): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return;
+    await request("/users/me/devices", { method: "POST", body: device });
+  },
+
+  async removeNative(token: string): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return;
+    await request<void>("/users/me/devices", { method: "DELETE", body: { token } });
+  },
+
   async test(): Promise<{ sent: number }> {
     if (USE_MOCK_TRANSPORT) throw new Error("Notifications need the real server.");
     return request<{ sent: number }>("/users/me/push/test", { method: "POST" });

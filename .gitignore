@@ -102,3 +102,5 @@ Thumbs.db
 /.geoip/
 /.tmp-test-geoip/
 /desktop/node_modules
+/desktop/dist
+/desktop/app-config.json

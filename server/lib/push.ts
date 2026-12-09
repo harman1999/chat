@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { env } from "../env";
 import { query, queryOne } from "../db/client";
 import { log } from "./log";
+import { fcmConfigured, sendFcm } from "./fcm";
 import { increment } from "./metrics";
 import { decryptSecret, encryptSecret } from "./secrets";
 
@@ -116,6 +117,7 @@ export async function sendPush(userIds: string[], payload: PushPayload): Promise
   const result = { sent: 0, removed: 0 };
   try {
     if (userIds.length === 0) return result;
+    await sendToPhoneApps(userIds, payload, result);
     const rows = await query<Row>(`SELECT id, endpoint, p256dh, auth, failures FROM push_subscriptions WHERE user_id = ANY($1::text[])`, [userIds]);
     if (rows.length === 0) return result;
     const keys = await vapidKeys();
@@ -159,6 +161,27 @@ export async function sendPush(userIds: string[], payload: PushPayload): Promise
     log.error("[push] sending failed", { err: String(error) });
   }
   return result;
+}
+
+/** The native phone apps' devices (through Firebase), when that is set up. */
+async function sendToPhoneApps(userIds: string[], payload: PushPayload, result: { sent: number; removed: number }): Promise<void> {
+  if (!fcmConfigured()) return;
+  const devices = await query<{ id: string; token: string; failures: number }>(`SELECT id, token, failures FROM device_tokens WHERE user_id = ANY($1::text[])`, [userIds]);
+  const message = { title: payload.title.slice(0, 120), body: payload.body.slice(0, 300), url: payload.url, tag: payload.tag };
+  await Promise.all(devices.map(async (device) => {
+    const sent = await sendFcm(device.token, message);
+    if (sent.ok) {
+      result.sent++;
+      increment("push.sent");
+      await query(`UPDATE device_tokens SET failures = 0, last_sent_at = now() WHERE id = $1`, [device.id]);
+    } else if (sent.gone || device.failures + 1 >= MAX_FAILURES) {
+      await query(`DELETE FROM device_tokens WHERE id = $1`, [device.id]);
+      result.removed++;
+    } else {
+      increment("push.failed", String(sent.status ?? "network"));
+      await query(`UPDATE device_tokens SET failures = failures + 1 WHERE id = $1`, [device.id]);
+    }
+  }));
 }
 
 const safeHost = (endpoint: string) => {

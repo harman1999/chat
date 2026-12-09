@@ -1,5 +1,6 @@
 import type { User } from "@/types";
 import { currentUser } from "@/data";
+import { forgetNativeToken, rememberedNativeToken } from "@/lib/native-push";
 import { unsubscribeThisDevice } from "@/lib/push";
 import { mockResolve, request, USE_MOCK_TRANSPORT } from "./http";
 
@@ -126,6 +127,11 @@ export const authService = {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 80);
     // Notifications on this device stop with the session (best effort: signing out must always work).
     try {
+      const nativeToken = rememberedNativeToken();
+      if (nativeToken) {
+        await request<void>("/users/me/devices", { method: "DELETE", body: { token: nativeToken } });
+        forgetNativeToken();
+      }
       const endpoint = await unsubscribeThisDevice();
       if (endpoint) await request<void>("/users/me/push", { method: "DELETE", body: { endpoint } });
     } catch {

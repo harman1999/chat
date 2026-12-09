@@ -489,6 +489,11 @@ it is closed. There is nothing to set up on the server and no third-party servic
 - **Not included:** a store listing (App Store / Google Play) — that needs a native wrapper; and badges/counts on the icon.
   Notifications are for mentions and direct messages only (the same people as email).
 
+
+### Notifications in the native phone apps
+
+The native apps (`mobile/`) get notifications through Firebase Cloud Messaging, for Android and iPhone. Set `FCM_SERVICE_ACCOUNT_FILE` to the path of the Firebase project's service-account JSON and restart; unset, phone apps simply get none while closed (web push is unaffected). The app registers its device token at `POST /api/v1/users/me/devices` (list: `GET`; turn off: `DELETE /users/me/devices/<id>` or `DELETE /users/me/devices` with the token; at most ten phones a person, and a phone belongs to whoever signed in on it last). The same rules as web push decide who is told (Do not disturb, quiet hours, levels). A token Firebase reports as gone is forgotten at once; five failures in a row also drop it. The test button in Settings sends to phones too. Tests: `tests/integration/push-phone.test.ts` (against a stand-in for Google's token endpoint and Firebase, which verifies the signed assertion) and `tests/unit/native-push.test.ts`.
+
 ## Logs
 
 In production every line the web app and the gateway write is **one JSON object**, so a log collector

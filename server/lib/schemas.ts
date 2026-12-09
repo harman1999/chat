@@ -38,6 +38,9 @@ export const pushSubscribeSchema = z.object({
     keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
   }),
 });
+/* Notifications on the native phone apps: the device token the app got from Firebase. */
+export const deviceRegisterSchema = z.object({ platform: z.enum(["android", "ios"]), token: z.string().min(20).max(4096).regex(/^[A-Za-z0-9_:\-.]+$/) });
+export const deviceRemoveSchema = z.object({ token: z.string().min(1).max(4096) });
 export const pushRemoveSchema = z.object({ endpoint: z.string().url().max(1000) });
 
 /* Passkeys. The browser's WebAuthn response is a nested object the library checks in full. */

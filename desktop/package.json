@@ -39,5 +39,10 @@
       ],
       "category": "Network"
     }
+  },
+  "homepage": "https://chat.example.com",
+  "author": {
+    "name": "Helix",
+    "email": "ops@example.com"
   }
 }

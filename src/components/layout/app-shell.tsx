@@ -8,7 +8,9 @@ import { WorkspaceBootstrap } from "@/components/workspace/workspace-bootstrap";
 import { TeamRail, WorkspaceSidebar } from "@/components/sidebar";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useHotkeys, useMediaQuery, useRealtimeBridge, useTeamRail } from "@/hooks";
+import { enableNativePush, nativePush } from "@/lib/native-push";
 import { cn } from "@/lib/utils";
+import { pushService } from "@/services/pushService";
 import { useUIStore, useWorkspaceStore } from "@/store";
 import { RightPanel } from "./right-panel";
 import { MobileTabBar } from "./mobile-tab-bar";
@@ -50,6 +52,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const showRightPanel = isRightPanelOpen && (activeNavSection === "home" || isThreadOpen);
 
   useRealtimeBridge();
+  // In the native phone app: ask for notification permission once signed in, and give the server this phone's token.
+  React.useEffect(() => {
+    const native = nativePush();
+    if (!native) return;
+    void enableNativePush(native.plugin, native.platform, (device) => pushService.addNative(device), (url) => window.location.assign(url)).catch(() => undefined);
+  }, []);
   const teamRail = useTeamRail();
 
   useHotkeys(
