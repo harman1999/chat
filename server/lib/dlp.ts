@@ -103,6 +103,18 @@ export async function checkText(workspaceId: string, text: string): Promise<DlpV
   return { blocked: hits.block, flagged: hits.flag };
 }
 
+/**
+ * The sensitive-data rules that apply to text going into a channel: the poster's workspace's, and — for a channel shared
+ * with another workspace — the owning workspace's too, so a partner cannot put into the host's channel what the host's
+ * rules refuse. Blocks and flags from both are merged.
+ */
+export async function checkTextForChannel(posterWorkspaceId: string, channelWorkspaceId: string | null, text: string): Promise<DlpVerdict> {
+  const own = await checkText(posterWorkspaceId, text);
+  if (!channelWorkspaceId || channelWorkspaceId === posterWorkspaceId) return own;
+  const host = await checkText(channelWorkspaceId, text);
+  return { blocked: [...new Set([...own.blocked, ...host.blocked])], flagged: [...new Set([...own.flagged, ...host.flagged])] };
+}
+
 export const dlpBlockedMessage = (names: string[]) =>
   `This message was not sent because it appears to contain sensitive data (${names.join(", ")}). Remove it and try again.`;
 

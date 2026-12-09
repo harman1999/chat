@@ -226,6 +226,12 @@ export const channelsRepo = {
     return Boolean(row?.is_archived);
   },
 
+  /** The workspace a channel belongs to (for a shared channel: the host's, not the viewer's). */
+  async hostWorkspaceOf(channelId: string): Promise<string | null> {
+    const row = await queryOne<{ workspace_id: string }>(`SELECT workspace_id FROM channels WHERE id = $1`, [channelId]);
+    return row?.workspace_id ?? null;
+  },
+
   async isMember(channelId: string, userId: string): Promise<boolean> {
     const row = await queryOne<{ ok: boolean }>(
       `SELECT true AS ok FROM channel_members WHERE channel_id = $1 AND user_id = $2`,

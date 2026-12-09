@@ -63,6 +63,25 @@ run from a scratch folder.
 
 - Key rotation (`ENCRYPTION_SECRET_PREVIOUS`, `rotate-secrets`), structured JSON logs with request ids and secret masking, a common/breached password check, malware scanning of uploads with a real ClamAV option, and a *real* "block programs and scripts" rule (the storage page's earlier switches for these were decorative and enforced nothing — removed). See README sections of the same names.
 
+## Review of the newest code, 2026-12-09
+
+An independent read (a separate reviewer with no stake in the code, read-only) of what was added since the audit: shared channels between workspaces, phone push, boards, playbooks and workflows, and the directory sign-in change. Every finding was checked against the code by the author before fixing; the fixed ones each have a regression test that fails without the fix.
+
+Fixed (2026-12-09):
+
+- **A typed password could be sent to other workspaces' directories.** My change letting a `name@domain` that matches no account be tried against the directory (so an Active Directory user principal name works) asked every enabled directory of every workspace when the sign-in named none, so a mistyped email went, with the password, to a directory another workspace's administrator controls. Now a name with an "@" is asked only where unambiguous: the workspace is named, or exactly one directory is switched on (`server/lib/directory-scope.ts`). A bare username (no "@") still asks every directory, as before: it has no other way to be resolved.
+- **Phone tokens outlived the session.** Ending every session (password reset, sign out everywhere, leaver) or deactivating a person left the native app's notification token, so a lost phone kept lighting up with message previews. Both now delete the tokens.
+- **Anyone in the host's channel could remove the partner's people** (the guard only ran from the partner's side). Now neither side removes the other's.
+- **The host's sensitive-data rules did not apply to the partner's posts and edits** in the host's channel. They do now (the poster's rules and the channel owner's).
+- **A workflow kept relaying a channel after its maker left it.** It now requires the maker to still be in the channel it listens to.
+- **Saved messages, mentions and followed threads stayed readable after leaving a channel or after a share ended.** They now require current membership.
+- **Guests could read every playbook** and make one. They see none and make none.
+
+Decisions for the owner (not changed):
+
+- **A workspace Administrator can sign in as the Owner by pointing a directory (LDAP) or identity provider (SAML) at a server they control that vouches for the Owner's email address.** This is how directory and SSO sign-in work (the provider is trusted to say who someone is), and the Administrator's role may configure it; it sidesteps the rule that an Administrator cannot reset the Owner's password. The Owner's own two-factor, if on, still stops it. Options: keep the configuration to the Owner only, or refuse directory/SSO sign-in for accounts that outrank whoever saved the configuration. Recorded in `pendingtask.md`.
+- A sign-in with an "@" name that matches no account can still take slightly longer than one that does where some directory is switched on (a network round trip); and while an enforced directory is down an unknown address gets "directory unavailable" rather than "incorrect". Small; the first part is smaller now that only one directory is asked.
+
 ## Remaining risks / recommendations
 
 - ~~`script-src` allows inline scripts~~ — fixed 2026-11-14: per-request nonce + `'strict-dynamic'` (`src/proxy.ts`, `src/lib/csp.ts`). `style-src` allowed inline (React `style` attributes) — also fixed 2026-12-05: production allows no inline style elements or attributes except a few fixed hashes (README → Security → Content Security Policy; checked on every page by `tests/integration/csp-styles.test.ts`).

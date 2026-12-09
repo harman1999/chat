@@ -171,6 +171,12 @@ export const ldapRepo = {
     return rows.map(toActive);
   },
 
+  /** How many directories are switched on across the installation. */
+  async enabledCount(): Promise<number> {
+    const row = await queryOne<{ n: string }>(`SELECT count(*)::text AS n FROM ldap_providers l JOIN workspaces w ON w.id = l.workspace_id WHERE l.enabled AND w.archived_at IS NULL`);
+    return Number(row?.n ?? 0);
+  },
+
   /** Whether passwords are off for this workspace's members (the owner always keeps one). */
   async isEnforced(workspaceId: string): Promise<boolean> {
     const row = await queryOne<{ x: boolean }>(`SELECT (enabled AND enforced) AS x FROM ldap_providers WHERE workspace_id = $1`, [workspaceId]);

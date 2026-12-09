@@ -9,6 +9,7 @@ import { query } from "@server/db/client";
 import { authenticate as authenticateAgainstDirectory, type DirectoryEntry } from "@server/lib/ldap";
 import { createMemberFor } from "@server/lib/provision";
 import { applyDirectoryRole } from "@server/lib/ldap-roles";
+import { mayAskEveryDirectory } from "@server/lib/directory-scope";
 import { ldapRepo, type ActiveDirectory } from "@server/repo/ldap";
 import { hashPassword, passwordNeedsRehash, verifyPassword } from "@server/lib/password";
 import { loginSchema } from "@server/lib/schemas";
@@ -128,9 +129,16 @@ export const POST = handler(async (request: Request) => {
   // they get an account (as a Member) the first time they sign in.
   const metWorkspaces = new Set(candidates.map((row) => row.workspace_id));
   // A name with an "@" that matches no account here may still be one the directory knows (an Active Directory user
-  // principal name that differs from the person's mail address), so it is asked like a bare username: it vouches only
-  // with the right password, and the person must already have an account (or the workspace makes them one).
-  for (const directory of await ldapRepo.autoCreateTargets(body.workspace, bareUsername || candidates.length === 0)) {
+  // principal name that differs from the person's mail address): it vouches only with the right password, and the person
+  // must already have an account (or the workspace makes them one). Which directories are asked is decided in
+  // server/lib/directory-scope.ts: never every tenant's, because the typed password goes to the directory.
+  const askEvery = mayAskEveryDirectory({
+    bareUsername,
+    hasLocalAccount: candidates.length > 0,
+    workspaceNamed: Boolean(body.workspace),
+    enabledDirectories: bareUsername || candidates.length > 0 || body.workspace ? 0 : await ldapRepo.enabledCount(),
+  });
+  for (const directory of await ldapRepo.autoCreateTargets(body.workspace, askEvery)) {
     if (metWorkspaces.has(directory.workspaceId) || matches.length > 0) continue;
     // The same wrong-password allowance as above: people the directory knows but Helix does not
     // are just as open to being locked out of the company by a flood of attempts.

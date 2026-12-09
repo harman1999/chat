@@ -162,6 +162,7 @@ export const messagesRepo = {
     const rows = await query<MessageRow>(
       `${MESSAGE_SELECT}
        JOIN message_mentions mm ON mm.message_id = m.id AND mm.user_id = $1
+       JOIN channel_members cm ON cm.channel_id = m.channel_id AND cm.user_id = $1
        WHERE m.deleted_at IS NULL
        ORDER BY m.created_at DESC LIMIT $2`,
       [userId, limit],
@@ -173,6 +174,7 @@ export const messagesRepo = {
     const rows = await query<MessageRow>(
       `${MESSAGE_SELECT}
        JOIN message_saves ms ON ms.message_id = m.id AND ms.user_id = $1
+       JOIN channel_members cm ON cm.channel_id = m.channel_id AND cm.user_id = $1
        WHERE m.deleted_at IS NULL
        ORDER BY m.created_at DESC LIMIT $2`,
       [userId, limit],

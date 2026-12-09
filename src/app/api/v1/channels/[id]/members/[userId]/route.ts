@@ -22,8 +22,10 @@ export const DELETE = handler(async (request: Request, ctx: Ctx) => {
   }
 
   const channel = await channelsRepo.get(id, user.id, workspaceId);
-  // Across a share each side manages its own people: nobody removes someone from the other workspace.
-  if (target !== user.id && channel?.external === true && !(await usersRepo.get(target, workspaceId))) {
+  // Across a share each side manages its own people: nobody removes someone from the other workspace, from either
+  // side (the host's view of a shared channel has `sharedWith`, the partner's has `external`).
+  const shared = channel?.external === true || (channel?.sharedWith?.length ?? 0) > 0;
+  if (target !== user.id && shared && !(await usersRepo.get(target, workspaceId))) {
     return problem(404, "not_found", "That person is not in this channel");
   }
   if (!(await channelsRepo.removeMember(id, target))) {

@@ -1,5 +1,5 @@
 import type { Message, User } from "@/types";
-import { checkText, dlpBlockedMessage, recordFlag } from "./dlp";
+import { checkTextForChannel, dlpBlockedMessage, recordFlag } from "./dlp";
 import { dispatchOutgoing } from "./dispatch";
 import { publish } from "./events";
 import { emailAboutMessage } from "./notify-email";
@@ -55,7 +55,7 @@ export async function postMessage(input: {
   }
 
   // Sensitive data policy: a blocking rule stops the message; a flag-only rule lets it through and notes it.
-  const verdict = await checkText(workspaceId, text);
+  const verdict = await checkTextForChannel(workspaceId, await channelsRepo.hostWorkspaceOf(id), text);
   if (verdict.blocked.length > 0) {
     return { ok: false, status: 422, code: "dlp_blocked", message: dlpBlockedMessage(verdict.blocked) };
   }

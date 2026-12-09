@@ -106,6 +106,19 @@ describe("external shared channels", () => {
     expect(hostView.data.sharedWith.length).toBe(1);
   });
 
+  it("lets nobody on either side remove the other workspace's people", async () => {
+    // an ordinary member of the host (not an administrator) cannot remove the partner's person, nor the partner's administrator
+    for (const target of [thereMemberId, there.userId]) {
+      const refused = await hostMemberClient.call("DELETE", `/channels/${channel}/members/${target}`);
+      expect(refused.status, `removing ${target}`).toBe(404);
+    }
+    expect((await host.call("DELETE", `/channels/${channel}/members/${thereMemberId}`)).status, "even the host's owner").toBe(404);
+    expect((await db().query(`SELECT 1 FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [channel, thereMemberId])).rowCount).toBe(1);
+    // a person may still leave on their own
+    expect((await thereMember.call("DELETE", `/channels/${channel}/members/${thereMemberId}`)).status).toBeLessThan(300);
+    expect((await there.post(`/channels/${channel}/members`, { userIds: [thereMemberId] })).data.added).toEqual([thereMemberId]);
+  });
+
   it("carries messages both ways, with each author", async () => {
     const mine = unique("from-partner");
     expect((await thereMember.post(`/channels/${channel}/messages`, { body: mine })).status).toBe(201);
@@ -116,6 +129,23 @@ describe("external shared channels", () => {
     expect(list.find((m) => m.body === mine)?.authorId).toBe(thereMemberId);
     const back = (await thereMember.get(`/channels/${channel}/messages`)).data;
     expect((back.items as { body: string }[]).some((m) => m.body === theirs)).toBe(true);
+  });
+
+  it("applies the host's sensitive-data rules to the partner's posts and edits in its channel", async () => {
+    const name = `zzshare-${unique("dlp")}`;
+    const rule = await host.post("/admin/dlp", { name, action: "block", builtin: "credit_card" });
+    expect(rule.status, JSON.stringify(rule.data)).toBe(201);
+    try {
+      const card = "4242424242424242";
+      const refused = await thereMember.post(`/channels/${channel}/messages`, { body: `card ${card}` });
+      expect(refused.status).toBe(422);
+      expect(refused.data.code).toBe("dlp_blocked");
+      const fine = await thereMember.post(`/channels/${channel}/messages`, { body: "an ordinary message" });
+      expect(fine.status).toBe(201);
+      expect((await thereMember.patch(`/messages/${fine.data.id}`, { body: `now ${card}` })).status).toBe(422);
+    } finally {
+      await db().query(`DELETE FROM dlp_rules WHERE name = $1`, [name]);
+    }
   });
 
   it("keeps the host in charge of the channel itself", async () => {
@@ -130,12 +160,19 @@ describe("external shared channels", () => {
 
   it("ends from either side and takes the partner's people out at once", async () => {
     const id = ((await live()).find((s) => s.channelId === channel) as Share).id;
+    // the partner's person saves a host message and follows its thread while the share is on
+    const post = await hostMemberClient.post(`/channels/${channel}/messages`, { body: "saved while shared" });
+    expect(post.status).toBe(201);
+    expect((await thereMember.put(`/messages/${post.data.id}/save`, { isSaved: true })).status).toBe(204);
+    expect(((await thereMember.get("/me/saved")).data as { id: string }[]).some((m) => m.id === post.data.id)).toBe(true);
     expect((await third.delete(`/shared-channels/${id}`)).status).toBe(404);
     expect((await thereMember.delete(`/shared-channels/${id}`)).status).toBe(403);
     expect((await there.delete(`/shared-channels/${id}`)).status).toBe(204); // the partner leaves
     expect((await thereMember.get(`/channels/${channel}`)).status).toBe(404);
     expect((await thereMember.get(`/channels/${channel}/messages`)).status).toBeGreaterThanOrEqual(400);
     expect((await db().query(`SELECT 1 FROM channel_members WHERE channel_id = $1 AND user_id = ANY($2)`, [channel, [thereMemberId, there.userId]])).rowCount).toBe(0);
+    // what they saved there is no longer readable to them (nor is a later edit of it)
+    expect(((await thereMember.get("/me/saved")).data as { id: string }[]).some((m) => m.id === post.data.id)).toBe(false);
     expect((await hostMemberClient.get(`/channels/${channel}`)).status).toBe(200); // the host keeps everything
     expect((await there.delete(`/shared-channels/${id}`)).status).toBe(409);
   });

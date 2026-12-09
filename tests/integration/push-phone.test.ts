@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { api, createUser, db, type Client } from "./helpers";
+import { api, createUser, db, owner, type Client } from "./helpers";
+import { revokeAllSessions } from "../../server/lib/session-store";
 import { startFakeFcm } from "./fake-fcm";
 
 const PORT = Number(process.env.TEST_FCM_PORT);
@@ -56,6 +57,22 @@ describe("notifications to the native phone apps: the API", () => {
     await register(bob, token); // the same phone, now Bob's
     expect((await alice.get("/users/me/devices")).data).toEqual([]);
     expect((await bob.get("/users/me/devices")).data).toHaveLength(1);
+  });
+
+  it("forgets a person's phones when their sessions are ended everywhere, and when they are deactivated", async () => {
+    const lost = await createUser("member");
+    const lostClient = await lost.signIn();
+    await register(lostClient, tokenFor("lost"));
+    expect((await lostClient.get("/users/me/devices")).data).toHaveLength(1);
+    await revokeAllSessions(lost.id); // a password reset, sign out everywhere, a leaver
+    expect((await db().query(`SELECT 1 FROM device_tokens WHERE user_id = $1`, [lost.id])).rowCount).toBe(0);
+
+    const leaver = await createUser("member");
+    const leaverClient = await leaver.signIn();
+    await register(leaverClient, tokenFor("leaver"));
+    const boss = await owner();
+    expect((await boss.put(`/admin/users/${leaver.id}/status`, { status: "deactivated" })).status).toBeLessThan(300);
+    expect((await db().query(`SELECT 1 FROM device_tokens WHERE user_id = $1`, [leaver.id])).rowCount).toBe(0);
   });
 
   it("keeps at most ten phones, dropping the oldest", async () => {

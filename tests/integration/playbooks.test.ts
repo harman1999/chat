@@ -40,6 +40,16 @@ describe("playbooks", () => {
     expect((await makerClient.post("/playbooks", { name: unique("n"), steps: Array.from({ length: 31 }, (_, i) => `s${i}`) })).status).toBe(400);
   });
 
+  it("shows a guest none and lets a guest make none", async () => {
+    // a member turned into a guest (the same rows an administrator's role change writes; guest accounts are off by default)
+    const person = await createUser("member");
+    const role = (await db().query(`SELECT id FROM roles WHERE kind = 'guest' AND workspace_id = (SELECT workspace_id FROM users WHERE id = $1)`, [person.id])).rows[0].id;
+    await db().query(`UPDATE users SET role_id = $2, role = 'guest' WHERE id = $1`, [person.id, role]);
+    const guest = await person.signIn();
+    expect((await guest.get("/playbooks")).data.items).toEqual([]);
+    expect((await guest.post("/playbooks", { name: unique("guestbook"), steps: ["x"] })).status).toBe(403);
+  });
+
   it("is changed or deleted by its maker or an administrator, not by anyone else", async () => {
     const { id } = await create(makerClient);
     expect((await otherClient.patch(`/playbooks/${id}`, { steps: ["hijack"] })).data.code).toBe("forbidden");

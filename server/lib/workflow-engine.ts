@@ -23,6 +23,10 @@ async function perform(workflow: Row, event: WorkflowEvent): Promise<void> {
   const creator = await usersRepo.get(creatorId, event.workspaceId);
   if (!creator) throw new Error("The person who made this workflow is no longer in the workspace.");
 
+  // The channel the workflow listens to: its maker must still be in it, or what is said there would keep being relayed
+  // for someone who can no longer read it (it was checked only when the workflow was made).
+  if (!(await channelsRepo.isMember(event.channelId, creatorId))) throw new Error(`${creator.displayName} is not in that channel: the one this workflow listens to.`);
+
   for (const [index, action] of workflow.actions.entries()) {
     const where = `Step ${index + 1}`;
     if (!(await channelsRepo.isMember(action.channelId, creatorId))) throw new Error(`${where}: ${creator.displayName} is not in that channel.`);

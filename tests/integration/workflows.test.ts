@@ -135,6 +135,26 @@ describe("workflows", () => {
     await db().query(`DELETE FROM channels WHERE id = $1`, [room]);
   });
 
+  it("stops relaying a channel once its maker has left it, even when every action channel is still theirs", async () => {
+    const admin = await createUser("admin");
+    const adminClient = await admin.signIn();
+    const secret = (await adminClient.post("/channels", { name: unique("wfsecret"), kind: "private" })).data.id as string;
+    const open = (await adminClient.post("/channels", { name: unique("wfopen"), kind: "public" })).data.id as string;
+    const wf = await make({ trigger: { type: "message_keyword", channelId: secret, keyword: "leak" }, actions: [{ type: "post_message", channelId: open, text: "relayed: {{text}}" }] }, adminClient);
+    expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+    expect((await adminClient.post(`/channels/${secret}/members`, { userIds: [member.id] })).status).toBeLessThan(300);
+    // While the maker is in the channel it works.
+    expect((await memberClient.post(`/channels/${secret}/messages`, { body: "leak one" })).status).toBe(201);
+    await until(async () => (await runs(wf.data.id)).find((r) => r.status === "ok"), "the first run");
+    // The maker leaves the private channel; the workflow must stop carrying what is said there.
+    await db().query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [secret, admin.id]);
+    expect((await memberClient.post(`/channels/${secret}/messages`, { body: "leak two" })).status).toBe(201);
+    const failed = await until(async () => (await runs(wf.data.id)).find((r) => r.status === "failed"), "a failed run");
+    expect(failed.detail).toMatch(/not in that channel/);
+    expect((await adminClient.get(`/channels/${open}/messages`)).data.items.map((m: { body: string }) => m.body).join("|")).not.toContain("leak two");
+    await db().query(`DELETE FROM channels WHERE id = ANY($1)`, [[secret, open]]);
+  });
+
   it("stops a workflow that runs too often", async () => {
     const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "flood" }, actions: [{ type: "post_message", channelId: side, text: "flood reply" }] });
     await db().query(`INSERT INTO workflow_runs (id, workflow_id, status) SELECT 'wr_f' || g, $1, 'ok' FROM generate_series(1, 30) g`, [wf.data.id]);

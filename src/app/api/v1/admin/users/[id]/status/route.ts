@@ -31,6 +31,7 @@ export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id:
   if (body.status === "deactivated") {
     // And their phones must stop lighting up with messages.
     await query(`DELETE FROM push_subscriptions WHERE user_id = $1`, [id]);
+    await query(`DELETE FROM device_tokens WHERE user_id = $1`, [id]);
     const revoked = await query<{ id: string }>(
       `DELETE FROM sessions WHERE user_id = $1 RETURNING id`,
       [id],

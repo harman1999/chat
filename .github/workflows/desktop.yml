@@ -1,0 +1,72 @@
+name: Desktop apps
+
+# Builds the desktop app (desktop/, Electron) for Linux, Windows and macOS on GitHub's own machines and keeps the
+# installers as downloadable build artifacts. They are UNSIGNED: Windows shows a SmartScreen warning and macOS needs
+# right-click > Open until you add signing certificates (desktop/README.md). Run it by hand from the Actions tab
+# (Run workflow), choosing the address of your server; it also runs when desktop/ changes.
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Address of your Helix server (https)"
+        required: true
+        default: "https://chat.example.com"
+  push:
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux
+            args: --linux AppImage deb
+          - os: windows-latest
+            name: windows
+            args: --win nsis
+          - os: macos-latest
+            name: macos
+            args: --mac dmg zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      HELIX_URL: ${{ github.event.inputs.url || 'https://chat.example.com' }}
+      CSC_IDENTITY_AUTO_DISCOVERY: "false" # no signing certificate: build unsigned instead of searching for one
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - name: Bake in the server address
+        working-directory: desktop
+        shell: bash
+        run: |
+          node -e "require('fs').writeFileSync('app-config.json', JSON.stringify({ url: process.env.HELIX_URL }))"
+      - name: Build the installer
+        working-directory: desktop
+        run: npx electron-builder ${{ matrix.args }} --publish never
+      - name: What was built
+        working-directory: desktop
+        shell: bash
+        run: ls -la dist | grep -E "\.(AppImage|deb|exe|dmg|zip)$"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: helix-desktop-${{ matrix.name }}
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+          retention-days: 30
+          if-no-files-found: error
