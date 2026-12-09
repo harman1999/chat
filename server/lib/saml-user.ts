@@ -5,7 +5,7 @@ import { usersRepo } from "../repo/users";
 
 export type SamlResolution =
   | { userId: string }
-  | { failure: "no_account" | "domain_not_allowed" | "deactivated" | "failed" };
+  | { failure: "no_account" | "domain_not_allowed" | "deactivated" | "failed" | "owner_password" | "email_unverified" };
 
 /**
  * Who this sign-in is, as an account in the workspace: the person already linked to this
@@ -18,6 +18,8 @@ export async function resolveSamlUser(workspaceId: string, settings: SamlSetting
   const subject = /:transient$/i.test(claims.nameIdFormat) ? `email:${claims.email}` : claims.nameId;
 
   let userId = await ssoRepo.userForIdentity(workspaceId, claims.issuer, subject);
+  // The owner signs in with a password, never through a provider: whoever may configure one can make it vouch for anyone's address.
+  if (userId && (await usersRepo.get(userId, workspaceId))?.role === "owner") return { failure: "owner_password" };
   if (!userId) {
     const domain = claims.email.split("@")[1] ?? "";
     if (settings.allowedDomains.length > 0 && !settings.allowedDomains.includes(domain)) return { failure: "domain_not_allowed" };
@@ -25,6 +27,9 @@ export async function resolveSamlUser(workspaceId: string, settings: SamlSetting
     const existing = await usersRepo.findByEmail(workspaceId, claims.email);
     if (existing) {
       if (existing.is_bot) return { failure: "no_account" };
+      if (existing.role === "owner") return { failure: "owner_password" };
+      // An address someone only claimed (changed to, or typed on an invite) is not theirs to link a provider to.
+      if (existing.email_unverified) return { failure: "email_unverified" };
       userId = existing.id;
     } else if (settings.autoCreate) {
       const made = await createMemberFor({

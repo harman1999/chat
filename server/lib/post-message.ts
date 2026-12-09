@@ -6,6 +6,7 @@ import { emailAboutMessage } from "./notify-email";
 import { pushAboutMessage } from "./notify-push";
 import { runWorkflows } from "./workflow-engine";
 import { matchingWatchWord } from "./watch-words";
+import { mayDo } from "./permissions";
 import { channelsRepo } from "../repo/channels";
 import { messagesRepo } from "../repo/messages";
 import { notificationsRepo } from "../repo/notifications";
@@ -18,7 +19,7 @@ function mentionedUsernames(body: string): string[] {
 
 export type PostResult =
   | { ok: true; message: Message }
-  | { ok: false; status: 400 | 403 | 422; code: "not_member" | "channel_archived" | "invalid_request" | "invalid_thread" | "dlp_blocked"; message: string };
+  | { ok: false; status: 400 | 403 | 422; code: "not_member" | "forbidden" | "channel_archived" | "invalid_request" | "invalid_thread" | "dlp_blocked"; message: string };
 
 /**
  * Posts a message as `user` — everything that follows from it too: the live event, the mention
@@ -38,6 +39,9 @@ export async function postMessage(input: {
   const { user, workspaceId, channelId: id } = input;
   if (!(await channelsRepo.isMember(id, user.id))) {
     return { ok: false, status: 403, code: "not_member", message: "You are not a member of this channel" };
+  }
+  if (!(await mayDo(input.user, "p_msg_send"))) {
+    return { ok: false, status: 403, code: "forbidden", message: "Your role does not allow sending messages" };
   }
   if (await channelsRepo.isArchived(id)) {
     return { ok: false, status: 403, code: "channel_archived", message: "This channel is archived. Unarchive it to post." };

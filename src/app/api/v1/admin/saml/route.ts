@@ -39,8 +39,9 @@ export const PUT = handler(async (request: Request) => {
   }
   if (body.enforced && !body.enabled) return problem(422, "not_enabled", "Single sign-on has to be on before it can be required.");
   // Requiring it switches passwords off for everyone but the owner, so the person doing it
-  // must have proved it works by signing in that way once.
-  if (body.enforced && !(await ssoRepo.hasIdentityFor(user.id, body.idpEntityId))) {
+  // must have proved it works by signing in that way once. (The owner cannot be locked out and does not sign in
+  // through a provider at all, so is not asked.)
+  if (body.enforced && user.role !== "owner" && !(await ssoRepo.hasIdentityFor(user.id, body.idpEntityId))) {
     return problem(422, "try_first", "Sign in once with SAML yourself before requiring it, so you know it works. The owner can always use a password.");
   }
 

@@ -55,8 +55,9 @@ export const PUT = handler(async (request: Request) => {
     }
   }
   // Requiring it switches passwords off for everyone but the owner, so the
-  // person doing it must have proved it works by signing in that way once.
-  if (body.enforced && !(await ssoRepo.hasIdentity(user.id))) {
+  // person doing it must have proved it works by signing in that way once. (The owner cannot be locked out and does
+  // not sign in through a provider at all, so is not asked.)
+  if (body.enforced && user.role !== "owner" && !(await ssoRepo.hasIdentity(user.id))) {
     return problem(
       422,
       "try_first",

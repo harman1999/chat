@@ -34,6 +34,14 @@ export async function hasAnyPermission(userId: string, permissionIds: readonly s
   return Boolean(row);
 }
 
+/**
+ * Whether this account holds a permission, for the everyday switches (send messages, upload, pin, edit and delete one's
+ * own). A bot is not governed by a role's switches: what an integration may do is its token's business.
+ */
+export async function mayDo(user: { id: string; isBot?: boolean }, permissionId: string): Promise<boolean> {
+  return user.isBot === true || (await hasPermission(user.id, permissionId));
+}
+
 export async function requirePermission(userId: string, permissionId: string): Promise<void> {
   // Every administrative route funnels through here, which makes it the single
   // place to state that administration is not something an integration token

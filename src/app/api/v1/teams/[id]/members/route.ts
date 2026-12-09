@@ -23,7 +23,7 @@ export const POST = handler(async (request: Request, ctx: Ctx) => {
   const { id } = await ctx.params;
   const { userIds } = await parseBody(request, addTeamMembersSchema);
 
-  const added = await teamsRepo.addMembers(workspaceId, id, userIds);
+  const added = await teamsRepo.addMembers(workspaceId, id, userIds, user.id);
   if (!added) return problem(404, "not_found", "Team not found");
 
   // They now have channels they did not; their sidebars must be told.

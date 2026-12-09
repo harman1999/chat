@@ -29,6 +29,8 @@ const SSO_ERRORS: Record<string, string> = {
   no_account: "No account matches that email. Ask an administrator to invite you.",
   domain_not_allowed: "That email address is not allowed to sign in here.",
   deactivated: "This account has been deactivated.",
+  email_unverified: "The email address on the matching account has not been confirmed. Ask an administrator to confirm it, or sign in with your password.",
+  owner_password: "The workspace owner signs in with a password, not through single sign-on.",
 };
 
 export function LoginForm({

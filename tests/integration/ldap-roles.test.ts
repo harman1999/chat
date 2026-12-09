@@ -148,12 +148,12 @@ describe.skipIf(!available)("LDAP group to role mapping", () => {
       expect((await roleOf(user.id)).kind).toBe("member");
     });
 
-    it("never changes an Owner, even when their group says Member", async () => {
+    it("never changes an Owner: the directory does not sign them in at all, whatever their group says", async () => {
       const { user, person } = await member();
       await db().query(`UPDATE users SET role_id = $2, role = 'owner' WHERE id = $1`, [user.id, roles.owner]);
       const group = await addGroup(unique("g"), [person.dn]);
       await configure({ roleMappings: [{ group, roleId: roles.member }] });
-      expect((await login(user.email, person.password)).status).toBe(200);
+      expect((await login(user.email, person.password)).status).toBe(401); // the owner signs in with a password
       expect((await roleOf(user.id)).kind).toBe("owner");
     });
 

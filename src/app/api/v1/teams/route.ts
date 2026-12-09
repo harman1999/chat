@@ -30,7 +30,7 @@ export const POST = handler(async (request: Request) => {
   if (!created.ok) return problem(409, "name_taken", `A team called “${body.name}” already exists`);
 
   if (body.memberIds?.length) {
-    const added = await teamsRepo.addMembers(workspaceId, created.teamId, body.memberIds);
+    const added = await teamsRepo.addMembers(workspaceId, created.teamId, body.memberIds, user.id);
     if (added?.length) await publish("channel.membership", { teamId: created.teamId }, { userIds: added });
   }
 

@@ -95,7 +95,8 @@ export const POST = handler(async (request: Request) => {
   const matches: { row: (typeof candidates)[number]; viaDirectory: boolean }[] = [];
   let directoryDown = false;
   for (const row of candidates) {
-    const directory = directories.get(row.workspace_id);
+    // The owner signs in with a password, never through a directory: whoever may configure one can make it vouch for anyone's address.
+    const directory = row.role === "owner" || row.email_unverified ? undefined : directories.get(row.workspace_id);
     const directoryOnly = Boolean(directory?.enforced) && row.role !== "owner";
     // Not once this person has had their wrong-password allowance for the directory: a flood
     // of sign-in attempts must not be a way to lock them out of the whole company.
@@ -151,6 +152,8 @@ export const POST = handler(async (request: Request) => {
     }
     await reset(request, LDAP_ATTEMPT_RULE, account);
     const existing = await usersRepo.findByEmail(directory.workspaceId, result.entry.email);
+    // Not the owner (see above): the directory never vouches for them, even if it names their address.
+    if (existing?.role === "owner" || existing?.email_unverified) continue;
     let userId = existing?.id ?? null;
     // Where the workspace does not make accounts, the directory only vouches for people who already have one.
     if (!existing && directory.autoCreate) {

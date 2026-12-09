@@ -1,3 +1,4 @@
+import { safeSitePath } from "../../src/lib/safe-path";
 import { createHash, randomBytes } from "node:crypto";
 import { createLocalJWKSet, errors, jwtVerify, type JSONWebKeySet } from "jose";
 import { safeFetch } from "./outbound";
@@ -230,6 +231,5 @@ export async function verifyIdToken(
 
 /** Same-origin paths only: `next` rides through the provider and back. */
 export function safeRedirectPath(value: string | null | undefined): string {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/workspace";
-  return value;
+  return safeSitePath(value);
 }

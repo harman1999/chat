@@ -117,9 +117,12 @@ describe("SAML single sign-on", () => {
     });
 
     it("refuse to require SAML before the person asking has signed in with it", async () => {
-      const reply = await boss.put("/admin/saml", settings({ enforced: true }));
+      const admin = await (await createUser("admin")).signIn();
+      const reply = await admin.put("/admin/saml", settings({ enforced: true }));
       expect(reply.status).toBe(422);
       expect(reply.data.code).toBe("try_first");
+      // the owner is not asked: they sign in with a password, never through the provider, so cannot be locked out
+      expect((await boss.put("/admin/saml", settings({ enforced: true }))).status).toBeLessThan(300);
     });
 
     it("are saved, and the sign-in page then offers the button", async () => {
@@ -195,6 +198,48 @@ describe("SAML single sign-on", () => {
   });
 
   describe("people the workspace does not know", () => {
+    it("never sign in the owner, even when the provider vouches for the owner's address", async () => {
+      await configure();
+      const boss = await owner();
+      const ownerEmail = (await boss.get("/auth/me")).data.email as string;
+      const { reply } = await signInWith({ email: ownerEmail });
+      expect(failure(reply)).toBe("owner_password");
+      expect(sess(reply)).toBe("");
+      // not linked, either: a later change of provider settings cannot turn this into a sign-in
+      expect((await db().query(`SELECT 1 FROM sso_identities WHERE user_id = $1`, [boss.userId])).rowCount).toBe(0);
+    });
+
+    it("do not link to an account whose address was only claimed, until an administrator confirms it", async () => {
+      await configure();
+      const squatter = await createUser("member");
+      const squatterClient = await squatter.signIn();
+      const claimed = email("newhire");
+      const changed = await squatterClient.put("/users/me/email", { email: claimed, password: squatter.password });
+      expect(changed.status, JSON.stringify(changed.data)).toBe(200);
+      // the real new hire signs in through the provider: not into the squatter's account
+      const refused = await signInWith({ email: claimed });
+      expect(failure(refused.reply)).toBe("email_unverified");
+      expect(sess(refused.reply)).toBe("");
+      expect((await db().query(`SELECT 1 FROM sso_identities WHERE user_id = $1`, [squatter.id])).rowCount).toBe(0);
+      // an administrator who knows whose address it is confirms it (not the person who claimed it)
+      const admin = await (await createUser("admin")).signIn();
+      expect((await squatterClient.put(`/admin/users/${squatter.id}/email-verified`, { verified: true })).status).toBeGreaterThanOrEqual(403);
+      expect((await admin.put(`/admin/users/${squatter.id}/email-verified`, { verified: true })).status).toBe(204);
+      expect(sess((await signInWith({ email: claimed })).reply)).not.toBe("");
+    });
+
+    it("do not link to an account made through an invite link either", async () => {
+      await configure();
+      const boss = await owner();
+      const invite = await boss.post("/invites", { maxUses: 1, emails: [] });
+      expect(invite.status, JSON.stringify(invite.data)).toBeLessThan(300);
+      const token = (invite.data.token ?? String(invite.data.url ?? invite.data.link ?? "").split("/").pop()) as string;
+      const claimed = email("invitee");
+      const joined = await api("POST", `/join/${token}`, { body: { email: claimed, fullName: "Typed Anything", password: `quiet-harbour-${Date.now()}` }, ip: newIp() });
+      expect(joined.status, JSON.stringify(joined.data)).toBeLessThan(300);
+      expect(failure((await signInWith({ email: claimed })).reply)).toBe("email_unverified");
+    });
+
     it("are refused when accounts are not created automatically", async () => {
       await configure();
       const { reply } = await signInWith({ email: email("new") });
@@ -336,8 +381,11 @@ describe("SAML single sign-on", () => {
     it("switches passwords off for members once the administrator has proved it works, and never for the owner", async () => {
       await configure();
       const ownerEmail = (await db().query(`SELECT email FROM users WHERE email = 'owner@test.helix.invalid'`)).rows[0].email;
-      expect(sess((await signInWith({ email: ownerEmail })).reply)).not.toBe("");
-      await configure({ enforced: true });
+      // an administrator proves it works by signing in through the provider; the owner never does
+      const admin = await createUser("admin");
+      expect(sess((await signInWith({ email: admin.email })).reply)).not.toBe("");
+      const adminClient = await admin.signIn();
+      expect((await adminClient.put("/admin/saml", settings({ enforced: true }))).status).toBeLessThan(300);
 
       const member = await createUser("member");
       const blocked = await api("POST", "/auth/login", { body: { email: member.email, password: member.password }, ip: newIp() });

@@ -11,7 +11,7 @@ import type { PresenceStatus, User, UserPreferences, UserSession } from "../../s
 export const USER_COLUMNS = `
   u.id, u.username, u.display_name, u.full_name, u.email, u.title, u.department,
   u.timezone, u.avatar_url, u.avatar_color, u.presence, u.status_emoji, u.status_text,
-  u.status_expires_at, u.role, u.is_bot, u.last_active_at
+  u.status_expires_at, u.role, u.is_bot, u.last_active_at, u.email_unverified
 `;
 
 export interface UserRow {
@@ -31,6 +31,8 @@ export interface UserRow {
   status_expires_at: Date | null;
   role: User["role"];
   is_bot: boolean;
+  /** The address was claimed, not proved (migration 0041): single sign-on and the directory do not link to it. */
+  email_unverified: boolean;
   last_active_at: Date;
 }
 

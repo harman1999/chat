@@ -1,3 +1,5 @@
+import { createContext, Script } from "node:vm";
+import { log } from "./log";
 import { audit } from "./audit";
 import { query } from "../db/client";
 
@@ -64,6 +66,26 @@ export function patternProblem(pattern: string): string | null {
   return null;
 }
 
+/**
+ * Runs a custom pattern with a time limit. The save-time check refuses the usual causes of catastrophic backtracking, but
+ * no check catches them all (`((a+))+$` and `(a|a)*$` pass it), and a pattern runs on every message in a process that serves
+ * everyone, so the run itself is cut off: after 100 ms it counts as no match and is logged. (Node's vm timeout interrupts
+ * a running regular expression; a plain `RegExp.test` cannot be stopped.)
+ */
+const patternContext = createContext({ re: null as RegExp | null, text: "" });
+const patternScript = new Script("re.test(text)");
+export function testPattern(pattern: string, text: string, timeoutMs = 100): boolean {
+  try {
+    Object.assign(patternContext, { re: new RegExp(pattern, "i"), text });
+    return patternScript.runInContext(patternContext, { timeout: timeoutMs }) === true;
+  } catch (error) {
+    if ((error as { code?: string }).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") log.warn("[dlp] a custom pattern took too long and was skipped", { pattern: pattern.slice(0, 80) });
+    return false;
+  } finally {
+    Object.assign(patternContext, { re: null, text: "" });
+  }
+}
+
 /** The names of the rules `text` trips, strongest action first. Never returns what matched. */
 export function scan(rules: DlpRule[], text: string): { block: string[]; flag: string[] } {
   const hits = { block: [] as string[], flag: [] as string[] };
@@ -72,11 +94,7 @@ export function scan(rules: DlpRule[], text: string): { block: string[]; flag: s
     let matched = false;
     if (rule.builtin) matched = BUILTINS[rule.builtin]?.test(text) ?? false;
     else if (rule.pattern) {
-      try {
-        matched = new RegExp(rule.pattern, "i").test(text);
-      } catch {
-        matched = false;
-      }
+      matched = testPattern(rule.pattern, text);
     }
     if (matched) hits[rule.action].push(rule.name);
   }

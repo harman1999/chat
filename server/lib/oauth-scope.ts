@@ -1,4 +1,5 @@
 import { queryOne } from "../db/client";
+import { bearerToken } from "./bearer";
 import { hashSecret } from "./secrets";
 
 /**
@@ -15,8 +16,9 @@ export function scopeAllowsWriting(scope: string): boolean {
 
 /** For an `Authorization` header: false only when it carries a live OAuth token that has no write scope. */
 export async function oauthTokenMayWrite(authorization: string | null): Promise<boolean> {
-  if (!authorization?.startsWith("Bearer hlx_oat_")) return true; // not an OAuth token: nothing to restrict
-  const token = authorization.slice("Bearer ".length).trim();
+  const token = bearerToken(authorization);
+  if (!token?.startsWith("hlx_oat_")) return true; // not an OAuth token: nothing to restrict
+  
   const row = await queryOne<{ scopes: string[] }>(
     `SELECT scopes FROM oauth_access_tokens WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()`,
     [hashSecret(token)],

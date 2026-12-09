@@ -2,17 +2,14 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getSession } from "@server/lib/session";
 import { workspacesRepo } from "@server/repo/workspaces";
+import { safeSitePath } from "@/lib/safe-path";
 import { LoginForm } from "@/components/auth/login-form";
 
 export const metadata: Metadata = { title: "Sign in" };
 
 /** Only same-origin paths: `next` comes from the URL, so it is caller-supplied. */
 function safeNext(value: string | undefined): string {
-  if (!value) return "/workspace";
-  // A value starting with "//" is a protocol-relative URL to another host —
-  // exactly the open redirect this check exists to prevent.
-  if (!value.startsWith("/") || value.startsWith("//")) return "/workspace";
-  return value;
+  return safeSitePath(value);
 }
 
 export default async function LoginPage({

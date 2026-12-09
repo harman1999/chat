@@ -13,8 +13,11 @@ const EXECUTABLE_EXTENSIONS = new Set([
 ]);
 
 export function hasExecutableName(fileName: string): boolean {
-  const extension = fileName.toLowerCase().split(".").pop() ?? "";
-  return fileName.includes(".") && EXECUTABLE_EXTENSIONS.has(extension);
+  // What Windows makes of the name: trailing dots and spaces are dropped ("invoice.hta." is "invoice.hta") and a ":stream"
+  // suffix is not part of the extension.
+  const name = fileName.split(":")[0].replace(/[. \t]+$/, "").toLowerCase();
+  const extension = name.split(".").pop() ?? "";
+  return name.includes(".") && EXECUTABLE_EXTENSIONS.has(extension);
 }
 
 /** Windows (MZ), Linux (ELF), macOS (Mach-O, including universal binaries) and `#!` scripts, by their first bytes. */

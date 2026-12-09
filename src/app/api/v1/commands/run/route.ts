@@ -4,7 +4,7 @@ import { deliver } from "@server/lib/outbound";
 import { publish } from "@server/lib/events";
 import { UPLOAD_RULE } from "@server/lib/rate-limit";
 import { runSlashCommandSchema } from "@server/lib/schemas";
-import { checkText, dlpBlockedMessage, recordFlag } from "@server/lib/dlp";
+import { checkTextForChannel, dlpBlockedMessage, recordFlag } from "@server/lib/dlp";
 import { ForbiddenError, requireSession } from "@server/lib/session";
 import { channelsRepo } from "@server/repo/channels";
 import { integrationsRepo } from "@server/repo/integrations";
@@ -67,7 +67,9 @@ export const POST = handler(async (request: Request) => {
   // by the person who ran the command.
   if (reply.responseType === "in_channel" && reply.text) {
     // A reply that trips a blocking rule is shown only to the person who ran the command.
-    const verdict = await checkText(workspaceId, reply.text);
+    // The channel's own rules too (a shared channel belongs to its host), and nothing is posted to an archived channel.
+    if (await channelsRepo.isArchived(body.channelId)) return json({ responseType: "ephemeral", text: "That channel is archived." } satisfies SlashCommandResult);
+    const verdict = await checkTextForChannel(workspaceId, await channelsRepo.hostWorkspaceOf(body.channelId), reply.text);
     if (verdict.blocked.length > 0) return json({ responseType: "ephemeral", text: dlpBlockedMessage(verdict.blocked) } satisfies SlashCommandResult);
     const message = await messagesRepo.create({
       channelId: body.channelId,

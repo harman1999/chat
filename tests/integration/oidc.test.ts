@@ -109,9 +109,12 @@ describe("OpenID Connect single sign-on", () => {
 
     it("refuse to require it until the person asking has signed in that way once", async () => {
       await configure();
-      const refused = await boss.put("/admin/sso", settings({ enforced: true }));
+      const admin = await (await createUser("admin")).signIn();
+      const refused = await admin.put("/admin/sso", settings({ enforced: true }));
       expect(refused.status).toBe(422);
       expect(refused.data.code).toBe("try_first");
+      // the owner is not asked: they sign in with a password, never through the provider, so cannot be locked out
+      expect((await boss.put("/admin/sso", settings({ enforced: true }))).status).toBeLessThan(300);
     });
 
     it("tell the sign-in page which buttons to show, and nothing else", async () => {

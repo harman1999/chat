@@ -77,10 +77,28 @@ Fixed (2026-12-09):
 - **Saved messages, mentions and followed threads stayed readable after leaving a channel or after a share ended.** They now require current membership.
 - **Guests could read every playbook** and make one. They see none and make none.
 
-Decisions for the owner (not changed):
+## Second penetration review, 2026-12-09
 
-- **A workspace Administrator can sign in as the Owner by pointing a directory (LDAP) or identity provider (SAML) at a server they control that vouches for the Owner's email address.** This is how directory and SSO sign-in work (the provider is trusted to say who someone is), and the Administrator's role may configure it; it sidesteps the rule that an Administrator cannot reset the Owner's password. The Owner's own two-factor, if on, still stops it. Options: keep the configuration to the Owner only, or refuse directory/SSO sign-in for accounts that outrank whoever saved the configuration. Recorded in `pendingtask.md`.
-- A sign-in with an "@" name that matches no account can still take slightly longer than one that does where some directory is switched on (a network round trip); and while an enforced directory is down an unknown address gets "directory unavailable" rather than "incorrect". Small; the first part is smaller now that only one directory is asked.
+Two further independent source reviews (authentication and identity; authorization, files, outbound requests, rendering, the gateway), each finding checked by the author before fixing; each fix has a test that fails without it (`tests/integration/pentest-fixes.test.ts` and others).
+
+Fixed:
+
+- **The owner could be signed in by a provider an administrator configured** (the earlier "decision for the owner"): the owner now signs in with a password only; no directory or single-sign-on identity is linked to or accepted for the owner (LDAP, SAML, OpenID Connect).
+- **A read-only OAuth token could write** by padding the `Authorization` header ("Bearer  token"): the scope check and sign-in now read the header with one shared parser (`server/lib/bearer.ts`).
+- **A link preview could freeze the whole server** (a page of unclosed `<meta` tags took a quadratic regular expression 20+ seconds): pages are scanned once, with a cap on tags.
+- **A custom sensitive-data pattern could freeze the server** (`((a+))+$` passes the save-time check): custom patterns now run with a 100 ms limit and count as no match when cut off.
+- **Team management reached private channels**: adding people to a team no longer puts them into private channels the person adding is not in.
+- **An address claimed, not proved, could be squatted** (changing one's own email, or typing one on an invite link, then the real person signing in through single sign-on or the directory): such accounts are marked unconfirmed and providers do not link to them until an administrator confirms (`email-verified`).
+- **Any member could remove anyone from a channel** including the owner, or the other person from a direct message: direct messages cannot have people removed, and nobody removes someone who outranks them.
+- **Role switches that did nothing**: send messages, upload files, pin, edit and delete one's own messages are now enforced (bots are governed by their token, not a role's switches). `p_msg_delete_any` and `p_file_delete_any` remain unenforced: deleting others' messages and files is not a feature the app offers.
+- **Open redirect after sign-in** (`next=/<tab>/evil.example`, `/\evil.example`): the target is resolved as a browser would and must stay on this site (`src/lib/safe-path.ts`).
+- **Gateway**: a frame that named its event twice borrowed the larger call-signal allowance; and repeated call joins rang the other person each time (now once a minute per conversation).
+- **Slash-command replies** skipped the channel owner's sensitive-data rules and the archived check; **a trailing dot** ("invoice.hta.") got past "block programs and scripts".
+
+Not changed:
+
+- With `OUTBOUND_ALLOW_PRIVATE=true` (a documented switch, off in production) any member can make link previews fetch internal addresses. Leave it off outside a trial.
+- A sign-in with an "@" name that matches no account can take slightly longer than one that does where some directory is on (a network round trip).
 
 ## Remaining risks / recommendations
 

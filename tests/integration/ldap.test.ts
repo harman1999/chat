@@ -195,6 +195,32 @@ describe.skipIf(!available)("LDAP sign-in", () => {
   });
 
   describe("signing in", () => {
+    it("never signs in the owner through the directory, even when it vouches for the owner's address", async () => {
+      await configure();
+      const boss = await owner();
+      const ownerEmail = (await boss.get("/auth/me")).data.email as string;
+      const person = await addPerson({ mail: ownerEmail, name: "Not The Owner" });
+      // the directory's password for that address does not sign anyone in as the owner (no auth, no link, no change of name)
+      expect((await login(ownerEmail, person.password)).status).toBe(401);
+      const row = (await db().query(`SELECT auth_source, display_name FROM users WHERE id = $1`, [boss.userId])).rows[0];
+      expect(row.auth_source).not.toBe("ldap");
+      expect(row.display_name).not.toBe("Not The Owner");
+    });
+
+    it("does not link the directory to an account whose address was only claimed, until an administrator confirms it", async () => {
+      await configure();
+      const squatter = await createUser("member");
+      const squatterClient = await squatter.signIn();
+      const person = await addPerson({ mail: `${unique("newhire")}@test.helix.invalid`, name: "The Real Hire" });
+      expect((await squatterClient.put("/users/me/email", { email: person.mail, password: squatter.password })).status).toBe(200);
+      // the real person types the directory password for their address: it is not the squatter's account they get
+      expect((await login(person.mail, person.password)).status).toBe(401);
+      expect((await db().query(`SELECT auth_source, display_name FROM users WHERE id = $1`, [squatter.id])).rows[0].auth_source).not.toBe("ldap");
+      const admin = await (await createUser("admin")).signIn();
+      expect((await admin.put(`/admin/users/${squatter.id}/email-verified`, { verified: true })).status).toBe(204);
+      expect((await login(person.mail, person.password)).status).toBe(200);
+    });
+
     it("checks the directory's password for an existing account, links it, and never stores that password", async () => {
       await configure();
       const user = await createUser("member");

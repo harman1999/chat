@@ -13,7 +13,7 @@ import { signInAs } from "@server/lib/session";
 import { samlRepo } from "@server/repo/saml";
 import { usersRepo } from "@server/repo/users";
 
-type Failure = "denied" | "expired" | "failed" | "no_email" | "no_account" | "domain_not_allowed" | "deactivated" | "not_configured";
+type Failure = "denied" | "expired" | "failed" | "no_email" | "no_account" | "domain_not_allowed" | "deactivated" | "not_configured" | "owner_password" | "email_unverified";
 
 const back = (code: Failure) => {
   const response = NextResponse.redirect(new URL(`/login?sso_error=${code}`, env.publicUrl), 303);

@@ -12,7 +12,7 @@ import { usersRepo } from "@server/repo/users";
 import { SSO_COOKIE, ssoStateKey } from "@server/lib/sso-state";
 
 type Failure =
-  | "denied" | "expired" | "failed" | "no_email" | "no_account" | "domain_not_allowed" | "deactivated" | "not_configured";
+  | "denied" | "expired" | "failed" | "no_email" | "no_account" | "domain_not_allowed" | "deactivated" | "not_configured" | "owner_password" | "email_unverified";
 
 const back = (code: Failure) => {
   const response = NextResponse.redirect(new URL(`/login?sso_error=${code}`, env.publicUrl));
@@ -32,7 +32,8 @@ async function resolveUser(
   claims: IdClaims,
 ): Promise<{ userId: string } | { failure: Failure }> {
   const linked = await ssoRepo.userForIdentity(workspaceId, config.issuer, claims.sub);
-  if (linked) return { userId: linked };
+  // The owner signs in with a password, never through a provider: whoever may configure one can make it vouch for anyone's address.
+  if (linked) return (await usersRepo.get(linked, workspaceId))?.role === "owner" ? { failure: "owner_password" } : { userId: linked };
 
   if (!claims.email || !claims.emailVerified) return { failure: "no_email" };
   const domain = claims.email.split("@")[1] ?? "";
@@ -43,6 +44,8 @@ async function resolveUser(
   const existing = await usersRepo.findByEmail(workspaceId, claims.email);
   if (existing) {
     if (existing.is_bot) return { failure: "no_account" };
+    if (existing.role === "owner") return { failure: "owner_password" };
+    if (existing.email_unverified) return { failure: "email_unverified" };
     await ssoRepo.link(workspaceId, config.issuer, claims.sub, existing.id);
     return { userId: existing.id };
   }

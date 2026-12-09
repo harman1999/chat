@@ -190,6 +190,15 @@ describe("OAuth tokens are held to their scopes", () => {
     expect(post.data.code).toBe("insufficient_scope");
   });
 
+  it("a read-only token cannot write by padding the header (two spaces, a tab) either", async () => {
+    const { token, channelId } = await tokenWith(["messages:read"]);
+    for (const padded of [`Bearer  ${token}`, `Bearer \t${token}`, `Bearer ${token} `]) {
+      const post = await request("POST", `/api/v1/channels/${channelId}/messages`, { headers: { authorization: padded }, body: { body: "as you" } });
+      expect(post.status, JSON.stringify(padded.slice(0, 12))).not.toBe(201);
+      expect([401, 403]).toContain(post.status);
+    }
+  });
+
   it("a token with a write scope can post", async () => {
     const { token, channelId } = await tokenWith(["messages:write"]);
     const post = await request("POST", `/api/v1/channels/${channelId}/messages`, { ...withBearer(token), body: { body: "allowed" } });

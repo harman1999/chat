@@ -911,8 +911,8 @@ page then offers "Sign in with {name}".
   accounts needs at least one domain, so a public provider cannot let in
   everyone.
 - **Requiring it.** Turns passwords off for everyone except the owner, who can
-  always use one if the provider is down. You must have signed in through single
-  sign-on yourself first. Members of a workspace that requires it get no
+  always use one if the provider is down. An administrator must have signed in through single
+  sign-on themselves first (the owner is not asked: they never sign in that way). Members of a workspace that requires it get no
   password-reset emails.
 - **What is checked.** Authorization-code flow with PKCE, a one-time `state`
   bound to the browser by a cookie, a nonce, and the ID token's signature,
@@ -985,6 +985,9 @@ How a sign-in goes:
 4. Everything after is the same as any sign-in: lockout after 10 failures, two-factor or a passkey if they have one (or the workspace requires it), the new-device email, deactivation, and the audit log (`auth.ldap_login`, `ldap.user_created`, `ldap.settings_updated`).
 
 **Require the directory** turns off members' local passwords; the **owner always keeps one**, so a
+**The owner never signs in through a directory or single sign-on** (since 2026-12-09): the owner signs in with their password, whatever is configured, and no provider is ever linked to the owner's account. Whoever may change those settings can make a provider vouch for any email address, so this keeps an administrator from signing in as the owner that way. The owner is therefore also not asked to prove a provider works before requiring it.
+
+**An address that was only claimed is not linked.** An email a person changed to themselves, or typed on an invite link, is marked unconfirmed (nothing is sent to prove it). Single sign-on and the directory will not link a sign-in to such an account, so nobody can claim a newcomer's address first and share that person's account. An administrator who knows the address is theirs confirms it: `PUT /api/v1/admin/users/<id>/email-verified {"verified": true}` (needs the "Assign roles" permission, and not for oneself).
 directory outage or a wrong setting cannot lock everyone out. If the directory cannot be reached,
 members get a plain "directory unavailable" (503) — not a wrong-password failure, so it does not
 count toward a lockout. Without the requirement, a local password is simply the fallback.

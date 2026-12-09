@@ -2,6 +2,7 @@ import { handler, noContent, problem } from "@server/lib/http";
 import { audit } from "@server/lib/audit";
 import { publish } from "@server/lib/events";
 import { requirePermission } from "@server/lib/permissions";
+import { rankOfUser } from "@server/lib/rank";
 import { ForbiddenError, requireSession } from "@server/lib/session";
 import { channelsRepo } from "@server/repo/channels";
 import { usersRepo } from "@server/repo/users";
@@ -22,6 +23,13 @@ export const DELETE = handler(async (request: Request, ctx: Ctx) => {
   }
 
   const channel = await channelsRepo.get(id, user.id, workspaceId);
+  if (target !== user.id) {
+    // A direct message belongs to the people in it: nobody removes the other person from it (they can leave it).
+    if (channel?.kind === "dm" || channel?.kind === "group_dm") return problem(403, "forbidden", "You cannot remove people from a direct message");
+    // Nor someone who outranks you: any member may manage who is in a channel, but not push out an administrator or the owner.
+    const [actorRank, targetRank] = await Promise.all([rankOfUser(workspaceId, user.id), rankOfUser(workspaceId, target)]);
+    if (actorRank && targetRank && targetRank > actorRank) return problem(403, "forbidden", "You cannot remove someone who outranks you");
+  }
   // Across a share each side manages its own people: nobody removes someone from the other workspace, from either
   // side (the host's view of a shared channel has `sharedWith`, the partner's has `external`).
   const shared = channel?.external === true || (channel?.sharedWith?.length ?? 0) > 0;

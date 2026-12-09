@@ -5,6 +5,9 @@ describe("programs and scripts, by name", () => {
   it.each(["setup.exe", "INSTALL.MSI", "run.bat", "go.cmd", "deploy.sh", "tool.jar", "app.apk", "x.ps1", "macro.vbs", "disk.dmg", "a.b.c.exe", "script.SH"])("%s is a program or script", (name) => {
     expect(hasExecutableName(name)).toBe(true);
   });
+  it.each(["invoice.hta.", "invoice.hta. .", "setup.exe ", "run.bat...", "a.exe:Zone.Identifier", "payload.ps1:stream"])("%s is a program once Windows has dropped the trailing dots and spaces or the stream", (name) => {
+    expect(hasExecutableName(name)).toBe(true);
+  });
   it.each(["notes.txt", "report.pdf", "photo.png", "data.json", "app.js", "style.css", "archive.zip", "exe", "sh", "readme", "executive.docx", "bash.md", "program.exe.txt"])("%s is not", (name) => {
     expect(hasExecutableName(name)).toBe(false);
   });

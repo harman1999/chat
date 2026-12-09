@@ -153,7 +153,7 @@ export const teamsRepo = {
    * already in the team are skipped. Returns the people actually added, or null
    * if the team is not in this workspace.
    */
-  async addMembers(workspaceId: string, teamId: string, userIds: string[]): Promise<string[] | null> {
+  async addMembers(workspaceId: string, teamId: string, userIds: string[], actorId?: string): Promise<string[] | null> {
     return transaction(async (client) => {
       const team = await client.query(`SELECT 1 FROM teams WHERE id = $1 AND workspace_id = $2 FOR UPDATE`, [
         teamId,
@@ -183,8 +183,11 @@ export const teamsRepo = {
              FROM channels c CROSS JOIN unnest($2::text[]) AS member
             WHERE c.team_id = $1 AND c.workspace_id = $3
               AND c.kind IN ('public','private') AND NOT c.is_archived
+              -- a person acting through the API reaches a private channel only if they are in it themselves: managing a
+              -- team must not be a way into other people's channels (as when attaching one). The directory sync (no actor) is trusted.
+              AND ($4::text IS NULL OR c.kind = 'public' OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $4))
            ON CONFLICT (channel_id, user_id) DO NOTHING`,
-          [teamId, added, workspaceId],
+          [teamId, added, workspaceId, actorId ?? null],
         );
       }
       return added;

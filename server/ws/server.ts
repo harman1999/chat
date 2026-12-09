@@ -150,7 +150,14 @@ const sendTo = (client: Client, event: string, payload: unknown) => {
 };
 
 /** Tells the other people in a direct message that a call started in it. Channels are not rung: they show a Join button. */
+const rangRecently = new Map<string, number>();
 async function notifyCallStarted(client: Client, channelId: string): Promise<void> {
+  // Once a minute per person and conversation: joining and leaving over and over must not ring the other person each time.
+  const key = `${client.userId}:${channelId}`;
+  const now = Date.now();
+  if (now - (rangRecently.get(key) ?? 0) < 60_000) return;
+  rangRecently.set(key, now);
+  if (rangRecently.size > 5_000) for (const [k, at] of rangRecently) if (now - at >= 60_000) rangRecently.delete(k);
   const channel = await queryOne<{ kind: string }>(`SELECT kind FROM channels WHERE id = $1`, [channelId]);
   if (!channel || (channel.kind !== "dm" && channel.kind !== "group_dm")) return;
   const caller = await queryOne<{ display_name: string }>(`SELECT display_name FROM users WHERE id = $1`, [client.userId]);
@@ -285,7 +292,9 @@ async function main() {
       const now = Date.now();
       const text = raw.toString();
       // Only a call signal may be bigger than a typing notice, and it has its own, larger allowance.
-      const isSignal = text.startsWith('{"event":"call.signal"');
+      // (And its one "event" key: a frame that names the event twice is read by JSON.parse as its LAST one, so a prefix alone
+      // let {"event":"call.signal","event":"call.join",…} borrow the larger allowance for any event.)
+      const isSignal = text.startsWith('{"event":"call.signal"') && text.indexOf('"event"', 8) === -1;
       if (isSignal) {
         if (now - client.signalWindowStart >= 1_000) {
           client.signalWindowStart = now;

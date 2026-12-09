@@ -1,3 +1,4 @@
+import { mayDo } from "@server/lib/permissions";
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { increment } from "@server/lib/metrics";
 import { BLOCKED_TYPE_MESSAGE, blocksExecutables, hasExecutableName } from "@server/lib/upload-policy";
@@ -28,6 +29,7 @@ function kindFor(name: string, mime: string): string {
 export const POST = handler(async (request: Request) => {
   const { user, workspaceId } = await requireSession();
   const body = await parseBody(request, uploadTicketSchema);
+  if (!(await mayDo(user, "p_file_upload"))) return problem(403, "forbidden", "Your role does not allow uploading files");
 
   // Refused up front by name; the bytes are checked again when they arrive.
   if (hasExecutableName(body.fileName) && (await blocksExecutables(workspaceId))) {

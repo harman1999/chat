@@ -4,6 +4,7 @@ import { requireMessageAccess } from "@server/lib/access";
 import { publish } from "@server/lib/events";
 import { messageEditSchema } from "@server/lib/schemas";
 import { requireSession } from "@server/lib/session";
+import { mayDo } from "@server/lib/permissions";
 import { channelsRepo } from "@server/repo/channels";
 import { messagesRepo } from "@server/repo/messages";
 
@@ -20,6 +21,7 @@ export const PATCH = handler(async (request: Request, ctx: { params: Promise<{ i
   const { user, workspaceId } = await requireSession();
   const { id } = await ctx.params;
   const { body: text } = await parseBody(request, messageEditSchema);
+  if (!(await mayDo(user, "p_msg_edit_own"))) return problem(403, "forbidden", "Your role does not allow editing messages");
   // Someone removed from a channel can no longer change what they wrote there (the edit is announced to its members).
   await requireMessageAccess(id, user.id);
 
@@ -41,6 +43,7 @@ export const PATCH = handler(async (request: Request, ctx: { params: Promise<{ i
 export const DELETE = handler(async (_request: Request, ctx: { params: Promise<{ id: string }> }) => {
   const { user } = await requireSession();
   const { id } = await ctx.params;
+  if (!(await mayDo(user, "p_msg_delete_own"))) return problem(403, "forbidden", "Your role does not allow deleting messages");
   const channelId = await requireMessageAccess(id, user.id);
   if (!(await messagesRepo.remove(id, user.id))) {
     return problem(403, "forbidden", "You can only delete your own messages");

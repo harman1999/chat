@@ -33,7 +33,7 @@ export const PUT = handler(async (request: Request) => {
   // Unique per workspace; checked in the same statement that writes, so two
   // people claiming one address at once cannot both succeed.
   const rows = await query<{ id: string }>(
-    `UPDATE users SET email = $2 WHERE id = $1
+    `UPDATE users SET email = $2, email_unverified = true WHERE id = $1
        AND NOT EXISTS (SELECT 1 FROM users o WHERE o.workspace_id = $3
                         AND lower(o.email) = $2 AND o.id <> $1)
      RETURNING id`,

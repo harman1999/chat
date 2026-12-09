@@ -182,6 +182,8 @@ export const invitesRepo = {
       return { ok: false, reason: "account", result: created };
     }
 
+    // The link is not tied to an address, so the one typed is only a claim until an administrator says otherwise.
+    await query(`UPDATE users SET email_unverified = true WHERE id = $1`, [created.user.id]);
     return { ok: true, userId: created.user.id, workspaceId: claimed.workspace_id };
   },
 };

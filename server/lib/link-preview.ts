@@ -68,16 +68,51 @@ function attribute(tag: string, name: string): string | null {
   return match ? (match[1] ?? match[2] ?? match[3] ?? "") : null;
 }
 
+/**
+ * The `<meta …>` tags of a page, found by scanning once (not with a pattern that restarts at every "<meta" and runs to the
+ * end of the page when no ">" follows: a page of 40,000 unclosed "<meta " froze the whole server for 20 seconds). At most
+ * 300 tags, each at most 4,000 characters.
+ */
+export function metaTags(html: string): string[] {
+  const found: string[] = [];
+  const lower = html.toLowerCase();
+  let at = lower.indexOf("<meta");
+  while (at !== -1 && found.length < 300) {
+    const next = lower[at + 5];
+    if (next === undefined || /[\s/>]/.test(next)) {
+      const end = lower.indexOf(">", at);
+      if (end === -1) break; // an unclosed tag: nothing after it can be trusted
+      if (end - at <= 4000) found.push(html.slice(at, end + 1));
+      at = lower.indexOf("<meta", end);
+    } else {
+      at = lower.indexOf("<meta", at + 5);
+    }
+  }
+  return found;
+}
+
+/** The text of the first `<title>`, scanning once. */
+export function titleText(html: string): string {
+  const lower = html.toLowerCase();
+  let at = lower.indexOf("<title");
+  while (at !== -1 && !/[\s/>]/.test(lower[at + 6] ?? ">")) at = lower.indexOf("<title", at + 6);
+  if (at === -1) return "";
+  const open = lower.indexOf(">", at);
+  if (open === -1) return "";
+  const close = lower.indexOf("</title>", open);
+  return close === -1 ? "" : html.slice(open + 1, close).slice(0, 2000);
+}
+
 /** What a page says about itself: Open Graph first, then Twitter's, then the plain title and description. */
 export function parseMeta(html: string): { title: string; description: string; siteName: string } | null {
   const head = html.slice(0, MAX_BYTES);
   const meta = new Map<string, string>();
-  for (const tag of head.match(/<meta\b[^>]*>/gi) ?? []) {
+  for (const tag of metaTags(head)) {
     const key = (attribute(tag, "property") ?? attribute(tag, "name") ?? "").toLowerCase();
     const content = attribute(tag, "content");
     if (key && content !== null && !meta.has(key)) meta.set(key, content);
   }
-  const titleTag = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "";
+  const titleTag = titleText(head);
   const title = tidy(meta.get("og:title") ?? meta.get("twitter:title") ?? titleTag, 200);
   if (!title) return null;
   return {

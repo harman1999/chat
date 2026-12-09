@@ -67,3 +67,21 @@ describe("which links are tried at all", () => {
     expect(mayPreview(new URL(process.env.PUBLIC_URL ?? "http://localhost:3000"))).toBe(false);
   });
 });
+
+describe("pages written to make the parser slow", () => {
+  const time = (fn: () => unknown) => { const t = Date.now(); fn(); return Date.now() - t; };
+  it("are read in well under a second: unclosed tags, unclosed titles, endless attributes", () => {
+    const pages = [
+      "<meta ".repeat(43_000),
+      "<title ".repeat(30_000),
+      "<meta " + 'a="'.repeat(80_000),
+      "<title>" + "x".repeat(200_000),
+      "<META ".repeat(40_000) + "<title>fine</title>",
+    ];
+    for (const page of pages) expect(time(() => parseMeta(page)), page.slice(0, 12)).toBeLessThan(500);
+  });
+  it("still reads an ordinary page, mixed case and odd spacing included", () => {
+    const html = `<HTML><head><TITLE >The  page</TITLE><META NAME="description" CONTENT="About it"><meta property='og:site_name' content=Acme></head>`;
+    expect(parseMeta(html)).toEqual({ title: "The page", description: "About it", siteName: "Acme" });
+  });
+});

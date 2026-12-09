@@ -1,5 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { env } from "../env";
+import { bearerToken } from "./bearer";
 import { query, queryOne } from "../db/client";
 import { redis, sessionKey } from "./redis";
 import { clientIpFromHeaders } from "./client-ip";
@@ -140,10 +141,8 @@ export async function signInAs(
 async function getTokenSession(): Promise<SessionContext | null> {
   const list = await headers();
   const header = list.get("authorization");
-  if (!header?.startsWith("Bearer ")) return null;
-
-  const presented = header.slice("Bearer ".length).trim();
-  if (!presented.startsWith("hlx_")) return null;
+  const presented = bearerToken(header);
+  if (!presented?.startsWith("hlx_")) return null;
   const tokenHash = hashSecret(presented);
 
   // An OAuth access token acts as the person who granted it, not as a bot.
