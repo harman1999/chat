@@ -104,3 +104,8 @@ Thumbs.db
 /desktop/node_modules
 /desktop/dist
 /desktop/app-config.json
+/mobile/node_modules
+/mobile/android
+/mobile/ios
+/mobile/www
+/mobile/capacitor.config.json

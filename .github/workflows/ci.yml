@@ -141,3 +141,41 @@ jobs:
             test -f server.js && test -f dist/ws/server.mjs && test -f dist/db/migrate.mjs &&
             test -f dist/scripts/bootstrap.mjs && test -d dist/db/migrations &&
             test "$(id -u)" != 0'
+
+  # The Android shell (mobile/) must keep compiling: build an unsigned debug app. Signing, Firebase files and the
+  # store listing are the owner's (mobile/README.md); this only proves the project builds.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Configure and add the Android project
+        working-directory: mobile
+        env:
+          HELIX_URL: https://chat.example.com
+        run: |
+          npm install --no-audit --no-fund
+          npm run configure
+          npx cap add android
+          npm run sync
+      - name: Build the debug app
+        working-directory: mobile/android
+        run: ./gradlew assembleDebug --no-daemon
+      - name: The app is there and is the right one
+        run: |
+          APK=$(ls mobile/android/app/build/outputs/apk/debug/*.apk)
+          test -s "$APK"
+          unzip -l "$APK" | grep -q classes.dex
+          unzip -l "$APK" | grep -q AndroidManifest.xml
+      - uses: actions/upload-artifact@v5
+        with:
+          name: helix-android-debug
+          path: mobile/android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
