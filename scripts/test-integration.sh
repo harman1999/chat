@@ -31,6 +31,11 @@ export PUBLIC_URL=https://localhost:$PORT
 # so they do not spend one another's per-address allowance.
 export TRUSTED_PROXY_HOPS=1
 export STORAGE_DIR=./.tmp-test-storage
+# Files go to the throwaway disk folder above, never to a real bucket: the development .env may hold real
+# S3 keys, and Next.js fills in anything left unset from it. Set explicitly, even to nothing. To test the
+# S3 path against a stand-in server, give TEST_S3_BUCKET, TEST_S3_ENDPOINT, TEST_S3_KEY and TEST_S3_SECRET.
+export S3_BUCKET="${TEST_S3_BUCKET:-}" S3_ENDPOINT="${TEST_S3_ENDPOINT:-}" S3_REGION="${TEST_S3_REGION:-}"
+export S3_ACCESS_KEY_ID="${TEST_S3_KEY:-}" S3_SECRET_ACCESS_KEY="${TEST_S3_SECRET:-}"
 # A small location database, so the sign-in alert tests can check the place that is shown.
 export GEOIP_DB=./.tmp-test-geoip/test.mmdb
 export SMTP_HOST=localhost SMTP_PORT=1027 SMTP_SECURE=false

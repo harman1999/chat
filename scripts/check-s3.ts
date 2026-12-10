@@ -6,12 +6,15 @@
  */
 import { config } from "dotenv";
 import { randomBytes } from "node:crypto";
-import { env } from "../server/env";
-import { createS3Storage } from "../server/lib/s3";
 
+// The settings are read when the app's modules load, so the files are read first and the modules loaded
+// after (a static import would be evaluated before this runs). A variable already set is not overridden.
 config({ path: ".env.local", quiet: true });
+config({ path: ".env", quiet: true });
 
 async function main() {
+  const { env } = await import("../server/env");
+  const { createS3Storage } = await import("../server/lib/s3");
   const s3 = env.s3;
   if (!s3) throw new Error("S3_BUCKET is not set in .env (it may be commented out).");
   if (!s3.accessKeyId || !s3.secretAccessKey) throw new Error("S3_ACCESS_KEY_ID or S3_SECRET_ACCESS_KEY is empty.");

@@ -146,3 +146,28 @@ describe("workspace logo", () => {
     }
   });
 });
+
+describe("where stored files are kept", () => {
+  it("is in a folder for the day (DDMMYYYY, UTC), for files, profile photos and the logo", async () => {
+    const today = new Date();
+    const two = (n: number) => String(n).padStart(2, "0");
+    const day = `${two(today.getUTCDate())}${two(today.getUTCMonth() + 1)}${today.getUTCFullYear()}`;
+    const keyOf = async (sql: string, args: unknown[]) => (await db().query(sql, args)).rows[0]?.key as string;
+
+    const user = await createUser("member");
+    const client = await user.signIn();
+    const id = await upload(client, "../../report final.png", "image/png", PNG);
+    const fileKey = await keyOf(`SELECT storage_key AS key FROM attachments WHERE id = $1`, [id]);
+    expect(fileKey.startsWith(`files/${day}/att_`)).toBe(true);
+    expect(fileKey.slice(`files/${day}/`.length)).not.toContain("/"); // the name cannot add a level
+
+    const put = await request("PUT", "/api/v1/users/me/avatar", { raw: new Uint8Array(PNG), cookie: client.cookie, ip: client.ip, headers: { "content-type": "image/png" } });
+    expect(put.status).toBe(200);
+    expect(await keyOf(`SELECT avatar_key AS key FROM users WHERE id = $1`, [user.id])).toMatch(new RegExp(`^avatars/${day}/${user.id}/`));
+
+    const boss = await owner();
+    const logo = await request("PUT", "/api/v1/admin/workspace/logo", { raw: new Uint8Array(PNG), cookie: boss.cookie, ip: boss.ip, headers: { "content-type": "image/png" } });
+    expect(logo.status).toBe(200);
+    expect(await keyOf(`SELECT logo_key AS key FROM workspaces LIMIT 1`, [])).toMatch(new RegExp(`^workspace-logos/${day}/`));
+  });
+});

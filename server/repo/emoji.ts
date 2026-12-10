@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { query, queryOne } from "../db/client";
 import type { ImageMime } from "../lib/images";
-import { storage } from "../lib/storage";
+import { datedKey, storage } from "../lib/storage";
 
 export interface CustomEmoji {
   id: string;
@@ -40,7 +40,7 @@ export const emojiRepo = {
   /** `taken`: the name is in use; `full`: the workspace has the most allowed. */
   async create(input: { workspaceId: string; name: string; data: Buffer; mime: ImageMime; createdBy: string }): Promise<{ ok: true; emoji: CustomEmoji } | { ok: false; reason: "taken" | "full" }> {
     const id = `em_${randomUUID()}`;
-    const key = `emoji/${input.workspaceId}/${id}`;
+    const key = datedKey("emoji", input.workspaceId, id);
     await storage.put(key, input.data);
     const row = await queryOne<{ created_at: Date }>(
       `INSERT INTO custom_emoji (id, workspace_id, name, storage_key, mime, created_by)

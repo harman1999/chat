@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { query, queryOne, transaction } from "../db/client";
 import { defaultPreferences } from "../../src/config";
 import type { RoleKind, SystemSettings } from "../../src/types";
-import { storage } from "../lib/storage";
+import { datedKey, storage } from "../lib/storage";
 import { initialsOf } from "../../src/lib/format";
 
 export { MAX_LOGO_BYTES } from "../lib/images";
@@ -208,7 +208,7 @@ export const workspacesRepo = {
    */
   async setLogo(workspaceId: string, data: Buffer, mime: LogoMime): Promise<string | null> {
     const previous = await workspacesRepo.logo(workspaceId);
-    const key = `workspace-logos/${workspaceId}/${randomUUID()}`;
+    const key = datedKey("workspace-logos", workspaceId, randomUUID());
     await storage.put(key, data);
     const row = await queryOne<{ logo_updated_at: Date }>(
       `UPDATE workspaces SET logo_key = $2, logo_mime = $3, logo_updated_at = now()

@@ -4,7 +4,7 @@ import { visibleToGuest } from "../lib/guests";
 import { hashPassword } from "../lib/password";
 import { defaultPreferences } from "../../src/config";
 import { roleIdFor } from "./roles";
-import { storage } from "../lib/storage";
+import { datedKey, storage } from "../lib/storage";
 import type { ImageMime } from "../lib/images";
 import type { PresenceStatus, User, UserPreferences, UserSession } from "../../src/types";
 
@@ -234,7 +234,7 @@ export const usersRepo = {
       `SELECT avatar_key FROM users WHERE id = $1`,
       [userId],
     );
-    const key = `avatars/${userId}/${randomUUID()}`;
+    const key = datedKey("avatars", userId, randomUUID());
     await storage.put(key, data);
     // Versioned, so every screen that cached the old photo fetches the new one.
     const url = `/api/v1/users/${userId}/avatar?v=${Date.now()}`;
