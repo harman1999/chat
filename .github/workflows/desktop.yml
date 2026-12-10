@@ -8,9 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: "Address of your Helix server (https)"
-        required: true
-        default: "https://chat.example.com"
+        description: "Address of your Helix server (https); when empty, the repository variable HELIX_URL is used"
+        required: false
   push:
     paths:
       - "desktop/**"
@@ -37,7 +36,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
-      HELIX_URL: ${{ github.event.inputs.url || 'https://chat.example.com' }}
+      # Both are yours to set: Settings → Secrets and variables → Actions → Variables.
+      HELIX_URL: ${{ github.event.inputs.url || vars.HELIX_URL }}
+      HELIX_APP_ID: ${{ vars.HELIX_APP_ID }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false" # no signing certificate: build unsigned instead of searching for one
     steps:
       - uses: actions/checkout@v5
@@ -54,7 +55,7 @@ jobs:
           node -e "require('fs').writeFileSync('app-config.json', JSON.stringify({ url: process.env.HELIX_URL }))"
       - name: Build the installer
         working-directory: desktop
-        run: npx electron-builder ${{ matrix.args }} --publish never
+        run: npx electron-builder --config electron-builder.config.cjs ${{ matrix.args }} --publish never
       - name: What was built
         working-directory: desktop
         shell: bash

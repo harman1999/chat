@@ -7,42 +7,14 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder",
+    "dist": "electron-builder --config electron-builder.config.cjs",
     "smoke": "./smoke.sh"
   },
   "devDependencies": {
     "electron": "^39.8.10",
     "electron-builder": "^26.0.0"
   },
-  "build": {
-    "appId": "com.example.helix",
-    "productName": "Helix",
-    "files": [
-      "main.mjs",
-      "policy.mjs",
-      "app-config.json",
-      "package.json"
-    ],
-    "mac": {
-      "category": "public.app-category.business",
-      "hardenedRuntime": true
-    },
-    "win": {
-      "target": [
-        "nsis"
-      ]
-    },
-    "linux": {
-      "target": [
-        "AppImage",
-        "deb"
-      ],
-      "category": "Network"
-    }
-  },
-  "homepage": "https://chat.example.com",
   "author": {
-    "name": "Helix",
-    "email": "ops@example.com"
+    "name": "Helix"
   }
 }

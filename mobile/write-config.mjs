@@ -2,6 +2,9 @@
 import { writeFileSync, mkdirSync } from "node:fs";
 import { capacitorConfig } from "./config.mjs";
 
+// The address and identifier come from the environment, or from the repository's .env (never from this file).
+try { process.loadEnvFile(new URL("../.env", import.meta.url)); } catch { /* no .env: the environment has to supply them */ }
+
 const address = process.env.HELIX_URL ?? process.argv.find((arg) => arg.startsWith("--url="))?.slice(6);
 const config = capacitorConfig(address);
 if (!config) {
