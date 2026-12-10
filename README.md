@@ -1280,8 +1280,12 @@ What makes a guest different is enforced by the server, not by what the screen s
   sessions are never issued for longer than what is left) the account is deactivated and its sessions end, as if an administrator had
   switched it off; it is recorded in the audit log as `user.access_expired`. An administrator can reinstate it under Administration →
   Users, which also clears the end date (open-ended again). Needs guest accounts allowed, like any guest.
-- Not done: end dates for guests made by hand (Add person) or an end date an administrator can change, a guest link that names private
-  channels, and per-guest channel limits beyond membership.
+- **End dates by hand:** **Add person** has an optional *Access ends* field (for a guest, or a contractor with any role), and in the
+  users list **⋮ → Set / Change access end date…** moves or removes it; the date shows as a badge. The same rules as a guest link
+  (at least a minute ahead, up to three years, switched off by the gateway, reinstating clears it). Not for your own account, an
+  Owner, or someone at your own level; recorded in the audit log as `user.access_end_set`. It never switches an account back on:
+  a deactivated person stays deactivated until reinstated.
+- Not done: a guest link that names private channels, and per-guest channel limits beyond membership.
 
 ### Link previews
 

@@ -108,7 +108,7 @@ _Done 2026-12-08 as a mesh of up to 8 people. Tested with two real browsers on o
 - [x] Custom emoji (PNG/JPEG/WebP; animated GIFs and renaming are not done)
 - [x] Link previews (title and description, fetched by the server; no images and no per-message dismiss yet)
 - [x] Sidebar categories (personal; menus rather than drag and drop)
-- [x] Guest accounts (limited to their channels and the people in them). Invite links for guests with access that ends N days after joining — done 2026-12-10 (`tests/integration/guest-invites.test.ts`, 7 tests). Not done: end dates for guests made by hand or editable end dates.
+- [x] Guest accounts (limited to their channels and the people in them). Invite links for guests with access that ends N days after joining — done 2026-12-10 (`tests/integration/guest-invites.test.ts`, 7 tests). End dates for guests made by hand and editable end dates — done 2026-12-10 (`tests/integration/access-end.test.ts`, 4 tests, rules broken on purpose and caught).
 - [x] External shared channels — done 2026-12-08: offer, accept/decline, end, administration screen (Administration → System → Shared channels) and an "External"/"Shared" badge in the channel header; see README "Shared channels between workspaces".
 
 ## 7. Beyond chat

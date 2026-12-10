@@ -376,6 +376,8 @@ export interface AdminUser extends User {
   locked: boolean;
   /** The address was typed or changed by the person and not yet confirmed by an administrator, so single sign-on and the directory will not link to it. */
   emailUnverified: boolean;
+  /** When this account stops working by itself (a guest or contractor); null for open-ended access. */
+  accessExpiresAt: string | null;
 }
 
 export interface Permission {

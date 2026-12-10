@@ -340,6 +340,8 @@ export const createUserSchema = z.object({
     .regex(/^[a-z0-9][a-z0-9._-]*$/, "Use lowercase letters, numbers, dots, hyphens and underscores")
     .optional(),
   roleId: id.optional(),
+  /** When this account stops working (a contractor, a guest). Left out for open-ended access. */
+  accessExpiresAt: z.string().datetime({ offset: true }).optional(),
   title: z.string().trim().max(120).optional().default(""),
   department: z.string().trim().max(120).optional().default(""),
   timezone: z.string().trim().max(64).optional().default("UTC"),

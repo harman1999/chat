@@ -27,6 +27,17 @@ export async function guestsAllowed(workspaceId: string): Promise<boolean> {
   return row?.allowed === "true";
 }
 
+/**
+ * Why an access end date cannot be used, or null when it can: at least a minute ahead (to switch an account off
+ * now, deactivate it) and at most three years. One rule for creating an account with an end date and for changing it.
+ */
+export function accessEndProblem(at: Date): string | null {
+  const ahead = at.getTime() - Date.now();
+  if (Number.isNaN(ahead) || ahead < 60_000) return "Choose a time in the future. To end access now, deactivate the account.";
+  if (ahead > 3 * 366 * 86_400_000) return "Access can be set to end up to three years ahead.";
+  return null;
+}
+
 /** Whether the role (by id) is a guest role. */
 export async function isGuestRole(workspaceId: string, roleId: string): Promise<boolean> {
   const row = await queryOne<{ kind: string | null }>(`SELECT kind FROM roles WHERE id = $1 AND workspace_id = $2`, [roleId, workspaceId]);

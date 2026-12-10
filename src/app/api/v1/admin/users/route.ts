@@ -1,7 +1,8 @@
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { checkPassword, WEAK_MESSAGES } from "@server/lib/password-policy";
 import { audit } from "@server/lib/audit";
-import { guestsAllowed, isGuestRole } from "@server/lib/guests";
+import { query } from "@server/db/client";
+import { accessEndProblem, guestsAllowed, isGuestRole } from "@server/lib/guests";
 import { requirePermission } from "@server/lib/permissions";
 import { createUserSchema } from "@server/lib/schemas";
 import { requireSession } from "@server/lib/session";
@@ -39,9 +40,14 @@ export const POST = handler(async (request: Request) => {
   if (body.roleId && (await isGuestRole(workspaceId, body.roleId)) && !(await guestsAllowed(workspaceId))) {
     return problem(422, "guests_not_allowed", "Guest accounts are turned off. Turn them on under Administration → System first.");
   }
+  const accessEnd = body.accessExpiresAt ? new Date(body.accessExpiresAt) : null;
+  const endProblem = accessEnd ? accessEndProblem(accessEnd) : null;
+  if (endProblem) return problem(422, "invalid_time", endProblem);
   const weak = await checkPassword(body.password, { email: body.email, name: body.fullName });
   if (weak) return problem(422, "weak_password", WEAK_MESSAGES[weak]);
-  const result = await usersRepo.create({ workspaceId, ...body });
+  const { accessExpiresAt: _accessEnd, ...account } = body;
+  void _accessEnd;
+  const result = await usersRepo.create({ workspaceId, ...account });
 
   if (!result.ok) {
     // 409 for a collision with an existing row, 422 for a value that names
@@ -62,12 +68,14 @@ export const POST = handler(async (request: Request) => {
     }
   }
 
+  if (accessEnd) await query(`UPDATE users SET access_expires_at = $2 WHERE id = $1`, [result.user.id, accessEnd]);
+
   await audit({
     actorId: user.id,
     action: "user.created",
     category: "user",
     severity: "warning",
-    target: `${result.user.email} (${body.roleId ?? "Member"})`,
+    target: `${result.user.email} (${body.roleId ?? "Member"})${accessEnd ? ` · access ends ${accessEnd.toISOString()}` : ""}`,
     request,
   });
 

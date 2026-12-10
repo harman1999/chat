@@ -205,6 +205,8 @@ export const adminService = {
     title?: string;
     department?: string;
     channels?: string[];
+    /** When the account stops working by itself (ISO time); left out for open-ended access. */
+    accessExpiresAt?: string;
   }): Promise<AdminUser> {
     if (USE_MOCK_TRANSPORT) return mockResolve(adminUsers[0], 320);
     return request<AdminUser>("/admin/users", { method: "POST", body: input });
@@ -326,6 +328,12 @@ export const adminService = {
   async setEmailVerified(userId: ID, verified: boolean): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 300);
     return request<void>(`/admin/users/${userId}/email-verified`, { method: "PUT", body: { verified } });
+  },
+
+  /** When an account stops working by itself (a guest, a contractor); null makes the access open-ended again. */
+  async setAccessEnd(userId: ID, expiresAt: string | null): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 300);
+    return request<void>(`/admin/users/${userId}/access-end`, { method: "PUT", body: { expiresAt } });
   },
 
   /** Turns off their two-factor sign-in (a lost phone) and ends their sessions. */

@@ -64,6 +64,8 @@ export function AddMemberDialog({
   const isGuestRole = roles?.find((role) => role.id === roleId)?.kind === "guest";
   // For a guest: the public channels (by name) they are let into. They join no others, and not #general by default.
   const [guestChannels, setGuestChannels] = useState("");
+  // Optional: when this account switches itself off (a contractor, a guest). Empty means open-ended.
+  const [accessEnd, setAccessEnd] = useState("");
   const [password, setPassword] = useState(generatePassword);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -97,6 +99,7 @@ export function AddMemberDialog({
     setTitle("");
     setRoleId(null);
     setGuestChannels("");
+    setAccessEnd("");
     setPassword(generatePassword());
     setError(null);
   };
@@ -123,6 +126,7 @@ export function AddMemberDialog({
         password,
         username: effectiveUsername,
         roleId: roleId || undefined,
+        ...(accessEnd ? { accessExpiresAt: new Date(accessEnd).toISOString() } : {}),
         title: title.trim(),
         channels: isGuestRole
           ? guestChannels.split(/[\s,]+/).map((name) => name.replace(/^#/, "").toLowerCase()).filter(Boolean)
@@ -268,6 +272,22 @@ export function AddMemberDialog({
                 </p>
               </div>
             )}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="member-access-end">
+                Access ends <span className="font-normal text-fg-subtle">(optional)</span>
+              </Label>
+              <input
+                id="member-access-end"
+                type="datetime-local"
+                value={accessEnd}
+                onChange={(event) => setAccessEnd(event.target.value)}
+                className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-fg shadow-xs"
+              />
+              <p className="text-2xs text-fg-subtle">
+                For a contractor or a guest: the account is switched off by itself at this time. Leave empty for no end date.
+              </p>
+            </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="member-password">First password</Label>
