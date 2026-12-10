@@ -131,6 +131,12 @@ export const messageService = {
     return (await request<{ items: LinkPreview[] }>(`/messages/${encodeURIComponent(messageId)}/link-previews`)).items;
   },
 
+  /** The author removes (or brings back) the link cards on their own message. */
+  async setLinkPreviewsHidden(messageId: ID, hidden: boolean): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 100);
+    return request<void>(`/messages/${encodeURIComponent(messageId)}/link-previews`, { method: "PUT", body: { hidden } });
+  },
+
   /** "Remind me about this message" at an ISO time. Needs the real server. */
   async remind(messageId: ID, remindAt: string): Promise<{ id: ID; remindAt: string }> {
     if (USE_MOCK_TRANSPORT) return mockResolve({ id: `rm_mock_${Date.now()}`, remindAt }, 150);

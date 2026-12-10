@@ -1299,7 +1299,11 @@ name that is re-pointed at an internal address is still refused), at most three 
   **The link is the address written in the message**, never one the page claims for itself.
 - The request names a *message*, not an address, so it is not a way to ask the server to fetch an arbitrary URL; only people who can read the
   message can ask. Pages are kept for a day (a failed one for an hour) and shared between everyone, so a busy channel does not mean a busy website.
-- `LINK_PREVIEWS=off` turns them off. Images are not fetched or shown, and a card cannot be dismissed one message at a time (yet).
+- **Removing the cards:** the author of a message sees a small ✕ over the cards (on hover) and can remove them from that message
+  for everyone; nothing is fetched for it afterwards. Only the author can, through `PUT /messages/{id}/link-previews`
+  `{ hidden }` (which can also bring them back). Other people's open screens drop the cards the next time they load the message.
+  A message that was edited keeps its choice.
+- `LINK_PREVIEWS=off` turns them off. Images are not fetched or shown (yet).
 
 ### Legal holds
 

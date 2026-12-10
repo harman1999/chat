@@ -1,6 +1,7 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { X } from "lucide-react";
 import { messageService } from "@/services";
 import type { ID } from "@/types";
 
@@ -20,7 +21,8 @@ function hostOf(url: string): string {
  * fetches them (the viewer's browser never contacts those sites), and everything shown is plain text. The
  * link goes to the address written in the message, so a page cannot present a different destination.
  */
-export function LinkPreviews({ messageId, body }: { messageId: ID; body: string }) {
+export function LinkPreviews({ messageId, body, canRemove = false }: { messageId: ID; body: string; canRemove?: boolean }) {
+  const queryClient = useQueryClient();
   // Not for a message still being sent, and not for one with no link in it.
   const isReal = !messageId.startsWith("pending_") && HAS_LINK.test(body);
   const { data } = useQuery({
@@ -32,8 +34,29 @@ export function LinkPreviews({ messageId, body }: { messageId: ID; body: string 
   });
   if (!data || data.length === 0) return null;
 
+  const remove = async () => {
+    // Gone at once for the author; the server keeps it gone for everyone else, who see it on their next load.
+    queryClient.setQueryData(["link-previews", messageId, body], []);
+    try {
+      await messageService.setLinkPreviewsHidden(messageId, true);
+    } catch {
+      void queryClient.invalidateQueries({ queryKey: ["link-previews", messageId] });
+    }
+  };
+
   return (
-    <div className="mt-1.5 space-y-1.5">
+    <div className="group/previews relative mt-1.5 space-y-1.5">
+      {canRemove && (
+        <button
+          type="button"
+          onClick={() => void remove()}
+          aria-label="Remove link previews from this message"
+          title="Remove link previews from this message"
+          className="absolute right-1 top-1 z-10 hidden size-5 items-center justify-center rounded bg-surface text-fg-subtle shadow-xs hover:text-fg group-hover/previews:flex focus-visible:flex"
+        >
+          <X className="size-3" />
+        </button>
+      )}
       {data.map((preview) => (
         <a
           key={preview.url}

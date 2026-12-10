@@ -160,7 +160,7 @@ function MessageItemImpl({ message, isGroupStart, isGroupEnd, variant = "channel
               </span>
             )}
             <AttachmentList attachments={message.attachments} />
-            <LinkPreviews messageId={message.id} body={message.body} />
+            <LinkPreviews messageId={message.id} body={message.body} canRemove={isMine} />
             {currentUserId && (
               <ReactionBar
                 reactions={message.reactions}

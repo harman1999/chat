@@ -135,3 +135,41 @@ describe("a message's link previews", () => {
     expect(Object.values(hits).reduce((a, b) => a + b, 0)).toBe(before);
   });
 });
+
+describe("removing the link cards from a message", () => {
+  it("the author can remove them (for everyone, and nothing is fetched afterwards) and bring them back", async () => {
+    const { say, previews, client, channelId, user } = await setup("Lp Hide");
+    const reader = await createUser("member", "Lp Hide Reader");
+    await client.post(`/channels/${channelId}/members`, { userIds: [reader.id] });
+    const readerClient = await reader.signIn();
+    const message = await say(`worth reading: ${base}/article`);
+    expect(await previews(message, readerClient)).toHaveLength(1);
+
+    expect((await client.put(`/messages/${message}/link-previews`, { hidden: true })).status).toBe(204);
+    expect(await previews(message)).toEqual([]);
+    expect(await previews(message, readerClient)).toEqual([]);
+    const before = hits["/article"];
+    await previews(message, readerClient);
+    expect(hits["/article"]).toBe(before); // nothing is asked of the site while they are hidden
+
+    expect((await client.put(`/messages/${message}/link-previews`, { hidden: false })).status).toBe(204);
+    expect(await previews(message, readerClient)).toHaveLength(1);
+    void user;
+  });
+
+  it("is only for the person who wrote the message — not another reader, an outsider or a made-up request", async () => {
+    const { say, previews, client, channelId } = await setup("Lp Hide Rules");
+    const reader = await createUser("member", "Lp Rules Reader");
+    await client.post(`/channels/${channelId}/members`, { userIds: [reader.id] });
+    const readerClient = await reader.signIn();
+    const outsider = await (await createUser("member", "Lp Rules Outsider")).signIn();
+    const message = await say(`${base}/article`);
+
+    expect((await readerClient.put(`/messages/${message}/link-previews`, { hidden: true })).status).toBe(403);
+    expect((await outsider.put(`/messages/${message}/link-previews`, { hidden: true })).status).toBe(404);
+    expect((await client.put(`/messages/${message}/link-previews`, { hidden: "yes" })).status).toBe(400);
+    expect((await client.put(`/messages/${message}/link-previews`, {})).status).toBe(400);
+    expect(await previews(message)).toHaveLength(1); // none of those changed anything
+    expect((await db().query(`SELECT link_previews_hidden FROM messages WHERE id = $1`, [message])).rows[0].link_previews_hidden).toBe(false);
+  });
+});
