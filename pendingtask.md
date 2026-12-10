@@ -140,6 +140,6 @@ _Done 2026-12-08 as a mesh of up to 8 people. Tested with two real browsers on o
 - [x] SSH: root by key only, 3 tries, no forwarding (`/etc/ssh/sshd_config.d/01-helix-hardening.conf`); `fail2ban` on.
 - [x] SSH offers only strong MACs (HostedScan 2026-12-10 flagged `umac-64`); the scan's other findings are the web redirect (fixed, deployed) and ICMP/TCP timestamps (ICMP closes with the firewall; TCP timestamps left on, switching them off has side effects).
 - [x] Postgres and Redis restart with Docker; the Mailpit test container stopped.
-- [ ] **Turn the host firewall on** (`ufw`: allow 22, 80, 443; deny the rest). Was refused by the auto-mode guard; run it yourself: `! ufw default deny incoming && ufw allow 22/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable`
+- [x] Host firewall on (`ufw`: 22, 80, 443 only; everything else denied), 2026-12-10. Checked after: SSH, site, WebSocket, outbound HTTPS and SMTP all work.
 - [ ] **Reboot** for the pending kernel update (about a minute of downtime); then re-check `systemctl is-active helix-web helix-ws caddy` and `docker ps`.
 - [ ] Turn on two-factor for the Owner account (Settings), keep the recovery codes.
