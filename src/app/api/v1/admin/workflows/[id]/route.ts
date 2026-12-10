@@ -5,15 +5,15 @@ import { requirePermission } from "@server/lib/permissions";
 import { workflowPatchSchema } from "@server/lib/schemas";
 import { requireUserSession } from "@server/lib/session";
 import { callsOf, recentRuns, workflowProblem } from "@server/lib/workflow-admin";
-import { restoreUrls, type Action, type Condition, type Trigger } from "@server/lib/workflows";
+import { callsOutside, restoreUrls, type Action, type Condition, type Trigger } from "@server/lib/workflows";
 import { env } from "@server/env";
-import { generateSecret } from "@server/lib/secrets";
+import { encryptSecret, generateSecret } from "@server/lib/secrets";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 async function own(workspaceId: string, id: string) {
-  return queryOne<{ name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; else_actions: Action[]; created_by: string | null; webhook_hash: string | null }>(
-    `SELECT name, trigger, conditions, actions, else_actions, created_by, webhook_hash FROM workflows WHERE id = $1 AND workspace_id = $2`,
+  return queryOne<{ name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; else_actions: Action[]; created_by: string | null; webhook_hash: string | null; signing_secret_enc: string | null }>(
+    `SELECT name, trigger, conditions, actions, else_actions, created_by, webhook_hash, signing_secret_enc FROM workflows WHERE id = $1 AND workspace_id = $2`,
     [id, workspaceId],
   );
 }
@@ -54,6 +54,10 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
   const finalTrigger = body.trigger ?? existing.trigger;
   const secret = finalTrigger.type === "webhook" && !existing.webhook_hash ? generateSecret("wfh") : null;
   const dropHook = finalTrigger.type !== "webhook";
+  // Signing: a workflow that has an outside step needs a secret (made now if it has none, shown once); one that no longer has any drops it.
+  const calls = callsOutside(newActions ?? existing.actions, newElse ?? existing.else_actions ?? []);
+  const signing = calls && !existing.signing_secret_enc && changesWhatItDoes ? generateSecret("wfs") : null;
+  const dropSigning = !calls;
   // A schedule works out its next time afresh (NULL) whenever it is switched on or its trigger changes.
   const rescheduled = body.trigger !== undefined || body.enabled !== undefined;
   await query(
@@ -63,9 +67,10 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
             created_by = CASE WHEN $7 THEN $8 ELSE created_by END,
             next_run_at = CASE WHEN $11 THEN NULL ELSE next_run_at END,
             webhook_hash = CASE WHEN $12 THEN NULL WHEN $13::text IS NOT NULL THEN $13 ELSE webhook_hash END,
-            webhook_prefix = CASE WHEN $12 THEN NULL WHEN $14::text IS NOT NULL THEN $14 ELSE webhook_prefix END
+            webhook_prefix = CASE WHEN $12 THEN NULL WHEN $14::text IS NOT NULL THEN $14 ELSE webhook_prefix END,
+            signing_secret_enc = CASE WHEN $15 THEN NULL WHEN $16::text IS NOT NULL THEN $16 ELSE signing_secret_enc END
       WHERE id = $1 AND workspace_id = $2`,
-    [id, workspaceId, body.name ?? null, body.enabled ?? null, body.trigger ? JSON.stringify(body.trigger) : null, newActions ? JSON.stringify(newActions) : null, changesWhatItDoes, user.id, body.conditions ? JSON.stringify(body.conditions) : null, newElse ? JSON.stringify(newElse) : null, rescheduled, dropHook, secret?.hash ?? null, secret?.prefix ?? null],
+    [id, workspaceId, body.name ?? null, body.enabled ?? null, body.trigger ? JSON.stringify(body.trigger) : null, newActions ? JSON.stringify(newActions) : null, changesWhatItDoes, user.id, body.conditions ? JSON.stringify(body.conditions) : null, newElse ? JSON.stringify(newElse) : null, rescheduled, dropHook, secret?.hash ?? null, secret?.prefix ?? null, dropSigning, signing ? encryptSecret(signing.plaintext) : null],
   );
   const handedOver = changesWhatItDoes && existing.created_by !== user.id;
   await audit({
@@ -76,7 +81,7 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
     target: `${existing.name}${body.name ? ` → ${body.name}` : ""}${body.enabled === undefined ? "" : body.enabled ? " (on)" : " (off)"}${changesWhatItDoes ? " (trigger or steps changed)" : ""}${callsOf([...(newActions ?? []), ...(newElse ?? [])])}${handedOver ? ` (now runs as the editor; before: ${existing.created_by ?? "nobody"})` : ""}`,
     request,
   });
-  if (secret) return json({ webhookUrl: `${env.publicUrl}/api/v1/hooks/workflow/${secret.plaintext}` });
+  if (secret || signing) return json({ ...(secret ? { webhookUrl: `${env.publicUrl}/api/v1/hooks/workflow/${secret.plaintext}` } : {}), ...(signing ? { signingSecret: signing.plaintext } : {}) });
   return noContent();
 });
 

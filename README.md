@@ -1610,7 +1610,14 @@ Administration → System → **Workflows**: "when this happens in a channel, do
   The audit log names only the host. The address itself cannot contain `{{…}}`. A workflow's web call cannot start another workflow
   (`/hooks/workflow/…` refuses a request that carries `X-Helix-Workflow`), so two workflows cannot call each other in a loop. **What the text
   contains leaves this workspace**, including from private channels the person who saved it is in: it is an administrator's decision, and the
-  audit entry says where it goes. There is no signature and no custom header or login yet.
+  audit entry says where it goes.
+- **Signed calls:** a workflow with an outside step has a **signing secret** (`hlx_wfs_…`), shown **once** when it is saved; **New signing secret** on the
+  workflow replaces it (the old one stops verifying at once). It is kept encrypted, because signing needs it. Every call carries `X-Helix-Timestamp`
+  (seconds) and `X-Helix-Signature: v0=<hex>`, the HMAC-SHA256, keyed with the secret, of the text `v0:<timestamp>:<exact body>`, the same scheme
+  as outgoing webhooks. The receiver recomputes it over the raw body, compares in constant time, and rejects a timestamp more than a few minutes
+  old (the time is inside what is signed, so a captured call cannot be replayed later). Changing a workflow's steps never shows a second secret; a
+  workflow with no outside step has none; an older workflow made before signing existed sends unsigned until **New signing secret** is used.
+  There is no login or custom header on the outside call yet (the address itself is the credential).
 - **Who does it:** the person who saved the workflow. Steps can only reach channels that person is in (checked when saving, and again each time it runs), the channels must be public or private channels (not direct messages), and a card's column must be on that channel's board. If that person is deactivated or has left a channel, the run is recorded as failed, with the reason, and nothing after the failing step is done.
 - **Safety:** what a workflow posts or adds never starts another workflow, so there are no loops. One workflow runs at most 30 times a minute; after that runs are skipped (once noted in its history). Posted messages go through the same checks as any message, including data-loss rules and archived channels.
 - **Changing one:** **Edit** on a workflow loads it into the form (the trigger can become a different kind, steps can be added and removed);
@@ -1631,7 +1638,7 @@ Administration → System → **Workflows**: "when this happens in a channel, do
 | `POST /api/v1/admin/workflows` `{name, trigger, conditions?, actions, elseActions?, enabled?}` (an action may be `{type: "call_url", url, text}`; `GET` hides its `url`) | Make one (triggers `message_keyword` / `card_moved` / `member_joined` / `reaction_added` / `schedule` / `webhook` — a webhook answers with its one-time `webhookUrl`; conditions `text_contains` / `text_excludes` / `person_is` / `person_is_not`, actions `post_message` / `create_card`) |
 | `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; change any of `name`, `enabled`, `trigger`, `conditions`, `actions`, `elseActions` (each replaced whole); delete. `POST /api/v1/admin/workflows/{id}/webhook` makes a new address for a webhook one |
 
-Not included: more than one level of branching (a single "otherwise"), conditions beyond text and person, schedules more often than every 5 minutes, and steps that need a login or a signature on the outside call.
+Not included: more than one level of branching (a single "otherwise"), conditions beyond text and person, schedules more often than every 5 minutes, and outside calls that need a login or a custom header.
 
 ## Calls, huddles and screen sharing
 

@@ -58,6 +58,9 @@ export function restoreUrls(existing: Action[], incoming: Action[]): Action[] {
   });
 }
 
+/** Whether any step sends to an outside address (which is then signed). */
+export const callsOutside = (...lists: Action[][]): boolean => lists.some((list) => list.some((action) => action.type === "call_url"));
+
 /** The same steps with web addresses hidden, for listing. */
 export const hideUrls = (actions: Action[]): Action[] => actions.map((action) => (action.type === "call_url" ? { ...action, url: hideUrl(action.url) } : action));
 

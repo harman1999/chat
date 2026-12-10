@@ -31,6 +31,8 @@ export interface Workflow {
   elseActions: WorkflowAction[];
   /** Start of a webhook's secret address (the rest is shown once, when it is made). */
   webhookPrefix: string | null;
+  /** Sends to an outside address and signs it (the secret is shown once, when made). */
+  signed: boolean;
   creatorName: string | null;
   lastStatus: "ok" | "failed" | "skipped" | null;
   lastDetail: string | null;
@@ -47,10 +49,12 @@ export interface WorkflowRun {
 export const workflowService = {
   list: async () => (await request<{ items: Workflow[]; max: number }>("/admin/workflows")).items,
   /** `webhookUrl` comes back once, for a webhook trigger. */
-  create: (input: { name: string; trigger: WorkflowTrigger; conditions: WorkflowCondition[]; actions: WorkflowAction[]; elseActions: WorkflowAction[] }) => request<{ id: ID; webhookUrl?: string }>("/admin/workflows", { method: "POST", body: input }),
+  create: (input: { name: string; trigger: WorkflowTrigger; conditions: WorkflowCondition[]; actions: WorkflowAction[]; elseActions: WorkflowAction[] }) => request<{ id: ID; webhookUrl?: string; signingSecret?: string }>("/admin/workflows", { method: "POST", body: input }),
   /** Any of these may be changed; a new trigger or new steps make the person saving it the one it runs as. */
   update: (id: ID, input: { name?: string; trigger?: WorkflowTrigger; conditions?: WorkflowCondition[]; actions?: WorkflowAction[]; elseActions?: WorkflowAction[] }) =>
-    request<{ webhookUrl?: string } | undefined>(`/admin/workflows/${id}`, { method: "PATCH", body: input }),
+    request<{ webhookUrl?: string; signingSecret?: string } | undefined>(`/admin/workflows/${id}`, { method: "PATCH", body: input }),
+  /** A new signing secret for a workflow with an outside step, shown once; the old one stops verifying at once. */
+  renewSigningSecret: (id: ID) => request<{ signingSecret: string }>(`/admin/workflows/${id}/signing-secret`, { method: "POST", body: {} }),
   /** A new secret address for a webhook workflow, shown once; the old one stops working. */
   renewWebhook: (id: ID) => request<{ webhookUrl: string }>(`/admin/workflows/${id}/webhook`, { method: "POST", body: {} }),
   setEnabled: (id: ID, enabled: boolean) => request<void>(`/admin/workflows/${id}`, { method: "PATCH", body: { enabled } }),

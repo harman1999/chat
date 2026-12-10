@@ -3,15 +3,15 @@ import { query, queryOne } from "../db/client";
 import { announceBoardChange } from "./board-notify";
 import { postMessage } from "./post-message";
 import { conditionsHold, dayIn, matches, MAX_RUNS_PER_MINUTE, render, type Action, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
-import { hashSecret } from "./secrets";
+import { decryptSecret, hashSecret, signPayload } from "./secrets";
 import { safeFetch } from "./outbound";
 import { boardsRepo } from "../repo/boards";
 import { channelsRepo } from "../repo/channels";
 import { usersRepo } from "../repo/users";
 
-interface Row { id: string; name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; else_actions: Action[]; created_by: string | null }
+interface Row { id: string; name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; else_actions: Action[]; created_by: string | null; signing_secret_enc?: string | null }
 type ChannelEvent = Exclude<WorkflowEvent, { kind: "schedule" | "webhook" }>;
-const COLUMNS = "id, name, trigger, conditions, actions, else_actions, created_by";
+const COLUMNS = "id, name, trigger, conditions, actions, else_actions, created_by, signing_secret_enc";
 
 const KEEP_RUNS = 50;
 
@@ -29,11 +29,20 @@ async function callUrl(workflow: Row, action: Extract<Action, { type: "call_url"
   if (!text) throw new Error(`${where}: the message came out empty.`);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8_000);
+  const body = JSON.stringify({ text, content: text, workflow: workflow.name });
+  // Signed like an outgoing webhook, over the exact bytes sent: the timestamp is inside what is signed, so a captured call cannot be replayed later.
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const signature = workflow.signing_secret_enc ? signPayload(decryptSecret(workflow.signing_secret_enc), timestamp, body) : null;
   try {
     const response = await safeFetch(action.url, {
       method: "POST",
-      headers: { "content-type": "application/json", "user-agent": "Helix-Workflows/1.0", "x-helix-workflow": workflow.id },
-      body: JSON.stringify({ text, content: text, workflow: workflow.name }),
+      headers: {
+        "content-type": "application/json",
+        "user-agent": "Helix-Workflows/1.0",
+        "x-helix-workflow": workflow.id,
+        ...(signature ? { "x-helix-timestamp": timestamp, "x-helix-signature": `v0=${signature}` } : {}),
+      },
+      body,
       signal: controller.signal,
       maxBytes: 16 * 1024,
     });

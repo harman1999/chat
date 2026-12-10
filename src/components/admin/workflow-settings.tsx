@@ -74,7 +74,7 @@ function StepsEditor({ label, prefix, steps, setSteps, min, channels }: { label:
                 <Input aria-label={`${n} message`} value={action.text} maxLength={2000} placeholder="Text to send, e.g. {{user}} said: {{text}}" onChange={(event) => set(index, { ...action, text: event.target.value })} />
                 <p className="text-xs text-fg-muted">
                   Sent as JSON ({`{"text": …, "content": …}`}), which Slack, Discord and Teams accept. The address is the key to that service, so it is hidden once saved
-                  (leave it as shown to keep it). Only public addresses work; what you send leaves this workspace.
+                  (leave it as shown to keep it). Only public addresses work; what you send leaves this workspace. Calls are signed: you get a signing secret once, when you save.
                 </p>
               </>
             ) : action.type === "post_message" ? (
@@ -119,6 +119,8 @@ export function WorkflowSettings() {
   const [elseActions, setElseActions] = useState<WorkflowAction[]>([]);
   // A webhook's address is shown once, when it is made (only its hash is kept).
   const [webhookUrl, setWebhookUrl] = useState<{ name: string; url: string } | null>(null);
+  // Likewise a signing secret: what a receiver checks the signature of a call against.
+  const [signing, setSigning] = useState<{ name: string; secret: string } | null>(null);
   const { data: people } = useUsers();
   const [actions, setActions] = useState<WorkflowAction[]>([{ ...EMPTY_ACTION }]);
   const [isBusy, setIsBusy] = useState(false);
@@ -175,6 +177,7 @@ export function WorkflowSettings() {
         ? await workflowService.update(editingId, { name: name.trim(), trigger, conditions: only, actions: steps, elseActions: otherwise })
         : await workflowService.create({ name: name.trim(), trigger, conditions: only, actions: steps, elseActions: otherwise });
       if (made?.webhookUrl) setWebhookUrl({ name: name.trim(), url: made.webhookUrl });
+      if (made?.signingSecret) setSigning({ name: name.trim(), secret: made.signingSecret });
       toast.success(editingId ? "Workflow saved" : "Workflow created");
       clearForm();
       await refresh();
@@ -330,6 +333,21 @@ export function WorkflowSettings() {
         </div>
       )}
 
+      {signing && (
+        <div className="grid max-w-2xl gap-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm" role="status" aria-label="Signing secret">
+          <div className="font-medium">Signing secret for “{signing.name}”: copy it now, it is not shown again.</div>
+          <code className="break-all rounded bg-surface-sunken p-2 text-xs">{signing.secret}</code>
+          <p className="text-xs text-fg-muted">
+            Every call it sends carries <code>X-Helix-Timestamp</code> and <code>X-Helix-Signature: v0=…</code>, the HMAC-SHA256 of <code>v0:&lt;timestamp&gt;:&lt;body&gt;</code> with this secret.
+            Give it to whoever receives the calls, so they can check a call came from here (and reject old ones).
+          </p>
+          <div className="flex gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={() => void navigator.clipboard.writeText(signing.secret).then(() => toast.success("Copied"), () => toast.error("Could not copy: select it and copy by hand"))}>Copy</Button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setSigning(null)}>Done</Button>
+          </div>
+        </div>
+      )}
+
       {isPending ? <Skeleton className="h-16 max-w-2xl" /> : (
         <ul className="max-w-2xl divide-y divide-border rounded-md border border-border" aria-label="Workflows">
           {workflows?.length === 0 && <li className="p-3 text-sm text-fg-muted">No workflows.</li>}
@@ -346,6 +364,9 @@ export function WorkflowSettings() {
                 <div className="flex shrink-0 items-center gap-2">
                   <Switch aria-label={`${workflow.name} on`} checked={workflow.enabled} onCheckedChange={(enabled) => void workflowService.setEnabled(workflow.id, enabled).then(refresh, fail("Could not change the workflow"))} />
                   <Button variant="secondary" size="sm" onClick={() => startEditing(workflow)}>Edit</Button>
+                  {[...workflow.actions, ...(workflow.elseActions ?? [])].some((action) => action.type === "call_url") && (
+                    <Button variant="secondary" size="sm" onClick={() => void workflowService.renewSigningSecret(workflow.id).then((made) => { setSigning({ name: workflow.name, secret: made.signingSecret }); return refresh(); }, fail("Could not make a new signing secret"))}>New signing secret</Button>
+                  )}
                   {workflow.trigger.type === "webhook" && (
                     <Button variant="secondary" size="sm" onClick={() => void workflowService.renewWebhook(workflow.id).then((made) => { setWebhookUrl({ name: workflow.name, url: made.webhookUrl }); return refresh(); }, fail("Could not make a new address"))}>New address</Button>
                   )}

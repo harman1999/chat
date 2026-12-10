@@ -232,6 +232,17 @@ test.describe("schedule, webhook and otherwise", () => {
     await expect(list).toContainText("send to 127.0.0.1:9");
     expect(await page.content()).not.toContain("hook-secret-xyz");
 
+    // the signing secret is shown once, at saving
+    const box = page.getByRole("status", { name: "Signing secret" });
+    await expect(box).toContainText("hlx_wfs_");
+    await expect(box).toContainText("not shown again");
+    const first = (await box.locator("code").first().textContent())!;
+    await box.getByRole("button", { name: "Done" }).click();
+    expect(await page.content()).not.toContain(first);
+    await list.getByRole("button", { name: "New signing secret" }).last().click();
+    expect(await box.locator("code").first().textContent()).not.toBe(first);
+    await box.getByRole("button", { name: "Done" }).click();
+
     await list.getByRole("button", { name: "Edit" }).last().click();
     await expect(page.getByLabel("Step 1 web address")).toHaveValue("http://127.0.0.1:9/(hidden)");
     await page.getByLabel("Step 1 message").fill("changed {{text}}");

@@ -14,7 +14,7 @@ const INTERVAL_MS = Math.max(1, Number(process.env.WORKFLOW_SCHEDULE_SECONDS) ||
 const BATCH = 20;
 const LATE_MINUTES = 60;
 
-type Due = { id: string; workspace_id: string; name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; else_actions: Action[]; created_by: string | null; due: Date };
+type Due = { id: string; workspace_id: string; name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; else_actions: Action[]; created_by: string | null; signing_secret_enc: string | null; due: Date };
 
 export async function runDueSchedules(now = new Date()): Promise<number> {
   const fresh = await query<{ id: string; trigger: Trigger }>(
@@ -27,7 +27,7 @@ export async function runDueSchedules(now = new Date()): Promise<number> {
 
   const due = await transaction(async (client) => {
     const found = await client.query<Due>(
-      `SELECT id, workspace_id, name, trigger, conditions, actions, else_actions, created_by, next_run_at AS due
+      `SELECT id, workspace_id, name, trigger, conditions, actions, else_actions, created_by, signing_secret_enc, next_run_at AS due
          FROM workflows WHERE enabled AND trigger->>'type' = 'schedule' AND next_run_at <= $1
         ORDER BY next_run_at LIMIT $2 FOR UPDATE SKIP LOCKED`,
       [now, BATCH],

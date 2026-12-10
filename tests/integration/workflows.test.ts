@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { api, clearPasswordLimits, createUser, db, newIp, owner, unique, type Client, type TestUser } from "./helpers";
@@ -521,13 +522,13 @@ describe("workflows", () => {
     let service: Server;
     let base = "";
     let status = 200;
-    const received: { path: string; body: { text?: string; content?: string; workflow?: string }; workflowHeader: string | undefined; agent: string | undefined }[] = [];
+    const received: { path: string; raw: string; body: { text?: string; content?: string; workflow?: string }; workflowHeader: string | undefined; agent: string | undefined; timestamp: string | undefined; signature: string | undefined }[] = [];
     beforeAll(async () => {
       service = createServer((request: IncomingMessage, response) => {
         const chunks: Buffer[] = [];
         request.on("data", (chunk) => chunks.push(chunk));
         request.on("end", () => {
-          received.push({ path: request.url ?? "", body: JSON.parse(Buffer.concat(chunks).toString() || "{}"), workflowHeader: request.headers["x-helix-workflow"] as string | undefined, agent: request.headers["user-agent"] });
+          received.push({ path: request.url ?? "", raw: Buffer.concat(chunks).toString(), body: JSON.parse(Buffer.concat(chunks).toString() || "{}"), timestamp: request.headers["x-helix-timestamp"] as string | undefined, signature: request.headers["x-helix-signature"] as string | undefined, workflowHeader: request.headers["x-helix-workflow"] as string | undefined, agent: request.headers["user-agent"] });
           if (status === 302) response.writeHead(302, { location: "http://127.0.0.1:1/elsewhere" });
           else response.writeHead(status);
           response.end("ok");
@@ -617,6 +618,62 @@ describe("workflows", () => {
       expect((await make({ trigger: keyword, actions: [{ type: "call_url", url: `${base}/x`, text: "" }] })).status).toBe(400);
       // works as an otherwise step, too
       expect((await make({ trigger: keyword, conditions: [{ type: "text_contains", value: "x" }], actions: [call("yes")], elseActions: [call("no")] })).status).toBe(201);
+    });
+
+    it("signs what it sends with a secret shown once, kept encrypted, and replaceable", async () => {
+      status = 200;
+      const verifies = (got: (typeof received)[number], secret: string) =>
+        got.signature === `v0=${createHmac("sha256", secret).update(`v0:${got.timestamp}:${got.raw}`).digest("hex")}`;
+      const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "signme" }, actions: [call("signed {{text}}")] });
+      const secret = wf.data.signingSecret as string;
+      expect(secret).toMatch(/^hlx_wfs_/);
+      // kept encrypted (it has to be known to sign with), never in the list or the log of changes
+      const stored = (await db().query(`SELECT signing_secret_enc FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].signing_secret_enc as string;
+      expect(stored).toMatch(/^v2\./);
+      expect(stored).not.toContain(secret);
+      expect(JSON.stringify((await boss.get("/admin/workflows")).data)).not.toContain(secret);
+      const listed = ((await boss.get("/admin/workflows")).data.items as { id: string; signed: boolean }[]).find((w) => w.id === wf.data.id)!;
+      expect(listed.signed).toBe(true);
+      const audit = await db().query(`SELECT target FROM audit_log WHERE action = 'workflow.created' ORDER BY created_at DESC LIMIT 1`);
+      expect(audit.rows[0].target).not.toContain(secret);
+
+      const before = received.length;
+      await memberClient.post(`/channels/${channel}/messages`, { body: "signme once" });
+      await until(async () => received.length > before, "the signed call");
+      const got = received[received.length - 1];
+      expect(Math.abs(Date.now() / 1000 - Number(got.timestamp))).toBeLessThan(60); // the time is part of what is signed
+      expect(verifies(got, secret)).toBe(true);
+      expect(verifies(got, "hlx_wfs_some-other-secret")).toBe(false);
+      expect(verifies({ ...got, raw: got.raw.replace("signed", "forged") }, secret)).toBe(false); // a changed body does not verify
+
+      // a change that keeps the outside step does not make (or show) another secret
+      const same = await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [{ type: "call_url", url: `${base}/(hidden)`, text: "again {{text}}" }] });
+      expect(same.status).toBe(204);
+      // a new secret replaces the old at once, and is shown once
+      const renewed = await boss.post(`/admin/workflows/${wf.data.id}/signing-secret`, {});
+      expect(renewed.status).toBe(200);
+      const fresh = renewed.data.signingSecret as string;
+      expect(fresh).not.toBe(secret);
+      const next = received.length;
+      await memberClient.post(`/channels/${channel}/messages`, { body: "signme twice" });
+      await until(async () => received.length > next, "the call after renewing");
+      expect(verifies(received[received.length - 1], fresh)).toBe(true);
+      expect(verifies(received[received.length - 1], secret)).toBe(false);
+
+      // an older workflow with no secret is not given one by a mere switch on or off (nobody would ever see it)
+      await db().query(`UPDATE workflows SET signing_secret_enc = NULL WHERE id = $1`, [wf.data.id]);
+      expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { enabled: true })).status).toBe(204);
+      expect((await db().query(`SELECT signing_secret_enc FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].signing_secret_enc).toBeNull();
+      await boss.post(`/admin/workflows/${wf.data.id}/signing-secret`, {}); // (made again, to carry on)
+
+      // no outside step any more: nothing to sign, and the secret is gone
+      await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [{ type: "post_message", channelId: side, text: "x" }] });
+      expect((await db().query(`SELECT signing_secret_enc FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].signing_secret_enc).toBeNull();
+      expect((await boss.post(`/admin/workflows/${wf.data.id}/signing-secret`, {})).status).toBe(404);
+      // and a step added later gets one, once
+      const added = await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [call("back again")] });
+      expect(added.status).toBe(200);
+      expect(added.data.signingSecret).toMatch(/^hlx_wfs_/);
     });
 
     it("cannot be used to make a workflow start a workflow", async () => {
