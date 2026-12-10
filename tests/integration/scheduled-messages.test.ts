@@ -281,9 +281,11 @@ describe("files on a scheduled message", () => {
     const second = await schedule(client, channelId, "", inAMinute(3600), { attachmentIds: [fileOnly] });
     expect(second.status).toBe(201);
 
+    // One after the other: made due together they go out in one pass, in no promised order.
     await makeDue(made.data.id);
+    await waitFor(async () => (await file(a))?.message_id);
     await makeDue(second.data.id);
-    await waitFor(async () => (await file(a))?.message_id && (await file(fileOnly))?.message_id);
+    await waitFor(async () => (await file(fileOnly))?.message_id);
     const sent = await db().query(`SELECT id, body FROM messages WHERE channel_id = $1 ORDER BY created_at`, [channelId]);
     expect(sent.rows.map((r) => r.body)).toEqual(["with two files", ""]);
     expect(await file(a)).toMatchObject({ message_id: sent.rows[0].id, scheduled_message_id: null });
