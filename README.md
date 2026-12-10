@@ -1207,7 +1207,7 @@ has: the live update, mentions, email and push, thread and watch-word notices, a
 ### Reminders
 
 In a message's **⋮ menu → Remind me about this**, choose *In 20 minutes*, *In 1 hour*, *In 3 hours*,
-*Tomorrow at 9:00* or *Monday at 9:00*. At that time the message comes back as a **notification** (the bell,
+*Tomorrow at 9:00*, *Monday at 9:00*, or **Pick a date and time…** for any moment up to a year ahead (at least a minute away; a time that has passed is refused with a message). At that time the message comes back as a **notification** (the bell,
 live if the person is in the app) and a **push** to their devices, saying who wrote it and where.
 Waiting reminders are listed, and can be removed, under the clock in the composer → **Scheduled and reminders**.
 
