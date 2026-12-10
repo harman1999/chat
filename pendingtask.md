@@ -106,7 +106,7 @@ _Done 2026-12-08 as a mesh of up to 8 people. Tested with two real browsers on o
 - [x] Scheduled messages (text; files and editing a scheduled message are not done)
 - [x] Reminders ("remind me about this message"; custom date and time done 2026-12-10, `tests/e2e/reminder.spec.ts`; free-text `/remind` done 2026-12-10: plain-words times, a note to yourself, `tests/unit/remind-parse.test.ts` (9), `tests/integration/reminders.test.ts` (+6), `tests/e2e/reminder.spec.ts` (+2))
 - [x] Custom emoji (PNG/JPEG/WebP; animated GIFs and renaming are not done)
-- [x] Link previews (title and description, fetched by the server; no images yet; the author can remove the cards from their message, 2026-12-10)
+- [x] Link previews (title and description, fetched by the server; pictures fetched, scanned and served by this app, and the author can remove the cards from their message, 2026-12-10)
 - [x] Sidebar categories (personal; menus rather than drag and drop)
 - [x] Guest accounts (limited to their channels and the people in them). Invite links for guests with access that ends N days after joining — done 2026-12-10 (`tests/integration/guest-invites.test.ts`, 7 tests). End dates for guests made by hand and editable end dates — done 2026-12-10 (`tests/integration/access-end.test.ts`, 4 tests, rules broken on purpose and caught).
 - [x] External shared channels — done 2026-12-08: offer, accept/decline, end, administration screen (Administration → System → Shared channels) and an "External"/"Shared" badge in the channel header; see README "Shared channels between workspaces".

@@ -65,6 +65,20 @@ export function LinkPreviews({ messageId, body, canRemove = false }: { messageId
           rel="noopener noreferrer nofollow"
           className="block max-w-md rounded-md border border-border border-l-[3px] border-l-accent/50 bg-surface-subtle px-3 py-2 transition-colors hover:bg-surface-hover"
         >
+          {preview.image && (
+            // Served by this app, not the linked site; a picture that fails to load just disappears.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={preview.image}
+              alt=""
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              className="mb-1.5 h-32 w-full rounded object-cover"
+              onError={(event) => {
+                event.currentTarget.style.display = "none";
+              }}
+            />
+          )}
           <span className="block truncate text-2xs text-fg-subtle">{preview.siteName || hostOf(preview.url)}</span>
           <span className="block truncate text-sm font-semibold text-accent">{preview.title}</span>
           {preview.description && <span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-fg-muted">{preview.description}</span>}

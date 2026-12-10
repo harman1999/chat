@@ -1303,7 +1303,14 @@ name that is re-pointed at an internal address is still refused), at most three 
   for everyone; nothing is fetched for it afterwards. Only the author can, through `PUT /messages/{id}/link-previews`
   `{ hidden }` (which can also bring them back). Other people's open screens drop the cards the next time they load the message.
   A message that was edited keeps its choice.
-- `LINK_PREVIEWS=off` turns them off. Images are not fetched or shown (yet).
+- **The picture** (the page's `og:image`, or Twitter's) is fetched by the server with the same guards, never by the reader's browser:
+  PNG, JPEG or WebP only, judged by the file's first bytes and not by what the site says (never SVG, which can carry script, and a file
+  that says "PNG" and is not one is refused), at most 512 KB, and passed through the malware scan like an upload (an infected one, or
+  one that cannot be scanned when the scanner is set to refuse, is simply not shown). It is kept with the page's text for a day and
+  served from this app at `/api/v1/messages/{id}/link-previews/{0-2}/image` for people who can read the message: named by the
+  message and the link's position, never by an address. It is served as an image only (`nosniff`, no script allowed), and not at
+  all while the author has removed the cards. Any doubt means a card without a picture, not no card.
+- `LINK_PREVIEWS=off` turns it all off.
 
 ### Legal holds
 

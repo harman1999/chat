@@ -34,6 +34,8 @@ export interface LinkPreview {
   title: string;
   description: string;
   siteName: string;
+  /** Where this app serves the card's picture (never the linked site), when the page had one that passed the checks. */
+  image?: string | null;
 }
 
 export interface SendMessageInput {

@@ -1,5 +1,7 @@
 import { env } from "../env";
+import { sniffImage, type ImageMime } from "./images";
 import { safeFetch } from "./outbound";
+import { checkUpload } from "./scan";
 
 /**
  * Link previews: a title and a line about the page a message links to.
@@ -19,6 +21,12 @@ export interface LinkPreview {
   description: string;
   siteName: string;
 }
+
+/** A fetched preview together with its picture, when the page had one that passed every check. */
+export interface FetchedPreview extends LinkPreview {
+  image: { data: Buffer; mime: ImageMime } | null;
+}
+export const MAX_IMAGE_BYTES = 512 * 1024;
 
 export const MAX_PREVIEWS_PER_MESSAGE = 3;
 const MAX_URL_LENGTH = 2_000;
@@ -104,7 +112,7 @@ export function titleText(html: string): string {
 }
 
 /** What a page says about itself: Open Graph first, then Twitter's, then the plain title and description. */
-export function parseMeta(html: string): { title: string; description: string; siteName: string } | null {
+export function parseMeta(html: string): { title: string; description: string; siteName: string; image: string | null } | null {
   const head = html.slice(0, MAX_BYTES);
   const meta = new Map<string, string>();
   for (const tag of metaTags(head)) {
@@ -119,6 +127,8 @@ export function parseMeta(html: string): { title: string; description: string; s
     title,
     description: tidy(meta.get("og:description") ?? meta.get("twitter:description") ?? meta.get("description") ?? "", 300),
     siteName: tidy(meta.get("og:site_name") ?? "", 80),
+    // Only what the page names; resolved against the page's address, and fetched (and judged) separately.
+    image: (meta.get("og:image:secure_url") ?? meta.get("og:image") ?? meta.get("twitter:image") ?? meta.get("twitter:image:src") ?? "").trim().slice(0, MAX_URL_LENGTH) || null,
   };
 }
 
@@ -134,37 +144,77 @@ export function mayPreview(url: URL): boolean {
   return true;
 }
 
-/** Fetches one page and reads its description. Null when there is nothing to show — never throws. */
-export async function fetchPreview(rawUrl: string): Promise<LinkPreview | null> {
-  try {
-    let url = new URL(rawUrl);
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      if (!mayPreview(url)) return null;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-      let response: Response;
-      try {
-        response = await safeFetch(url, {
-          headers: { "User-Agent": "Helix-LinkPreview/1.0", Accept: "text/html,application/xhtml+xml", "Accept-Language": "en" },
-          signal: controller.signal,
-          maxBytes: MAX_BYTES,
-        });
-      } finally {
-        clearTimeout(timer);
-      }
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get("location");
-        if (!location) return null;
-        url = new URL(location, url); // checked again at the top of the loop, and by safeFetch when it connects
-        if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-        continue;
-      }
-      if (response.status !== 200) return null;
-      if (!/^(text\/html|application\/xhtml\+xml)\b/i.test(response.headers.get("content-type") ?? "")) return null;
-      const meta = parseMeta(new TextDecoder("utf-8", { fatal: false }).decode(new Uint8Array(await response.arrayBuffer())));
-      return meta ? { url: rawUrl, ...meta } : null;
+/**
+ * One guarded request, following at most three redirects (each re-checked, as is each connection). Null unless
+ * the final answer is a 200 whose content type matches `type`. Throws only for what `safeFetch` throws.
+ */
+async function fetchGuarded(rawUrl: string, accept: string, type: RegExp, maxBytes: number): Promise<{ response: Response; url: URL } | null> {
+  let url = new URL(rawUrl);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (!mayPreview(url)) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await safeFetch(url, {
+        headers: { "User-Agent": "Helix-LinkPreview/1.0", Accept: accept, "Accept-Language": "en" },
+        signal: controller.signal,
+        maxBytes,
+      });
+    } finally {
+      clearTimeout(timer);
     }
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location) return null;
+      url = new URL(location, url); // checked again at the top of the loop, and by safeFetch when it connects
+      if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+      continue;
+    }
+    if (response.status !== 200) return null;
+    if (!type.test(response.headers.get("content-type") ?? "")) return null;
+    return { response, url };
+  }
+  return null;
+}
+
+/**
+ * The picture a page names. Only PNG, JPEG or WebP, judged by its first bytes and not by what the site says it is
+ * (never SVG, which can carry script), at most 512 KB, and passed through the malware scan like an upload. If the
+ * scanner is unreachable and set to refuse, there is no picture; the card still shows. Null on any doubt, never throws.
+ */
+export async function fetchImage(rawUrl: string): Promise<{ data: Buffer; mime: ImageMime } | null> {
+  try {
+    const got = await fetchGuarded(rawUrl, "image/png,image/jpeg,image/webp", /^image\/(png|jpe?g|webp)\b/i, MAX_IMAGE_BYTES);
+    if (!got) return null;
+    const data = Buffer.from(await got.response.arrayBuffer());
+    const mime = data.byteLength > 0 && data.byteLength <= MAX_IMAGE_BYTES ? sniffImage(data) : null;
+    if (!mime) return null;
+    const verdict = await checkUpload(data);
+    return verdict.allow ? { data, mime } : null;
+  } catch {
     return null;
+  }
+}
+
+/** Fetches one page and reads its description and picture. Null when there is nothing to show — never throws. */
+export async function fetchPreview(rawUrl: string): Promise<FetchedPreview | null> {
+  try {
+    const got = await fetchGuarded(rawUrl, "text/html,application/xhtml+xml", /^(text\/html|application\/xhtml\+xml)\b/i, MAX_BYTES);
+    if (!got) return null;
+    const meta = parseMeta(new TextDecoder("utf-8", { fatal: false }).decode(new Uint8Array(await got.response.arrayBuffer())));
+    if (!meta) return null;
+    const imageRef = meta.image;
+    let image: FetchedPreview["image"] = null;
+    if (imageRef) {
+      try {
+        const target = new URL(imageRef, got.url);
+        if (target.protocol === "http:" || target.protocol === "https:") image = await fetchImage(target.toString());
+      } catch {
+        /* an address that is not one: no picture */
+      }
+    }
+    return { url: rawUrl, title: meta.title, description: meta.description, siteName: meta.siteName, image };
   } catch {
     return null;
   }

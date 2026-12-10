@@ -27,8 +27,13 @@ export const GET = handler(async (_request: Request, ctx: { params: Promise<{ id
   );
   // Removed by the author: nothing is fetched, and nothing is shown to anyone.
   if (rows.length === 0 || rows[0].link_previews_hidden) return json({ items: [] });
-  const found = await Promise.all(extractUrls(rows[0].body).map((url) => linkPreviewsRepo.forUrl(url)));
-  return json({ items: found.filter((preview) => preview !== null) });
+  const urls = extractUrls(rows[0].body);
+  const found = await Promise.all(urls.map((url) => linkPreviewsRepo.forUrl(url)));
+  // The picture, when there is one, is asked for by the link's position in the message, never by an address.
+  const items = found.flatMap((preview, index) =>
+    preview ? [{ url: preview.url, title: preview.title, description: preview.description, siteName: preview.siteName, image: preview.hasImage ? `/api/v1/messages/${encodeURIComponent(id)}/link-previews/${index}/image` : null }] : [],
+  );
+  return json({ items });
 }, { rateLimit: LINK_PREVIEW_RULE });
 
 const hideSchema = z.object({ hidden: z.boolean() });

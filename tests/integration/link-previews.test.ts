@@ -1,7 +1,8 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createUser, db, unique, type Client } from "./helpers";
+import { BASE_URL, createUser, db, unique, type Client } from "./helpers";
+import { EICAR } from "./fake-clamd";
 
 /**
  * Link previews: the server reads a linked page's title and description. A small web server on this machine
@@ -12,6 +13,8 @@ import { createUser, db, unique, type Client } from "./helpers";
 let server: Server;
 let base = "";
 const hits: Record<string, number> = {};
+// A real 1×1 PNG.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64");
 
 const page = (title: string, extra = "") => `<!doctype html><html><head><title>${title}</title>${extra}</head><body>hi</body></html>`;
 
@@ -24,6 +27,32 @@ beforeAll(async () => {
       response.end(body);
     };
     if (path === "/article") return html(page("Plain title", `<meta property="og:title" content="The Article &amp; More"><meta property="og:description" content="What it is about."><meta property="og:site_name" content="Example Site"><meta property="og:url" content="https://evil.example/phish">`));
+    const card = (image: string) => html(page("With picture", `<meta property="og:image" content="${image}">`));
+    const asImage = (data: Buffer | string, type = "image/png") => {
+      response.writeHead(200, { "Content-Type": type });
+      response.end(data);
+    };
+    if (path === "/pic-page") return card("/pic.png");
+    if (path === "/pic.png") return asImage(PNG);
+    if (path === "/svg-page") return card("/pic.svg");
+    if (path === "/pic.svg") return asImage('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', "image/svg+xml");
+    if (path === "/lying-page") return card("/lying.png");
+    if (path === "/lying.png") return asImage("<html><script>alert(1)</script></html>"); // says PNG, is not
+    if (path === "/big-page") return card("/big.png");
+    if (path === "/big.png") return asImage(Buffer.concat([PNG, Buffer.alloc(600 * 1024)]));
+    if (path === "/virus-page") return card("/virus.png");
+    if (path === "/virus.png") return asImage(Buffer.concat([PNG, Buffer.from(EICAR)]));
+    if (path === "/gone-page") return card("/nothing.png");
+    if (path === "/file-page") return card("/to-file-image");
+    if (path === "/to-file-image") {
+      response.writeHead(302, { Location: "file:///etc/passwd" });
+      return response.end();
+    }
+    if (path === "/moved-page") return card("/moved.png");
+    if (path === "/moved.png") {
+      response.writeHead(301, { Location: "/pic.png" });
+      return response.end();
+    }
     if (path === "/a") return html(page("Page A"));
     if (path === "/b") return html(page("Page B"));
     if (path === "/c") return html(page("Page C"));
@@ -73,7 +102,7 @@ describe("a message's link previews", () => {
     const { say, previews } = await setup("Lp One");
     const message = await say(`worth reading: ${base}/article`);
     expect(await previews(message)).toEqual([
-      { url: `${base}/article`, title: "The Article & More", description: "What it is about.", siteName: "Example Site" },
+      { url: `${base}/article`, title: "The Article & More", description: "What it is about.", siteName: "Example Site", image: null },
     ]); // not the og:url the page claims for itself
   });
 
@@ -171,5 +200,58 @@ describe("removing the link cards from a message", () => {
     expect((await client.put(`/messages/${message}/link-previews`, {})).status).toBe(400);
     expect(await previews(message)).toHaveLength(1); // none of those changed anything
     expect((await db().query(`SELECT link_previews_hidden FROM messages WHERE id = $1`, [message])).rows[0].link_previews_hidden).toBe(false);
+  });
+});
+
+describe("the picture on a link card", () => {
+  const pictureOf = async (client: Client, message: string) => {
+    const reply = await client.get(`/messages/${message}/link-previews`);
+    return (reply.data.items as { title: string; image: string | null }[])[0];
+  };
+  // A plain fetch with the session cookie: the shared client reads replies as text, which would garble the bytes.
+  const fetchImage = (path: string, who: Client) =>
+    fetch(`${BASE_URL}${path.startsWith("/api/") ? path : `/api/v1${path}`}`, { headers: { cookie: who.cookie, "x-forwarded-for": who.ip } });
+
+  it("is fetched by the server, kept, and served from this app — and the site is asked only once", async () => {
+    const { say, client } = await setup("Lp Img One");
+    const message = await say(`${base}/pic-page`);
+    const card = await pictureOf(client, message);
+    expect(card.title).toBe("With picture");
+    expect(card.image).toBe(`/api/v1/messages/${message}/link-previews/0/image`); // this app's address, not the site's
+    const served = await fetchImage(card.image!, client);
+    expect(served.status).toBe(200);
+    expect(served.headers.get("content-type")).toBe("image/png");
+    expect(served.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(served.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(Buffer.from(await served.arrayBuffer()).equals(PNG)).toBe(true);
+    const before = hits["/pic.png"];
+    await pictureOf(client, message);
+    await fetchImage(card.image!, client);
+    expect(hits["/pic.png"]).toBe(before);
+    expect(before).toBe(1);
+  });
+
+  it("follows a redirect to the picture, but gives the card no picture for anything doubtful", async () => {
+    const { say, client } = await setup("Lp Img Two");
+    expect((await pictureOf(client, await say(`${base}/moved-page`))).image).not.toBeNull();
+    for (const bad of ["svg-page", "lying-page", "big-page", "virus-page", "gone-page", "file-page"]) {
+      const card = await pictureOf(client, await say(`${base}/${bad}`));
+      expect(card.title, bad).toBe("With picture"); // the card itself is fine
+      expect(card.image, bad).toBeNull(); // the picture is not
+    }
+  });
+
+  it("is for people who can read the message, and stops when the author removes the cards", async () => {
+    const { say, client } = await setup("Lp Img Three");
+    const outsider = await (await createUser("member", "Lp Img Outsider")).signIn();
+    const message = await say(`${base}/pic-page`);
+    const card = await pictureOf(client, message);
+    expect((await fetchImage(card.image!, outsider)).status).toBe(404);
+    for (const index of ["1", "3", "-1", "x"]) {
+      expect((await fetchImage(`/messages/${message}/link-previews/${index}/image`, client)).status, index).toBe(404);
+    }
+    expect((await fetchImage(card.image!, client)).status).toBe(200);
+    await client.put(`/messages/${message}/link-previews`, { hidden: true });
+    expect((await fetchImage(card.image!, client)).status).toBe(404);
   });
 });
