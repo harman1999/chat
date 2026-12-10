@@ -166,6 +166,12 @@ export const messageService = {
     return (await request<{ items: ScheduledMessage[] }>("/scheduled")).items;
   },
 
+  /** Changes the text and/or the time of one that has not been sent (or fixes one that failed, with a new time). */
+  async updateScheduled(id: ID, change: { body?: string; sendAt?: string }): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 100);
+    await request<unknown>(`/scheduled/${encodeURIComponent(id)}`, { method: "PATCH", body: change });
+  },
+
   /** Cancels one — or clears one that could not be sent. */
   async cancelScheduled(id: ID): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 100);

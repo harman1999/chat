@@ -156,3 +156,96 @@ describe("sending", () => {
     expect(await posted(channelId, "half sent")).toHaveLength(0);
   });
 });
+
+describe("changing a scheduled message", () => {
+  const change = (client: Client, id: string, body: Record<string, unknown>) => client.patch(`/scheduled/${id}`, body);
+  const stored = async (id: string) => (await db().query(`SELECT body, send_at, status, failure FROM scheduled_messages WHERE id = $1`, [id])).rows[0];
+
+  it("changes the text, the time, or both — and what is sent is what it says now, at the new time", async () => {
+    const author = await createUser("member", "Sched Edit");
+    const client = await author.signIn();
+    const channelId = await channelWith(client, []);
+    const made = await schedule(client, channelId, "first draft", inAMinute(3600));
+    const later = inAMinute(7200);
+
+    expect((await change(client, made.data.id, { body: "  second draft  " })).status).toBe(200);
+    expect((await stored(made.data.id)).body).toBe("second draft"); // trimmed, like a new one
+    expect(new Date((await stored(made.data.id)).send_at).getTime()).toBeGreaterThan(Date.now() + 3000_000); // the time untouched
+
+    expect((await change(client, made.data.id, { sendAt: later })).status).toBe(200);
+    expect(new Date((await stored(made.data.id)).send_at).toISOString()).toBe(later);
+    expect((await stored(made.data.id)).body).toBe("second draft");
+
+    const listed = (await client.get("/scheduled")).data.items as { id: string; body: string; sendAt: string }[];
+    expect(listed.find((item) => item.id === made.data.id)).toMatchObject({ body: "second draft", sendAt: later });
+
+    await change(client, made.data.id, { body: "final words" });
+    await makeDue(made.data.id);
+    await waitFor(async () => (await posted(channelId, "final words")).length > 0);
+    expect(await posted(channelId, "first draft")).toHaveLength(0);
+    expect(await posted(channelId, "second draft")).toHaveLength(0);
+  });
+
+  it("is refused for a time that is not ahead or too far, an empty or over-long text, or nothing at all", async () => {
+    const client = await (await createUser("member", "Sched Edit Bad")).signIn();
+    const channelId = await channelWith(client, []);
+    const made = await schedule(client, channelId, "keep me", inAMinute(3600));
+    const expectStatus = async (body: Record<string, unknown>, status: number) => expect((await change(client, made.data.id, body)).status, JSON.stringify(body)).toBe(status);
+    await expectStatus({ sendAt: inAMinute(-60) }, 422);
+    await expectStatus({ sendAt: inAMinute(5) }, 422);
+    await expectStatus({ sendAt: new Date(Date.now() + 400 * 86_400_000).toISOString() }, 422);
+    await expectStatus({ body: "   " }, 400);
+    await expectStatus({ body: "x".repeat(12_001) }, 400);
+    await expectStatus({}, 400);
+    expect((await stored(made.data.id)).body).toBe("keep me");
+  });
+
+  it("is only for the person who wrote it — someone else's is the same as one that does not exist", async () => {
+    const a = await (await createUser("member", "Sched Edit Owner")).signIn();
+    const b = await (await createUser("member", "Sched Edit Other")).signIn();
+    const channelId = await channelWith(a, []);
+    const made = await schedule(a, channelId, "mine", inAMinute(3600));
+    expect((await change(b, made.data.id, { body: "hijacked" })).status).toBe(404);
+    expect((await change(a, "sm_does-not-exist", { body: "x" })).status).toBe(404);
+    expect((await stored(made.data.id)).body).toBe("mine");
+  });
+
+  it("cannot change one that is being sent this moment", async () => {
+    const client = await (await createUser("member", "Sched Edit Busy")).signIn();
+    const channelId = await channelWith(client, []);
+    const made = await schedule(client, channelId, "on its way", inAMinute(3600));
+    await db().query(`UPDATE scheduled_messages SET status = 'sending', claimed_at = now() WHERE id = $1`, [made.data.id]);
+    const refused = await change(client, made.data.id, { body: "too late" });
+    expect(refused.status).toBe(409);
+    expect((await stored(made.data.id)).body).toBe("on its way");
+  });
+
+  it("puts one that was not sent back in the queue, with a new time — and sends it", async () => {
+    const author = await createUser("member", "Sched Edit Failed");
+    const client = await author.signIn();
+    const channelId = await channelWith(client, []);
+    const made = await schedule(client, channelId, "blocked words", inAMinute(3600));
+    await db().query(`UPDATE scheduled_messages SET status = 'failed', failure = 'A rule blocked it.' WHERE id = $1`, [made.data.id]);
+
+    // a time is needed: the old one has passed, and keeping it would send it at once
+    expect((await change(client, made.data.id, { body: "fixed words" })).status).toBe(422);
+    expect((await stored(made.data.id)).status).toBe("failed");
+
+    expect((await change(client, made.data.id, { body: "fixed words", sendAt: inAMinute(3600) })).status).toBe(200);
+    expect(await stored(made.data.id)).toMatchObject({ status: "pending", failure: null, body: "fixed words" });
+    await makeDue(made.data.id);
+    await waitFor(async () => (await posted(channelId, "fixed words")).length > 0);
+  });
+
+  it("is checked again when the time comes: a changed message for a channel its author has left is still not sent", async () => {
+    const author = await createUser("member", "Sched Edit Left");
+    const client = await author.signIn();
+    const channelId = await channelWith(client, []);
+    const made = await schedule(client, channelId, "before", inAMinute(3600));
+    await change(client, made.data.id, { body: "after" });
+    await db().query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [channelId, author.id]);
+    await makeDue(made.data.id);
+    await waitFor(async () => (await row(made.data.id))?.status === "failed");
+    expect(await posted(channelId, "after")).toHaveLength(0);
+  });
+});

@@ -3,10 +3,7 @@ import { handler, json, parseBody, problem } from "@server/lib/http";
 import { ForbiddenError, requireSession } from "@server/lib/session";
 import { channelsRepo } from "@server/repo/channels";
 import { messagesRepo } from "@server/repo/messages";
-import { MAX_SCHEDULED_PER_PERSON, scheduledRepo } from "@server/repo/scheduled";
-
-const MIN_LEAD_MS = 20_000;
-const MAX_LEAD_MS = 366 * 24 * 60 * 60 * 1000;
+import { MAX_SCHEDULED_PER_PERSON, scheduledRepo, sendAtProblem } from "@server/repo/scheduled";
 
 const schema = z.object({
   body: z.string().trim().min(1).max(12_000),
@@ -23,9 +20,8 @@ export const POST = handler(async (request: Request, ctx: { params: Promise<{ id
 
   const body = await parseBody(request, schema);
   const sendAt = new Date(body.sendAt);
-  const lead = sendAt.getTime() - Date.now();
-  if (lead < MIN_LEAD_MS) return problem(422, "invalid_time", "Choose a time in the future.");
-  if (lead > MAX_LEAD_MS) return problem(422, "invalid_time", "A message can be scheduled up to a year ahead.");
+  const wrong = sendAtProblem(sendAt);
+  if (wrong) return problem(422, "invalid_time", wrong);
   if (body.threadRootId && (await messagesRepo.channelOf(body.threadRootId)) !== id) {
     return problem(422, "invalid_thread", "That thread is not in this channel");
   }

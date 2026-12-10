@@ -1192,7 +1192,10 @@ The clock beside **Send** writes a message now and sends it later: pick *In 1 ho
 *Monday at 9:00*, or any date and time up to a year ahead. The gateway sends it (within about 15 seconds
 of the minute chosen) **as its author, even if they are offline**, with everything a normal message
 has: the live update, mentions, email and push, thread and watch-word notices, and outgoing webhooks.
-**Scheduled messages** in the same menu lists a person's own (nobody else's), where each can be cancelled.
+**Scheduled messages** in the same menu lists a person's own (nobody else's), where each can be **edited** (the text, the time, or
+both, in place) or cancelled. Editing is refused while the message is being sent, and a change is checked like a new one (a time
+at least 20 seconds ahead and up to a year away; the sending checks still run when the time comes). One that was *Not sent* (a
+rule blocked it, the channel was archived) can be fixed the same way: saving it puts it back in the queue, and it needs a new time.
 
 - It is sent with the checks of that moment: if the author has left the channel, it was archived, or
   the account was deactivated, **nothing is sent** and the message stays in their list marked *Not sent*

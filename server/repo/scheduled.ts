@@ -13,6 +13,17 @@ export interface ScheduledMessage {
   failure: string | null;
 }
 
+const MIN_LEAD_MS = 20_000;
+const MAX_LEAD_MS = 366 * 24 * 60 * 60 * 1000;
+
+/** Why a send time cannot be used, or null: one rule for scheduling a message and for changing the time. */
+export function sendAtProblem(sendAt: Date): string | null {
+  const lead = sendAt.getTime() - Date.now();
+  if (Number.isNaN(lead) || lead < MIN_LEAD_MS) return "Choose a time in the future.";
+  if (lead > MAX_LEAD_MS) return "A message can be scheduled up to a year ahead.";
+  return null;
+}
+
 /** How many a person may have waiting at once. */
 export const MAX_SCHEDULED_PER_PERSON = 50;
 
@@ -55,6 +66,29 @@ export const scheduledRepo = {
       [`sm_${randomUUID()}`, input.workspaceId, input.channelId, input.authorId, input.body, input.threadRootId, input.sendAt, MAX_SCHEDULED_PER_PERSON],
     );
     return row?.id ?? null;
+  },
+
+  /**
+   * Changes the text and/or the time of the author's own. Waiting ones, and ones that failed (a rule blocked
+   * it, the channel was archived): a failed one that is changed goes back in the queue, which needs a time
+   * that is ahead. Never one that is being sent this very moment: the update and the job's claim both
+   * test the status in the same statement, so exactly one of them wins.
+   */
+  async update(id: string, authorId: string, change: { body?: string; sendAt?: Date }): Promise<"ok" | "missing" | "busy" | "needs_time"> {
+    const current = await queryOne<{ status: ScheduledMessage["status"]; send_at: Date }>(
+      `SELECT status, send_at FROM scheduled_messages WHERE id = $1 AND author_id = $2`,
+      [id, authorId],
+    );
+    if (!current) return "missing";
+    if (current.status === "sending") return "busy";
+    if (current.status === "failed" && !change.sendAt) return "needs_time"; // a time that passed would send it at once
+    const rows = await query(
+      `UPDATE scheduled_messages
+          SET body = COALESCE($3, body), send_at = COALESCE($4, send_at), status = 'pending', failure = NULL, claimed_at = NULL
+        WHERE id = $1 AND author_id = $2 AND status IN ('pending', 'failed') RETURNING id`,
+      [id, authorId, change.body ?? null, change.sendAt ?? null],
+    );
+    return rows.length > 0 ? "ok" : "busy";
   },
 
   /** Only the author's own, and not one that is being sent this very moment. */

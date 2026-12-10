@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Hint } from "@/components/ui/tooltip";
 import { messageService } from "@/services";
 import { isApiError } from "@/services/http";
+import type { ScheduledMessage } from "@/services/messageService";
 import type { ID } from "@/types";
 
 const SCHEDULED_KEY = ["scheduled-messages"];
@@ -193,20 +194,7 @@ function ScheduledList({ open, onOpenChange }: { open: boolean; onOpenChange: (o
           {isPending && <p className="px-5 py-4 text-sm text-fg-subtle">Loading…</p>}
           {data?.length === 0 && reminders?.length === 0 && <p className="px-5 py-6 text-center text-sm text-fg-subtle">Nothing is scheduled.</p>}
           {data?.map((item) => (
-            <div key={item.id} className="flex items-start justify-between gap-3 px-5 py-3">
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-xs text-fg-subtle">
-                  {item.channelKind === "dm" || item.channelKind === "group_dm" ? "Direct message" : `#${item.channelName}`}
-                  {" · "}
-                  {item.status === "failed" ? <span className="font-medium text-danger">Not sent</span> : when(item.sendAt)}
-                </p>
-                <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm text-fg">{item.body}</p>
-                {item.failure && <p className="text-xs text-danger">{item.failure}</p>}
-              </div>
-              <Button variant="ghost" size="sm" disabled={item.status === "sending"} onClick={() => void cancel(item.id, item.status === "failed")}>
-                {item.status === "failed" ? "Remove" : "Cancel"}
-              </Button>
-            </div>
+            <ScheduledRow key={item.id} item={item} onCancel={() => void cancel(item.id, item.status === "failed")} />
           ))}
           {reminders?.map((item) => (
             <div key={item.id} className="flex items-start justify-between gap-3 px-5 py-3">
@@ -227,5 +215,116 @@ function ScheduledList({ open, onOpenChange }: { open: boolean; onOpenChange: (o
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * One waiting (or failed) message: its text and time, with Edit. Editing is in place: the text and the time,
+ * saved together. A message that was not sent goes back in the queue when it is saved, and needs a time that is ahead.
+ */
+function ScheduledRow({ item, onCancel }: { item: ScheduledMessage; onCancel: () => void }) {
+  const queryClient = useQueryClient();
+  const [isEditing, setIsEditing] = useState(false);
+  const [text, setText] = useState(item.body);
+  const [time, setTime] = useState("");
+  const [min, setMin] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const failed = item.status === "failed";
+
+  const startEditing = () => {
+    setText(item.body);
+    // A message that was not sent has a time that has passed (or soon will): ask for a new one rather than offering the old.
+    setTime(failed ? "" : local(new Date(item.sendAt)));
+    setMin(local(new Date(Date.now() + 60_000)));
+    setIsEditing(true);
+  };
+
+  const save = async () => {
+    const change: { body?: string; sendAt?: string } = {};
+    if (text.trim() !== item.body) change.body = text.trim();
+    if (time) {
+      const at = new Date(time);
+      if (failed || at.toISOString() !== item.sendAt) change.sendAt = at.toISOString();
+    }
+    if (!change.body && !change.sendAt) {
+      setIsEditing(false);
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await messageService.updateScheduled(item.id, change);
+      await queryClient.invalidateQueries({ queryKey: SCHEDULED_KEY });
+      toast.success("Saved", { description: change.sendAt ? `It will be sent ${when(change.sendAt)}.` : undefined });
+      setIsEditing(false);
+    } catch (error) {
+      toast.error("Could not save it", { description: isApiError(error) ? error.message : undefined });
+      await queryClient.invalidateQueries({ queryKey: SCHEDULED_KEY });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  if (isEditing) {
+    return (
+      <form
+        noValidate // a time that has passed is explained by the server, not silently blocked by the browser
+        className="space-y-2 px-5 py-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <p className="text-xs text-fg-subtle">
+          {item.channelKind === "dm" || item.channelKind === "group_dm" ? "Direct message" : `#${item.channelName}`}
+        </p>
+        <textarea
+          aria-label="Message text"
+          value={text}
+          maxLength={12_000}
+          rows={3}
+          onChange={(event) => setText(event.target.value)}
+          className="w-full resize-y rounded-md border border-border bg-surface px-2 py-1.5 text-sm text-fg"
+        />
+        <input
+          aria-label="Send at"
+          type="datetime-local"
+          value={time}
+          min={min}
+          onChange={(event) => setTime(event.target.value)}
+          className="h-8 w-full rounded-md border border-border bg-surface px-2 text-xs text-fg"
+        />
+        {failed && <p className="text-2xs text-fg-subtle">This one was not sent. Saving puts it back in the queue at the time you choose.</p>}
+        <div className="flex gap-2">
+          <Button type="submit" size="sm" variant="primary" disabled={isSaving || !text.trim() || (failed && !time)}>
+            Save
+          </Button>
+          <Button type="button" size="sm" variant="ghost" disabled={isSaving} onClick={() => setIsEditing(false)}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <div className="flex items-start justify-between gap-3 px-5 py-3">
+      <div className="min-w-0 space-y-0.5">
+        <p className="text-xs text-fg-subtle">
+          {item.channelKind === "dm" || item.channelKind === "group_dm" ? "Direct message" : `#${item.channelName}`}
+          {" · "}
+          {failed ? <span className="font-medium text-danger">Not sent</span> : when(item.sendAt)}
+        </p>
+        <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm text-fg">{item.body}</p>
+        {item.failure && <p className="text-xs text-danger">{item.failure}</p>}
+      </div>
+      <div className="flex shrink-0 gap-1">
+        <Button variant="ghost" size="sm" disabled={item.status === "sending"} onClick={startEditing}>
+          Edit
+        </Button>
+        <Button variant="ghost" size="sm" disabled={item.status === "sending"} onClick={onCancel}>
+          {failed ? "Remove" : "Cancel"}
+        </Button>
+      </div>
+    </div>
   );
 }
