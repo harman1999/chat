@@ -1242,7 +1242,7 @@ An integration that registers its own `/remind` command takes the name over.
 ### Custom emoji
 
 In the emoji picker, **Add custom emoji…** takes a name (2–32 lowercase letters, digits or underscores) and a
-small PNG, JPEG or WebP image (up to 256 KB). Anyone in the workspace can then type `:name:` in a message, or
+small PNG, JPEG, WebP or **animated GIF** image (up to 256 KB). Anyone in the workspace can then type `:name:` in a message, or
 react with it from the picker's **Custom** section. Up to 500 per workspace.
 
 - Any member may add one; **the person who added it, or an administrator** (permission *Manage workspace settings*)
@@ -1252,7 +1252,14 @@ react with it from the picker's **Custom** section. Up to 500 per workspace.
   the same workspace, with `nosniff` and a locked-down content policy.
 - `:name:` is shown as the image only where the workspace has an emoji by that name; otherwise it stays as typed.
   A time such as `10:30:45` is never mistaken for one. A reaction with `:name:` is refused unless the emoji exists.
-- Audit log: `emoji.added`, `emoji.removed`. Not done: animated GIFs, and renaming (remove it and add it again).
+- **GIFs** are accepted for emoji only (not for profile photos or logos), recognised by their first bytes like the others, scanned,
+  and served as GIFs with the same locked-down headers. A PNG or GIF may declare **at most 512 × 512 pixels**: a small file can claim
+  an enormous picture that a browser then allocates memory for, so the size in its header is checked too (JPEG and WebP sizes are not read).
+- **Renaming:** the pencil beside an emoji in the same list (the person who added it, or an administrator). Its picture and address stay,
+  and **every reaction made with it moves to the new name**. Message text that says the old `:name:` is just text and is not rewritten
+  (it shows as typed from then on). A name that is in use is refused. Other people's open screens show the old name on reactions until
+  they next load the messages.
+- Audit log: `emoji.added`, `emoji.renamed`, `emoji.removed`.
 
 ### Sidebar categories
 
@@ -1571,15 +1578,20 @@ Administration → System → **Workflows**: "when this happens in a channel, do
 - **Then** (1 to 5 steps, in order): post a message in a channel, or add a card to a channel's board column. Text can use `{{user}}` (who sent the message or moved the card), `{{channel}}`, `{{text}}` (the message, up to 300 characters), `{{card}}` and `{{column}}`. What is filled in is never searched for more placeholders.
 - **Who does it:** the person who saved the workflow. Steps can only reach channels that person is in (checked when saving, and again each time it runs), the channels must be public or private channels (not direct messages), and a card's column must be on that channel's board. If that person is deactivated or has left a channel, the run is recorded as failed, with the reason, and nothing after the failing step is done.
 - **Safety:** what a workflow posts or adds never starts another workflow, so there are no loops. One workflow runs at most 30 times a minute; after that runs are skipped (once noted in its history). Posted messages go through the same checks as any message, including data-loss rules and archived channels.
+- **Changing one:** **Edit** on a workflow loads it into the form (the trigger can become a different kind, steps can be added and removed);
+  **Update workflow** keeps it as the same workflow, with its history. What it is changed to is checked exactly as when it is made. Because the
+  steps are done as a person and may only reach that person's channels, **whoever saves a new trigger or new steps becomes the person it
+  runs as** (checked against their channels, not the previous maker's), and the audit log says who it was before; renaming and switching
+  on or off change nobody.
 - **Limits:** 50 workflows per workspace; the last 50 runs of each are kept, the last 20 shown under **History**. Turning one off keeps it. Creating, changing and deleting are audited. Needs the "change workspace settings" permission.
 
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/admin/workflows` | The workflows, each with how its last run went |
 | `POST /api/v1/admin/workflows` `{name, trigger, actions, enabled?}` | Make one (triggers `message_keyword` / `card_moved`, actions `post_message` / `create_card`) |
-| `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; turn on or off (`enabled`) or rename; delete |
+| `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; change any of `name`, `enabled`, `trigger`, `actions` (each replaced whole); delete |
 
-Not included: editing a saved workflow (delete and make it again), triggers on schedules, new members, reactions or webhooks, conditions, branching, and steps that call outside services.
+Not included: triggers on schedules, new members, reactions or webhooks, conditions, branching, and steps that call outside services.
 
 ## Calls, huddles and screen sharing
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { query, queryOne } from "../db/client";
-import type { ImageMime } from "../lib/images";
+import { query, queryOne, transaction } from "../db/client";
+import type { EmojiMime } from "../lib/images";
 import { datedKey, storage } from "../lib/storage";
 
 export interface CustomEmoji {
@@ -13,6 +13,8 @@ export interface CustomEmoji {
 /** The most one workspace may have. */
 export const MAX_CUSTOM_EMOJI = 500;
 export const MAX_EMOJI_BYTES = 256 * 1024;
+/** Widest or tallest a PNG or GIF emoji may declare itself to be. */
+export const MAX_EMOJI_PIXELS = 512;
 export const EMOJI_NAME = /^[a-z0-9_]{2,32}$/;
 
 const urlOf = (id: string, createdAt: Date) => `/api/v1/emoji/${id}/image?v=${createdAt.getTime()}`;
@@ -27,7 +29,7 @@ export const emojiRepo = {
   },
 
   async get(id: string, workspaceId: string) {
-    return queryOne<{ id: string; name: string; storage_key: string; mime: ImageMime; created_by: string | null }>(
+    return queryOne<{ id: string; name: string; storage_key: string; mime: EmojiMime; created_by: string | null }>(
       `SELECT id, name, storage_key, mime, created_by FROM custom_emoji WHERE id = $1 AND workspace_id = $2`,
       [id, workspaceId],
     );
@@ -38,7 +40,7 @@ export const emojiRepo = {
   },
 
   /** `taken`: the name is in use; `full`: the workspace has the most allowed. */
-  async create(input: { workspaceId: string; name: string; data: Buffer; mime: ImageMime; createdBy: string }): Promise<{ ok: true; emoji: CustomEmoji } | { ok: false; reason: "taken" | "full" }> {
+  async create(input: { workspaceId: string; name: string; data: Buffer; mime: EmojiMime; createdBy: string }): Promise<{ ok: true; emoji: CustomEmoji } | { ok: false; reason: "taken" | "full" }> {
     const id = `em_${randomUUID()}`;
     const key = datedKey("emoji", input.workspaceId, id);
     await storage.put(key, input.data);
@@ -54,6 +56,30 @@ export const emojiRepo = {
       return { ok: false, reason: taken ? "taken" : "full" };
     }
     return { ok: true, emoji: { id, name: input.name, url: urlOf(id, row.created_at), createdBy: input.createdBy } };
+  },
+
+  /**
+   * Gives it another name — and every reaction made with the old one, so none is left under a message as a bare `:old:`.
+   * (Message text that says `:old:` is text, and is not rewritten.) `taken`: the new name is in use.
+   */
+  async rename(id: string, workspaceId: string, name: string): Promise<{ ok: true; from: string } | { ok: false; reason: "missing" | "taken" }> {
+    const emoji = await emojiRepo.get(id, workspaceId);
+    if (!emoji) return { ok: false, reason: "missing" };
+    if (emoji.name === name) return { ok: true, from: emoji.name };
+    try {
+      await transaction(async (client) => {
+        await client.query(`UPDATE custom_emoji SET name = $3 WHERE id = $1 AND workspace_id = $2`, [id, workspaceId, name]);
+        await client.query(
+          `UPDATE reactions r SET emoji = $3, name = $4 FROM messages m, channels c
+            WHERE r.message_id = m.id AND m.channel_id = c.id AND c.workspace_id = $1 AND r.emoji = $2`,
+          [workspaceId, `:${emoji.name}:`, `:${name}:`, name],
+        );
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === "23505") return { ok: false, reason: "taken" }; // the name is in use
+      throw error;
+    }
+    return { ok: true, from: emoji.name };
   },
 
   /** Removes it and every reaction made with it, so no one is left with a bare `:name:` under a message. */

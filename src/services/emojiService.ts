@@ -22,6 +22,12 @@ export const emojiService = {
     return request<CustomEmoji>(`/emoji?name=${encodeURIComponent(name)}`, { method: "POST", body: file });
   },
 
+  /** Another name for it; its reactions follow. Message text that says the old name is not rewritten. */
+  async rename(id: ID, name: string): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 120);
+    return request<void>(`/emoji/${encodeURIComponent(id)}`, { method: "PATCH", body: { name } });
+  },
+
   async remove(id: ID): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 120);
     return request<void>(`/emoji/${encodeURIComponent(id)}`, { method: "DELETE" });

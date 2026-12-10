@@ -92,6 +92,105 @@ describe("removing one", () => {
   });
 });
 
+// A real 2-frame animated GIF (1×1 pixel), and the same header claiming an enormous canvas.
+const GIF = Buffer.from("R0lGODlhAQABAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQJCgAAACwAAAAAAQABAAACAkQBACH5BAkKAAAALAAAAAABAAEAAAICRAEAOw==", "base64");
+const hugeGif = () => {
+  const copy = Buffer.from(GIF);
+  copy.writeUInt16LE(5000, 6);
+  copy.writeUInt16LE(5000, 8);
+  return copy;
+};
+const sizedPng = (width: number, height: number) => {
+  const copy = Buffer.from(PNG);
+  copy.writeUInt32BE(width, 16);
+  copy.writeUInt32BE(height, 20);
+  return copy;
+};
+
+describe("animated GIFs", () => {
+  it("are accepted, served as GIFs (never anything else), and listed like any other", async () => {
+    const member = await (await createUser("member", "Emo Gif")).signIn();
+    const n = name("spin");
+    const made = await upload(member, n, GIF);
+    expect(made.status, JSON.stringify(made.data)).toBe(201);
+    const shown = await request("GET", made.data.url, { cookie: member.cookie, ip: member.ip });
+    expect(shown.status).toBe(200);
+    expect(shown.headers.get("content-type")).toBe("image/gif");
+    expect(shown.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(shown.headers.get("content-security-policy")).toMatch(/^default-src 'none'/);
+    expect((await member.get("/emoji")).data.items.map((e: { name: string }) => e.name)).toContain(n);
+  });
+
+  it("are checked like the rest: by their bytes, for malware, and for a picture size a browser could choke on", async () => {
+    const member = await (await createUser("member", "Emo Gif Strict")).signIn();
+    for (const stub of ["GIF89", "GIF89a", "GIF89a\0\0\0"]) expect([400, 415], stub).toContain((await upload(member, name(), stub)).status); // too short to be one: refused, not a crash
+    expect((await upload(member, name(), "GIF89a but then only words")).status).toBe(422); // a name tag, not a picture: its "size" is nonsense
+    expect((await upload(member, name(), Buffer.concat([GIF, Buffer.from(EICAR)]))).status).toBe(422);
+    const huge = await upload(member, name(), hugeGif());
+    expect(huge.status).toBe(422);
+    expect(huge.data.code).toBe("image_dimensions");
+    expect((await upload(member, name(), sizedPng(5000, 10))).data.code).toBe("image_dimensions"); // PNGs too
+    expect((await upload(member, name(), sizedPng(0, 0))).status).toBe(422);
+    expect((await upload(member, name(), sizedPng(512, 512))).status).toBe(201); // exactly the limit is fine
+    expect((await upload(member, name(), sizedPng(513, 512))).status).toBe(422);
+  });
+
+  it("are still refused as a profile photo or a workspace logo", async () => {
+    const member = await (await createUser("member", "Emo Gif Avatar")).signIn();
+    const sent = await request("PUT", "/api/v1/users/me/avatar", { raw: new Uint8Array(GIF), cookie: member.cookie, ip: member.ip, headers: { "content-type": "image/gif" } });
+    expect(sent.status).toBe(415);
+  });
+});
+
+describe("renaming one", () => {
+  const rename = (client: Client, id: string, newName: string) => client.patch(`/emoji/${id}`, { name: newName });
+
+  it("gives it the new name, keeps its picture, and moves every reaction made with it", async () => {
+    const adder = await (await createUser("member", "Emo Renamer")).signIn();
+    const friend = await (await createUser("member", "Emo Friend")).signIn();
+    const channelId = await channelWith(adder);
+    await adder.post(`/channels/${channelId}/members`, { userIds: [friend.userId] });
+    const from = name("before");
+    const to = name("after");
+    const made = (await upload(adder, from)).data;
+    const message = (await adder.post(`/channels/${channelId}/messages`, { body: "react to this" })).data.id as string;
+    expect((await adder.post(`/messages/${message}/reactions`, { emoji: `:${from}:` })).status).toBe(204);
+    expect((await friend.post(`/messages/${message}/reactions`, { emoji: `:${from}:` })).status).toBe(204);
+
+    expect((await rename(adder, made.id, to)).status).toBe(204);
+    const names = ((await friend.get("/emoji")).data.items as { id: string; name: string }[]);
+    expect(names.find((e) => e.id === made.id)?.name).toBe(to);
+    expect(names.some((e) => e.name === from)).toBe(false);
+    expect((await request("GET", made.url, { cookie: friend.cookie, ip: friend.ip })).status).toBe(200); // same picture, same address
+    const reactions = (await db().query(`SELECT emoji, name FROM reactions WHERE message_id = $1 ORDER BY user_id`, [message])).rows;
+    expect(reactions).toHaveLength(2);
+    expect(reactions.every((r) => r.emoji === `:${to}:` && r.name === to)).toBe(true);
+    expect((await friend.post(`/messages/${message}/reactions`, { emoji: `:${from}:` })).status).toBeGreaterThanOrEqual(400); // the old name is not an emoji any more
+    expect((await db().query(`SELECT 1 FROM audit_log WHERE action = 'emoji.renamed' AND target = $1`, [`:${from}: → :${to}:`])).rowCount).toBe(1);
+  });
+
+  it("is for the person who added it or an administrator, and refuses bad names and names in use", async () => {
+    const adder = await (await createUser("member", "Emo Rename Owner")).signIn();
+    const stranger = await (await createUser("member", "Emo Rename Stranger")).signIn();
+    const boss = await owner();
+    const a = (await upload(adder, name("one"))).data;
+    const taken = name("taken");
+    await upload(adder, taken);
+    const original = a.name as string;
+
+    expect((await rename(stranger, a.id, name("hijack"))).status).toBe(403);
+    expect((await rename(adder, a.id, taken)).data.code).toBe("name_taken");
+    for (const bad of ["a", "Has Space", "has-dash", "x".repeat(33), ""]) expect((await rename(adder, a.id, bad)).status, bad).toBe(400);
+    expect((await rename(adder, "em_does-not-exist", name("x"))).status).toBe(404);
+    expect((await adder.get("/emoji")).data.items.find((e: { id: string }) => e.id === a.id).name).toBe(original); // nothing above changed it
+
+    expect((await rename(adder, a.id, original)).status).toBe(204); // its own name again: nothing to do, not an error
+    const byBoss = name("byboss");
+    expect((await rename(boss, a.id, byBoss.toUpperCase())).status).toBe(204); // an administrator may; the name is lowered
+    expect((await adder.get("/emoji")).data.items.find((e: { id: string }) => e.id === a.id).name).toBe(byBoss);
+  });
+});
+
 describe("reacting with one", () => {
   it("works for one the workspace has, and refuses one it does not — or text pretending to be one", async () => {
     const member = await (await createUser("member", "Emo Reactor")).signIn();
