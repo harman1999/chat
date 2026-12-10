@@ -7,7 +7,7 @@ the code, so confirm before starting one. `[x]` = done, `[ ]` = still to do.
 
 Production now runs everything up to the shared-channels screen (migrations 0034–0039). These are what is left from that deploy; each needs something only you can supply.
 
-- [ ] **Push the unpushed commits and watch CI.** `git push origin dev` for the commits listed below. CI run 19 (`827333d`, the first with the v5 actions) passed (checked 2026-12-08), so the v5 actions are fine. Still unpushed: `74a1fb5`, `4c9ee38`, `c4dfa94`, `e3c453f` and this note.
+- [x] **Push the unpushed commits and watch CI** — pushed (confirmed 2026-12-10: `dev` matches `origin/dev`). `git push origin dev` for the commits listed below. CI run 19 (`827333d`, the first with the v5 actions) passed (checked 2026-12-08), so the v5 actions are fine. Still unpushed: `74a1fb5`, `4c9ee38`, `c4dfa94`, `e3c453f` and this note.
 - [x] **Active Directory UPN sign-in** — done 2026-12-08: a `name@domain` that matches no account is asked of the directory like a bare username (right password and an existing account needed). Deployed 2026-12-09 together with phone push (migration 0040; set `FCM_SERVICE_ACCOUNT_FILE` to switch phone notifications on).
 - [ ] **Confirm CI run 20** (`ed0a316`, the first with the Keycloak and Samba test files; they stay off unless asked) is green, and run the two interoperability suites once yourself if you want to see them: `SAML_INTEROP=1 npm run test:integration -- saml-keycloak`, `LDAP_AD=1 npm run test:integration -- ldap-ad`.
 - [ ] **Check the live site by hand.** Sign in on https://chat.example.com and click through a board, a workflow, a call and a shared channel. Nothing was signed in on production after the deploy; the new features are proven only by CI and tests.
