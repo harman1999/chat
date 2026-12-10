@@ -148,10 +148,10 @@ describe("workspace logo", () => {
 });
 
 describe("where stored files are kept", () => {
-  it("is in a folder for the day (DDMMYYYY, UTC), for files, profile photos and the logo", async () => {
+  it("is in a folder for the day (YYYYMMDD, UTC), for files, profile photos and the logo", async () => {
     const today = new Date();
     const two = (n: number) => String(n).padStart(2, "0");
-    const day = `${two(today.getUTCDate())}${two(today.getUTCMonth() + 1)}${today.getUTCFullYear()}`;
+    const day = `${today.getUTCFullYear()}${two(today.getUTCMonth() + 1)}${two(today.getUTCDate())}`;
     const keyOf = async (sql: string, args: unknown[]) => (await db().query(sql, args)).rows[0]?.key as string;
 
     const user = await createUser("member");

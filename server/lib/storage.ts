@@ -57,22 +57,23 @@ export const storage: ObjectStorage = env.s3
   : localStorage;
 
 /**
- * The day an object was stored, as DDMMYYYY in UTC (10 December 2026 is `10122026`): the folder it is kept
+ * The day an object was stored, as YYYYMMDD in UTC (10 December 2026 is `20261210`): the folder it is kept
  * in, so what was stored on a given day can be found in the bucket (or on disk) without asking the database.
- * Every object's key is saved with its record, so objects stored before this layout keep working where they are.
+ * Year first, so a bucket listing is in date order. Every object's key is saved with its record, so objects
+ * stored before this layout keep working where they are.
  */
 export function dayFolder(now: Date = new Date()): string {
   const two = (n: number) => String(n).padStart(2, "0");
-  return `${two(now.getUTCDate())}${two(now.getUTCMonth() + 1)}${now.getUTCFullYear()}`;
+  return `${now.getUTCFullYear()}${two(now.getUTCMonth() + 1)}${two(now.getUTCDate())}`;
 }
 
-/** `files/10122026/att_…-name`. */
+/** `files/20261210/att_…-name`. */
 export function storageKeyFor(attachmentId: string, fileName: string, now: Date = new Date()): string {
   const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
   return `files/${dayFolder(now)}/${attachmentId}-${safeName}`;
 }
 
-/** `avatars/10122026/<owner>/<id>`, `workspace-logos/…`, `emoji/…`: the same day folder for the smaller kinds. */
+/** `avatars/20261210/<owner>/<id>`, `workspace-logos/…`, `emoji/…`: the same day folder for the smaller kinds. */
 export function datedKey(kind: "avatars" | "workspace-logos" | "emoji", owner: string, id: string, now: Date = new Date()): string {
   return `${kind}/${dayFolder(now)}/${owner}/${id}`;
 }
