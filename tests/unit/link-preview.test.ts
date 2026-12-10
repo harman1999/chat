@@ -25,14 +25,25 @@ describe("reading a page's description", () => {
       <meta property='og:description' content='A "quoted" line'>
       <meta property=og:site_name content=Example>
       <meta name="description" content="not this one"></head></html>`;
-    expect(parseMeta(html)).toEqual({ title: "Real & Good", description: 'A "quoted" line', siteName: "Example" });
+    expect(parseMeta(html)).toEqual({ title: "Real & Good", description: 'A "quoted" line', siteName: "Example", image: null });
+  });
+
+  it("names the picture a page gives for itself: Open Graph first (secure address before plain), then Twitter's, else none", () => {
+    const base = '<title>T</title>';
+    expect(parseMeta(`${base}<meta property="og:image" content="https://x.test/a.png">`)?.image).toBe("https://x.test/a.png");
+    expect(parseMeta(`${base}<meta property="og:image" content="http://x.test/plain.png"><meta property="og:image:secure_url" content="https://x.test/secure.png">`)?.image).toBe("https://x.test/secure.png");
+    expect(parseMeta(`${base}<meta name="twitter:image" content="/relative.jpg">`)?.image).toBe("/relative.jpg"); // resolved against the page later
+    expect(parseMeta(`${base}<meta property="og:image" content="  ">`)?.image).toBeNull();
+    expect(parseMeta(base)?.image).toBeNull();
+    expect(parseMeta(`${base}<meta property="og:image" content="${"x".repeat(3000)}">`)?.image?.length).toBe(2000); // cut, never unbounded
+    expect(parseMeta(`${base}<meta property="og:image" content="${"x".repeat(5000)}">`)?.image).toBeNull(); // a tag over 4000 characters is ignored whole
   });
 
   it("falls back to Twitter's tags, then the title and the description", () => {
     expect(parseMeta(`<meta name="twitter:title" content="T"><meta name="twitter:description" content="D">`)).toMatchObject({ title: "T", description: "D" });
     expect(parseMeta(`<title>
        Just   a title
-    </title><meta name="description" content="About it">`)).toEqual({ title: "Just a title", description: "About it", siteName: "" });
+    </title><meta name="description" content="About it">`)).toEqual({ title: "Just a title", description: "About it", siteName: "", image: null });
   });
 
   it("gives nothing when there is no title", () => {
@@ -82,6 +93,6 @@ describe("pages written to make the parser slow", () => {
   });
   it("still reads an ordinary page, mixed case and odd spacing included", () => {
     const html = `<HTML><head><TITLE >The  page</TITLE><META NAME="description" CONTENT="About it"><meta property='og:site_name' content=Acme></head>`;
-    expect(parseMeta(html)).toEqual({ title: "The page", description: "About it", siteName: "Acme" });
+    expect(parseMeta(html)).toEqual({ title: "The page", description: "About it", siteName: "Acme", image: null });
   });
 });
