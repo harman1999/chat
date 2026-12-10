@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { EmojiPicker } from "@/components/messages/emoji-picker";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,7 @@ import { commandService, fileService, messageService, realtimeClient } from "@/s
 import { isApiError } from "@/services/http";
 import { createOptimisticMessage, useMessageStore, useSettingsStore } from "@/store";
 import { cn } from "@/lib/utils";
+import { parseRemind } from "@/lib/remind-parse";
 import type { Attachment, Channel, ID, SlashCommand, User } from "@/types";
 import { AttachmentChips } from "./attachment-chips";
 import { CommandMenu } from "./command-menu";
@@ -39,6 +41,16 @@ export interface MessageComposerProps {
   threadRootId?: ID;
   autoFocus?: boolean;
 }
+
+/**
+ * `/remind` is built in: a note to yourself at a time you write in plain words. It is offered in the command menu
+ * like any other, and an integration that registers a command of the same name takes its place.
+ */
+const REMIND_COMMAND: SlashCommand = {
+  id: "builtin_remind", command: "remind", name: "Remind", description: "A note to yourself, at a time you choose",
+  usageHint: "in 2 hours call Anna · tomorrow at 9 … · friday 15:30 …", targetUrl: "", connectionId: null, connectionName: null,
+  isEnabled: true, createdAt: "", lastUsedAt: null,
+};
 
 export function MessageComposer({ conversation, threadRootId, autoFocus }: MessageComposerProps) {
   const channelId = conversation.id;
@@ -75,7 +87,12 @@ export function MessageComposer({ conversation, threadRootId, autoFocus }: Messa
 
   const currentUserId = useCurrentUserId();
   const { data: directory } = useUsers();
-  const slashCommands = useSlashCommands();
+  const registeredCommands = useSlashCommands();
+  const slashCommands = useMemo(
+    () => (registeredCommands.some((command) => command.command === "remind") ? registeredCommands : [REMIND_COMMAND, ...registeredCommands]),
+    [registeredCommands],
+  );
+  const queryClient = useQueryClient();
   const sendBehavior = useSettingsStore((state) => state.messages.sendBehavior);
   const showTypingIndicators = useSettingsStore((state) => state.messages.showTypingIndicators);
 
@@ -246,6 +263,29 @@ export function MessageComposer({ conversation, threadRootId, autoFocus }: Messa
     // An unregistered slash word is just text; only a known command is run.
     if (!slashCommands.some((command) => command.command === name.toLowerCase())) return false;
 
+    // The built-in /remind: read the time here, in this browser's own time zone, and keep the draft if it cannot be read.
+    if (name.toLowerCase() === "remind" && !registeredCommands.some((command) => command.command === "remind")) {
+      const parsed = parseRemind(rest);
+      if (!parsed.ok) {
+        setEphemeral(parsed.reason);
+        return true;
+      }
+      setIsRunningCommand(true);
+      setEphemeral(null);
+      try {
+        await messageService.remindNote({ remindAt: parsed.at.toISOString(), note: parsed.note, channelId });
+        setDraft(draftKey, "");
+        requestAnimationFrame(resize);
+        void queryClient.invalidateQueries({ queryKey: ["reminders"] });
+        setEphemeral(`Reminder set for ${parsed.at.toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}: ${parsed.note}`);
+      } catch (error) {
+        setEphemeral(isApiError(error) ? error.message : "The reminder could not be set.");
+      } finally {
+        setIsRunningCommand(false);
+      }
+      return true;
+    }
+
     setIsRunningCommand(true);
     setEphemeral(null);
     try {
@@ -267,7 +307,7 @@ export function MessageComposer({ conversation, threadRootId, autoFocus }: Messa
       setIsRunningCommand(false);
     }
     return true;
-  }, [channelId, draft, draftKey, resize, setDraft, slashCommands]);
+  }, [channelId, draft, draftKey, queryClient, registeredCommands, resize, setDraft, slashCommands]);
 
   const send = useCallback(async () => {
     if (!canSend || !currentUserId) return;

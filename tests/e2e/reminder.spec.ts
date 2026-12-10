@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { cleanUp, makePerson, messageWith, newPerson, send, signInUi, unique } from "./helpers";
+import { cleanUp, composer, makePerson, messageWith, newPerson, send, signInUi, unique } from "./helpers";
 
 cleanUp();
 
@@ -19,7 +19,7 @@ async function openCustomReminder(page: Page, text: string) {
   await expect(page.getByRole("dialog", { name: "Remind me about this message" })).toBeVisible();
 }
 
-const waiting = async (page: Page) => ((await (await page.request.get("/api/v1/reminders")).json()) as { items: { messageId: string; remindAt: string }[] }).items;
+const waiting = async (page: Page) => ((await (await page.request.get("/api/v1/reminders")).json()) as { items: { messageId: string | null; remindAt: string }[] }).items;
 
 test.describe("reminders at a chosen time", () => {
   test("a date and time of your own: set from the message menu, kept by the server, shown in the list", async ({ browser }) => {
@@ -62,6 +62,53 @@ test.describe("reminders at a chosen time", () => {
     await page.getByLabel("Date and time").fill(await inBrowser(page, -90));
     await page.getByRole("button", { name: "Set reminder" }).click();
     await expect(page.getByText("Choose a time in the future").first()).toBeVisible();
+    expect(await waiting(page)).toHaveLength(0);
+  });
+});
+
+test.describe("/remind in the message box", () => {
+  test("offered in the command menu; plain words set a note to yourself, which shows in the list and is kept by the server", async ({ browser }) => {
+    const person = await makePerson();
+    const { page, watch } = await newPerson(browser);
+    await signInUi(page, person.email, person.password);
+
+    // The menu offers it as soon as a slash is typed.
+    await composer(page).fill("/re");
+    await expect(page.getByRole("option", { name: /\/remind/ })).toBeVisible();
+    await composer(page).fill("");
+
+    const note = unique("send the report");
+    await composer(page).fill(`/remind tomorrow at 9:30 ${note}`);
+    await composer(page).press("Enter");
+    await expect(page.getByText(/Reminder set for .*9:30/)).toBeVisible();
+    await expect(composer(page)).toHaveValue(""); // used, not posted as a message
+    await expect(page.locator("article[data-message-id]").filter({ hasText: note })).toHaveCount(0);
+
+    const [saved] = await waiting(page);
+    expect(saved.messageId).toBeNull();
+    const expected = await page.evaluate(() => {
+      const date = new Date();
+      date.setDate(date.getDate() + 1);
+      date.setHours(9, 30, 0, 0);
+      return date.toISOString();
+    });
+    expect(new Date(saved.remindAt).toISOString()).toBe(expected);
+
+    await page.getByRole("button", { name: "Send later" }).click();
+    await page.getByRole("button", { name: /Scheduled and reminders/ }).click();
+    await expect(page.getByRole("dialog").getByText("Note to yourself")).toBeVisible();
+    await expect(page.getByRole("dialog").getByText(note)).toBeVisible();
+    watch.expectNone();
+  });
+
+  test("a time it cannot read says so, with examples, and keeps what you typed", async ({ browser }) => {
+    const person = await makePerson();
+    const { page } = await newPerson(browser);
+    await signInUi(page, person.email, person.password);
+    await composer(page).fill("/remind whenever call Anna");
+    await composer(page).press("Enter");
+    await expect(page.getByText(/could not tell when/i)).toBeVisible();
+    await expect(composer(page)).toHaveValue("/remind whenever call Anna");
     expect(await waiting(page)).toHaveLength(0);
   });
 });

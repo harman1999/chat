@@ -144,3 +144,104 @@ describe("when it is time", () => {
     expect(await exists(made.data.id)).toBe(false);
   });
 });
+
+/** `/remind …`: a note to yourself, with no message behind it. */
+describe("a note to yourself (/remind)", () => {
+  const note = (client: Client, body: Record<string, unknown>) => client.post("/reminders", body);
+  const noticesFor = async (userId: string, text: string) =>
+    (await db().query(`SELECT kind, title, preview, message_id, channel_id FROM notifications WHERE user_id = $1 AND preview = $2`, [userId, text])).rows;
+
+  it("is kept for the person who made it, listed as a note, and nobody else sees it", async () => {
+    const a = await createUser("member", "Note Owner");
+    const b = await createUser("member", "Note Other");
+    const client = await a.signIn();
+    const other = await b.signIn();
+    const text = unique("send the report");
+    const made = await note(client, { remindAt: inAMinute(3600), note: text });
+    expect(made.status).toBe(201);
+    const mine = (await client.get("/reminders")).data.items as { id: string; isNote: boolean; preview: string; messageId: string | null }[];
+    expect(mine.find((r) => r.id === made.data.id)).toMatchObject({ isNote: true, preview: text, messageId: null });
+    expect((await other.get("/reminders")).data.items.some((r: { id: string }) => r.id === made.data.id)).toBe(false);
+    expect((await other.delete(`/reminders/${made.data.id}`)).status).toBe(404);
+    expect((await client.delete(`/reminders/${made.data.id}`)).status).toBe(204);
+  });
+
+  it("is refused for a time that has passed or is over a year ahead, an empty or over-long note, or control characters", async () => {
+    const client = await (await createUser("member", "Note Refused")).signIn();
+    const bad = async (body: Record<string, unknown>, status = 422) => expect((await note(client, body)).status).toBe(status);
+    await bad({ remindAt: inAMinute(-60), note: "late" });
+    await bad({ remindAt: inAMinute(5), note: "too soon" });
+    await bad({ remindAt: new Date(Date.now() + 400 * 86_400_000).toISOString(), note: "too far" });
+    await bad({ remindAt: inAMinute(3600), note: "   " }, 400);
+    await bad({ remindAt: inAMinute(3600), note: "x".repeat(501) }, 400);
+    await bad({ remindAt: inAMinute(3600), note: "bell\u0007 and escape\u001b[31m" }, 400);
+    await bad({ note: "no time" }, 400);
+    expect((await client.get("/reminders")).data.items).toHaveLength(0);
+  });
+
+  it("counts toward the same limit of waiting reminders", async () => {
+    const user = await createUser("member", "Note Limit");
+    const client = await user.signIn();
+    await db().query(
+      `INSERT INTO reminders (id, workspace_id, user_id, note, remind_at)
+       SELECT 'rm_fill_' || g || '_' || $2, u.workspace_id, u.id, 'filler', now() + interval '1 day' FROM users u, generate_series(1, 100) g WHERE u.id = $1`,
+      [user.id, unique("f")],
+    );
+    const over = await note(client, { remindAt: inAMinute(3600), note: "one too many" });
+    expect(over.status).toBe(409);
+    expect(over.data.code).toBe("too_many_reminders");
+  });
+
+  it("arrives as a notification at its time — once — carrying the note, and takes you back to where it was typed", async () => {
+    const a = await createUser("member", "Note Delivered");
+    const client = await a.signIn();
+    const channelId = await channelWith(client, []);
+    const text = unique("call Anna");
+    const made = await note(client, { remindAt: inAMinute(3600), note: text, channelId });
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(await noticesFor(a.id, text)).toHaveLength(0); // not before its time
+
+    await makeDue(made.data.id);
+    const got = await waitFor(async () => {
+      const rows = await noticesFor(a.id, text);
+      return rows.length > 0 ? rows : null;
+    });
+    expect(got[0]).toMatchObject({ kind: "system", title: "Reminder", message_id: null, channel_id: channelId });
+    expect(await exists(made.data.id)).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    expect(await noticesFor(a.id, text)).toHaveLength(1);
+  });
+
+  it("only remembers a conversation you are in, and still arrives if you have since left it (without pointing there)", async () => {
+    const a = await createUser("member", "Note Channel");
+    const stranger = await (await createUser("member", "Note Stranger")).signIn();
+    const client = await a.signIn();
+    const theirs = await channelWith(stranger, []);
+    // naming a conversation you are not in is not an error that reveals it exists: it is simply not kept
+    const made = await note(client, { remindAt: inAMinute(3600), note: unique("n"), channelId: theirs });
+    expect(made.status).toBe(201);
+    expect((await db().query(`SELECT channel_id FROM reminders WHERE id = $1`, [made.data.id])).rows[0].channel_id).toBeNull();
+
+    const mine = await channelWith(client, []);
+    const text = unique("left");
+    const second = await note(client, { remindAt: inAMinute(3600), note: text, channelId: mine });
+    await db().query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [mine, a.id]);
+    await makeDue(second.data.id);
+    const got = await waitFor(async () => {
+      const rows = await noticesFor(a.id, text);
+      return rows.length > 0 ? rows : null;
+    });
+    expect(got[0].channel_id).toBeNull();
+  });
+
+  it("is dropped, not delivered, if the account is no longer active", async () => {
+    const a = await createUser("member", "Note Inactive");
+    const client = await a.signIn();
+    const text = unique("never seen");
+    const made = await note(client, { remindAt: inAMinute(3600), note: text });
+    await db().query(`UPDATE users SET account_status = 'deactivated' WHERE id = $1`, [a.id]);
+    await makeDue(made.data.id);
+    await waitFor(async () => !(await exists(made.data.id)));
+    expect(await noticesFor(a.id, text)).toHaveLength(0);
+  });
+});

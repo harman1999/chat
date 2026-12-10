@@ -104,7 +104,7 @@ _Done 2026-12-08 as a mesh of up to 8 people. Tested with two real browsers on o
 
 ## 6. Messaging extras
 - [x] Scheduled messages (text; files and editing a scheduled message are not done)
-- [x] Reminders ("remind me about this message"; custom date and time done 2026-12-10, `tests/e2e/reminder.spec.ts`; free-text `/remind` reminders are not done)
+- [x] Reminders ("remind me about this message"; custom date and time done 2026-12-10, `tests/e2e/reminder.spec.ts`; free-text `/remind` done 2026-12-10: plain-words times, a note to yourself, `tests/unit/remind-parse.test.ts` (9), `tests/integration/reminders.test.ts` (+6), `tests/e2e/reminder.spec.ts` (+2))
 - [x] Custom emoji (PNG/JPEG/WebP; animated GIFs and renaming are not done)
 - [x] Link previews (title and description, fetched by the server; no images and no per-message dismiss yet)
 - [x] Sidebar categories (personal; menus rather than drag and drop)

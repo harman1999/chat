@@ -1218,6 +1218,17 @@ Waiting reminders are listed, and can be removed, under the clock in the compose
   person, up to a year ahead. A reminder ignores quiet hours: you asked for that time.
 - It is delivered by the same gateway job as scheduled messages (`SCHEDULED_MESSAGES=off` stops both).
 
+**A note to yourself: `/remind`.** Type it in the message box, in plain words, and it is a reminder instead of a message:
+`/remind in 2 hours call Anna`, `/remind tomorrow at 9 send the report`, `/remind friday 15:30 pay the invoice`,
+`/remind on 2026-12-24 at 10 buy gifts`, `/remind at 5pm stand-up`. Times: *in N minutes/hours/days/weeks* (or *an hour*,
+*half an hour*), *today / tonight / tomorrow*, a weekday (always the next one), a date as `YYYY-MM-DD`, and *at 9*, *9:30*,
+*5pm*, *noon*. With a day but no time it is 9:00 (tonight is 20:00). A bare number after a day name ("friday 9 reports")
+is part of the note unless it has `am`/`pm`, minutes or "at". The time is read in your browser's time zone and the answer
+says the exact moment it chose; a time it cannot read is explained, and what you typed is kept. It arrives as a
+notification titled *Reminder* (and a push), pointing back at the conversation you typed it in if you are still in it, and
+shows in the list as *Note to yourself*. Notes count toward the same limit of 100, up to a year ahead, 500 characters each.
+An integration that registers its own `/remind` command takes the name over.
+
 ### Custom emoji
 
 In the emoji picker, **Add custom emoji…** takes a name (2–32 lowercase letters, digits or underscores) and a

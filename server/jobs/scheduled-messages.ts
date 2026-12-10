@@ -62,6 +62,23 @@ export async function deliverDueReminders(): Promise<{ delivered: number; droppe
   let dropped = 0;
   for (const due of await remindersRepo.claimDue(BATCH)) {
     try {
+      // A note to oneself (`/remind …`) has no message to check: only that the person is still active. It points
+      // back at the conversation it was typed in only while they are still in it.
+      if (!due.messageId) {
+        const status = (await query<{ account_status: string }>(`SELECT account_status FROM users WHERE id = $1`, [due.userId]))[0]?.account_status;
+        if (status !== "active" || !due.note) {
+          await remindersRepo.done(due.id);
+          dropped++;
+          continue;
+        }
+        const channelId = due.channelId && (await channelsRepo.isMember(due.channelId, due.userId)) ? due.channelId : null;
+        const notification = await notificationsRepo.createSystem({ userId: due.userId, channelId, messageId: null, title: "Reminder", preview: due.note });
+        await publish("notification.created", notification, { userIds: [due.userId] });
+        await sendPush([due.userId], { title: "Reminder", body: due.note.slice(0, 140), url: "/workspace", tag: `reminder-${due.id}` });
+        await remindersRepo.done(due.id);
+        delivered++;
+        continue;
+      }
       const rows = await query<{ body: string; author_name: string | null; channel_name: string; channel_kind: string; status: string }>(
         `SELECT m.body, a.display_name AS author_name, c.name AS channel_name, c.kind AS channel_kind, u.account_status AS status
            FROM messages m JOIN channels c ON c.id = m.channel_id JOIN users u ON u.id = $2
@@ -70,7 +87,7 @@ export async function deliverDueReminders(): Promise<{ delivered: number; droppe
         [due.messageId, due.userId],
       );
       const message = rows[0];
-      if (!message || message.status !== "active" || !(await channelsRepo.isMember(due.channelId, due.userId))) {
+      if (!message || message.status !== "active" || !due.channelId || !(await channelsRepo.isMember(due.channelId, due.userId))) {
         await remindersRepo.done(due.id);
         dropped++;
         continue;

@@ -183,7 +183,7 @@ export const notificationsRepo = {
   },
 
   /** A notice from Helix itself to one person (a reminder). Not tied to anyone's action. */
-  async createSystem(input: { userId: string; channelId: string; messageId: string; title: string; preview: string }): Promise<AppNotification> {
+  async createSystem(input: { userId: string; channelId: string | null; messageId: string | null; title: string; preview: string }): Promise<AppNotification> {
     const id = `nt_${randomUUID()}`;
     await query(
       `INSERT INTO notifications (id, user_id, kind, actor_id, channel_id, message_id, title, preview)

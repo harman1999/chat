@@ -212,10 +212,10 @@ function ScheduledList({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             <div key={item.id} className="flex items-start justify-between gap-3 px-5 py-3">
               <div className="min-w-0 space-y-0.5">
                 <p className="text-xs text-fg-subtle">
-                  Reminder · {item.channelKind === "dm" || item.channelKind === "group_dm" ? "Direct message" : `#${item.channelName}`} · {when(item.remindAt)}
+                  Reminder · {item.isNote ? "Note to yourself" : item.channelKind === "dm" || item.channelKind === "group_dm" ? "Direct message" : `#${item.channelName}`} · {when(item.remindAt)}
                 </p>
                 <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm text-fg">
-                  <span className="text-fg-subtle">{item.authorName}: </span>
+                  {item.authorName && <span className="text-fg-subtle">{item.authorName}: </span>}
                   {item.preview}
                 </p>
               </div>

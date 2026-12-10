@@ -16,12 +16,15 @@ export interface ScheduledMessage {
 
 export interface Reminder {
   id: ID;
-  messageId: ID;
-  channelId: ID;
-  channelName: string;
-  channelKind: string;
-  authorName: string;
+  /** Null for a note to yourself (`/remind …`). */
+  messageId: ID | null;
+  channelId: ID | null;
+  channelName: string | null;
+  channelKind: string | null;
+  authorName: string | null;
+  /** The message's text, or the note. */
   preview: string;
+  isNote: boolean;
   remindAt: string;
 }
 
@@ -132,6 +135,12 @@ export const messageService = {
   async remind(messageId: ID, remindAt: string): Promise<{ id: ID; remindAt: string }> {
     if (USE_MOCK_TRANSPORT) return mockResolve({ id: `rm_mock_${Date.now()}`, remindAt }, 150);
     return request<{ id: ID; remindAt: string }>(`/messages/${encodeURIComponent(messageId)}/remind`, { method: "POST", body: { remindAt } });
+  },
+
+  /** A reminder that is not about a message (`/remind …`): the instant was worked out in the browser. */
+  async remindNote(input: { remindAt: string; note: string; channelId?: ID }): Promise<{ id: ID; remindAt: string }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ id: `rm_mock_${Date.now()}`, remindAt: input.remindAt }, 150);
+    return request<{ id: ID; remindAt: string }>("/reminders", { method: "POST", body: input });
   },
 
   async reminders(): Promise<Reminder[]> {
