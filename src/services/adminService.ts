@@ -322,6 +322,12 @@ export const adminService = {
     return request<void>(`/admin/users/${userId}/unlock`, { method: "POST" });
   },
 
+  /** An administrator vouches that the address is the person's own (or takes that back). */
+  async setEmailVerified(userId: ID, verified: boolean): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 300);
+    return request<void>(`/admin/users/${userId}/email-verified`, { method: "PUT", body: { verified } });
+  },
+
   /** Turns off their two-factor sign-in (a lost phone) and ends their sessions. */
   async resetTwoFactor(userId: ID): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 300);

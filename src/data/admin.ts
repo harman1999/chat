@@ -133,6 +133,7 @@ function generateDirectory(): AdminUser[] {
     twoFactorEnabled: index % 2 === 0,
     passkeyOnly: false,
     locked: false,
+    emailUnverified: false,
   }));
 
   const generated: AdminUser[] = Array.from({ length: 48 }, (_, index) => {
@@ -168,6 +169,7 @@ function generateDirectory(): AdminUser[] {
       twoFactorEnabled: index % 3 === 0,
       passkeyOnly: false,
       locked: false,
+      emailUnverified: false,
     };
   });
 

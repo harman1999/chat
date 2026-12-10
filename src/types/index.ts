@@ -374,6 +374,8 @@ export interface AdminUser extends User {
   passkeyOnly: boolean;
   /** Locked out by too many failed sign-ins right now. */
   locked: boolean;
+  /** The address was typed or changed by the person and not yet confirmed by an administrator, so single sign-on and the directory will not link to it. */
+  emailUnverified: boolean;
 }
 
 export interface Permission {

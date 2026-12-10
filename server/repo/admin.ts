@@ -88,6 +88,7 @@ export const adminRepo = {
         member_role_id: string | null;
         two_factor: boolean;
         passkey_only: boolean;
+        email_unverified: boolean;
       }
     >(
       `SELECT ${USER_COLUMNS}, u.account_status, u.role_id, u.last_sign_in_at, u.passkey_only,
@@ -113,6 +114,7 @@ export const adminRepo = {
       messageCount: Number(row.message_count),
       twoFactorEnabled: row.two_factor,
       passkeyOnly: row.passkey_only,
+      emailUnverified: row.email_unverified,
     }));
   },
 

@@ -128,6 +128,18 @@ export function UsersAdmin() {
     }
   };
 
+  const setEmailVerified = async (row: AdminUser, verified: boolean) => {
+    try {
+      await adminService.setEmailVerified(row.id, verified);
+      await usersQuery.refetch();
+      toast.success(verified ? "Address confirmed" : "Address marked unconfirmed", {
+        description: verified ? `Single sign-on and the directory may now link ${row.displayName}'s sign-in.` : `${row.displayName} will not be linked to a provider until it is confirmed.`,
+      });
+    } catch (error) {
+      toast.error("Could not change the address check", { description: isApiError(error) ? error.message : undefined });
+    }
+  };
+
   const askToSetPasskeyOnly = (row: AdminUser) =>
     setConfirm({
       title: row.passkeyOnly ? `Let ${row.displayName} sign in with a password again?` : `Make ${row.displayName}'s account passkey only?`,
@@ -235,6 +247,11 @@ export function UsersAdmin() {
               Passkey only
             </Badge>
           )}
+          {row.emailUnverified && (
+            <Badge variant="warning" size="sm" title="The address was typed or changed by the person and has not been confirmed. Single sign-on and the directory will not link to this account.">
+              Address unconfirmed
+            </Badge>
+          )}
           {row.locked && (
             <Badge variant="danger" size="sm" title="Locked after too many failed sign-ins">
               Locked
@@ -326,6 +343,12 @@ export function UsersAdmin() {
               <DropdownMenuItem onSelect={() => void unlock(row)}>
                 <LockOpen />
                 Unlock account
+              </DropdownMenuItem>
+            )}
+            {row.emailUnverified && (
+              <DropdownMenuItem disabled={row.id === currentUserId} onSelect={() => void setEmailVerified(row, true)}>
+                <ShieldCheck />
+                Confirm email address
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onSelect={() => askToSetPasskeyOnly(row)}>
