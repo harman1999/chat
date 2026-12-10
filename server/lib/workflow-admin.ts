@@ -1,6 +1,7 @@
 import { query, queryOne } from "../db/client";
 import { channelsRepo } from "../repo/channels";
-import { hasChannel, MAX_ACTIONS, validTime, validTimeZone, type Action, type Condition, type Trigger } from "./workflows";
+import { assertSafeUrl, OutboundError } from "./outbound";
+import { hasChannel, hasStepChannel, isHiddenUrl, MAX_ACTIONS, validTime, validTimeZone, type Action, type Condition, type Trigger } from "./workflows";
 
 /**
  * What is wrong with a workflow, in words for an administrator, or null. Every channel it names must be a
@@ -54,11 +55,35 @@ export async function workflowProblem(workspaceId: string, userId: string, trigg
   for (const [list, prefix] of [[actions, "Step"], [elseActions, "Otherwise, step"]] as const) {
     for (const [index, action] of list.entries()) {
       const label = `${prefix} ${index + 1}`;
+      if (!hasStepChannel(action)) {
+        // An address outside. One still hidden here means it was not carried over: it has to be typed again.
+        if (isHiddenUrl(action.url)) return `${label}: type the web address again (it is not shown once saved).`;
+        try {
+          const url = await assertSafeUrl(action.url);
+          if (url.search.length > 0 && /\{\{/.test(url.search)) return `${label}: the web address cannot contain {{…}}.`;
+        } catch (error) {
+          return `${label}: ${error instanceof OutboundError ? error.message : "that web address cannot be used"}.`;
+        }
+        continue;
+      }
       const problem = (await channelProblem(action.channelId, label)) ?? (action.type === "create_card" ? await columnProblem(action.channelId, action.columnId, label) : null);
       if (problem) return problem;
     }
   }
   return null;
+}
+
+/** For the audit log: which outside services a workflow sends to (the host only, never the whole address). */
+export function callsOf(actions: Action[]): string {
+  const hosts = actions.flatMap((action) => {
+    if (action.type !== "call_url") return [];
+    try {
+      return [new URL(action.url).host];
+    } catch {
+      return [];
+    }
+  });
+  return hosts.length ? ` (sends to ${[...new Set(hosts)].join(", ")})` : "";
 }
 
 export async function recentRuns(workflowId: string) {

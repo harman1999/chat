@@ -208,5 +208,37 @@ test.describe("schedule, webhook and otherwise", () => {
     await list.getByRole("button", { name: "Remove" }).last().click();
     watch.expectNone();
   });
-});
 
+  test("a step can send to a web address outside: it is hidden once saved, and editing keeps it", async ({ browser }) => {
+    const admin = await makePerson("admin");
+    const { page, watch } = await newPerson(browser);
+    await signInUi(page, admin.email, admin.password);
+    await page.goto("/admin/system");
+
+    const name = unique("Outside");
+    await page.locator("#wf-name").fill(name);
+    await page.getByLabel("In channel").selectOption({ index: 1 });
+    await page.getByLabel("Word or phrase").fill("e2e-outside");
+    await page.getByLabel("Step 1 does").selectOption("call_url");
+    await expect(page.getByLabel("Step 1 channel")).toHaveCount(0); // a web call has no channel
+    const save = page.getByRole("button", { name: "Save workflow" });
+    await page.getByLabel("Step 1 message").fill("{{user}}: {{text}}");
+    await expect(save).toBeDisabled(); // no address yet
+    await page.getByLabel("Step 1 web address").fill("http://127.0.0.1:9/hook-secret-xyz");
+    await save.click();
+
+    const list = page.getByRole("list", { name: "Workflows" });
+    await expect(list.getByText(name)).toBeVisible();
+    await expect(list).toContainText("send to 127.0.0.1:9");
+    expect(await page.content()).not.toContain("hook-secret-xyz");
+
+    await list.getByRole("button", { name: "Edit" }).last().click();
+    await expect(page.getByLabel("Step 1 web address")).toHaveValue("http://127.0.0.1:9/(hidden)");
+    await page.getByLabel("Step 1 message").fill("changed {{text}}");
+    await page.getByRole("button", { name: "Update workflow" }).click();
+    await expect(page.getByText("Workflow saved")).toBeVisible();
+    await expect(list).toContainText("send to 127.0.0.1:9");
+    await list.getByRole("button", { name: "Remove" }).last().click();
+    watch.expectNone();
+  });
+});

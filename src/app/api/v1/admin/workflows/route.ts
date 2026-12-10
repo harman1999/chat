@@ -5,8 +5,8 @@ import { handler, json, parseBody, problem } from "@server/lib/http";
 import { requirePermission } from "@server/lib/permissions";
 import { workflowSchema } from "@server/lib/schemas";
 import { requireUserSession } from "@server/lib/session";
-import { workflowProblem } from "@server/lib/workflow-admin";
-import { MAX_WORKFLOWS } from "@server/lib/workflows";
+import { callsOf, workflowProblem } from "@server/lib/workflow-admin";
+import { hideUrls, MAX_WORKFLOWS, type Action } from "@server/lib/workflows";
 import { env } from "@server/env";
 import { generateSecret } from "@server/lib/secrets";
 
@@ -24,7 +24,9 @@ export const GET = handler(async () => {
       WHERE w.workspace_id = $1 ORDER BY w.created_at`,
     [workspaceId],
   );
-  return json({ items, max: MAX_WORKFLOWS });
+  // A web address a step calls is the credential for most services, so it is not given back (see hideUrl).
+  const shown = (items as { actions: Action[]; elseActions: Action[] }[]).map((workflow) => ({ ...workflow, actions: hideUrls(workflow.actions), elseActions: hideUrls(workflow.elseActions ?? []) }));
+  return json({ items: shown, max: MAX_WORKFLOWS });
 });
 
 /** Makes a workflow. Its actions are done as you, so they can only reach channels you are in. */
@@ -41,6 +43,6 @@ export const POST = handler(async (request: Request) => {
   const secret = input.trigger.type === "webhook" ? generateSecret("wfh") : null;
   await query(`INSERT INTO workflows (id, workspace_id, name, enabled, trigger, conditions, actions, else_actions, created_by, webhook_hash, webhook_prefix) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,$9,$10,$11)`,
     [id, workspaceId, input.name, input.enabled, JSON.stringify(input.trigger), JSON.stringify(input.conditions), JSON.stringify(input.actions), JSON.stringify(input.elseActions), user.id, secret?.hash ?? null, secret?.prefix ?? null]);
-  await audit({ actorId: user.id, action: "workflow.created", category: "system", severity: "warning", target: `${input.name}${secret ? " (webhook)" : ""}`, request });
+  await audit({ actorId: user.id, action: "workflow.created", category: "system", severity: "warning", target: `${input.name}${secret ? " (webhook)" : ""}${callsOf([...input.actions, ...input.elseActions])}`, request });
   return json({ id, ...(secret ? { webhookUrl: `${env.publicUrl}/api/v1/hooks/workflow/${secret.plaintext}` } : {}) }, { status: 201 });
 });

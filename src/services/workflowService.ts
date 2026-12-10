@@ -14,7 +14,11 @@ export type WorkflowCondition =
   | { type: "text_excludes"; value: string }
   | { type: "person_is"; userId: ID }
   | { type: "person_is_not"; userId: ID };
-export type WorkflowAction = { type: "post_message"; channelId: ID; text: string } | { type: "create_card"; channelId: ID; columnId: ID; title: string };
+export type WorkflowAction =
+  | { type: "post_message"; channelId: ID; text: string }
+  | { type: "create_card"; channelId: ID; columnId: ID; title: string }
+  /** Sends the text as JSON to an address outside. Once saved the address comes back hidden (`https://host/(hidden)`); sending that back unchanged keeps it. */
+  | { type: "call_url"; url: string; text: string };
 
 export interface Workflow {
   id: ID;

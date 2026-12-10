@@ -4,6 +4,7 @@ import { announceBoardChange } from "./board-notify";
 import { postMessage } from "./post-message";
 import { conditionsHold, dayIn, matches, MAX_RUNS_PER_MINUTE, render, type Action, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
 import { hashSecret } from "./secrets";
+import { safeFetch } from "./outbound";
 import { boardsRepo } from "../repo/boards";
 import { channelsRepo } from "../repo/channels";
 import { usersRepo } from "../repo/users";
@@ -17,6 +18,33 @@ const KEEP_RUNS = 50;
 async function record(workflowId: string, status: "ok" | "failed" | "skipped", detail: string) {
   await query(`INSERT INTO workflow_runs (id, workflow_id, status, detail) VALUES ($1,$2,$3,$4)`, [`wr_${randomUUID()}`, workflowId, status, detail.slice(0, 300)]);
   await query(`DELETE FROM workflow_runs WHERE workflow_id = $1 AND id NOT IN (SELECT id FROM workflow_runs WHERE workflow_id = $1 ORDER BY ran_at DESC, id LIMIT $2)`, [workflowId, KEEP_RUNS]);
+}
+
+/**
+ * Sends the step's text, as JSON, to an address outside. Only ever through `safeFetch` (public addresses only, checked at the moment
+ * of connecting; no redirects; a short wait; a small answer), and the address itself is never put in a message or an error.
+ */
+async function callUrl(workflow: Row, action: Extract<Action, { type: "call_url" }>, event: WorkflowEvent, where: string): Promise<void> {
+  const text = render(action.text, event).trim();
+  if (!text) throw new Error(`${where}: the message came out empty.`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const response = await safeFetch(action.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "user-agent": "Helix-Workflows/1.0", "x-helix-workflow": workflow.id },
+      body: JSON.stringify({ text, content: text, workflow: workflow.name }),
+      signal: controller.signal,
+      maxBytes: 16 * 1024,
+    });
+    if (response.status < 200 || response.status >= 300) throw new Error(`${where}: the service answered ${response.status}.`);
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith(where)) throw error;
+    const reason = error instanceof Error && error.name === "AbortError" ? "it did not answer in time" : error instanceof Error ? error.message.replace(/https?:\/\/\S+/g, "the address") : "it failed";
+    throw new Error(`${where}: could not reach the service (${reason}).`);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Does what the workflow's actions say, as the person who made it. Throws with a reason on the first one that cannot be done. */
@@ -33,6 +61,10 @@ async function perform(workflow: Row, event: WorkflowEvent, steps: Action[]): Pr
 
   for (const [index, action] of steps.entries()) {
     const where = `Step ${index + 1}`;
+    if (action.type === "call_url") {
+      await callUrl(workflow, action, event, where);
+      continue;
+    }
     if (!(await channelsRepo.isMember(action.channelId, creatorId))) throw new Error(`${where}: ${creator.displayName} is not in that channel.`);
     if (action.type === "post_message") {
       const text = render(action.text, event).trim();

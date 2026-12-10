@@ -569,6 +569,8 @@ const workflowConditions = z
 const workflowAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("post_message"), channelId: wfId, text: z.string().trim().min(1).max(2000) }),
   z.object({ type: z.literal("create_card"), channelId: wfId, columnId: wfId, title: z.string().trim().min(1).max(200) }),
+  // An address outside; checked (and kept hidden afterwards) by the workflow routes.
+  z.object({ type: z.literal("call_url"), url: z.string().trim().min(1).max(600), text: z.string().trim().min(1).max(2000) }),
 ]);
 const workflowActions = z.array(workflowAction).min(1).max(5);
 /** "Otherwise": steps for when the trigger fired but the "only if" did not hold (none: do nothing). */

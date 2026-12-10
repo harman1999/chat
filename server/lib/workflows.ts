@@ -27,7 +27,37 @@ export type Condition =
 
 export type Action =
   | { type: "post_message"; channelId: string; text: string }
-  | { type: "create_card"; channelId: string; columnId: string; title: string };
+  | { type: "create_card"; channelId: string; columnId: string; title: string }
+  /** Sends `text` (filled in) as JSON to a web address outside: `{"text": …, "content": …}`, which Slack, Discord and Teams accept. */
+  | { type: "call_url"; url: string; text: string };
+
+/** The steps that reach a channel of this workspace (a web call does not). */
+export const hasStepChannel = (action: Action): action is Exclude<Action, { type: "call_url" }> => action.type !== "call_url";
+
+/** What the list shows in place of a step's address: the address is the credential for most services, so it is not given back. */
+const HIDDEN = "/(hidden)";
+export function hideUrl(url: string): string {
+  try {
+    return `${new URL(url).origin}${HIDDEN}`;
+  } catch {
+    return `https://invalid${HIDDEN}`;
+  }
+}
+export const isHiddenUrl = (url: string) => url.endsWith(HIDDEN);
+
+/**
+ * Puts back the real address of a step the form sent back still hidden (a change that did not touch its address): the same
+ * place in the list, still a web call, and the hidden form matches. Anything else hidden is left as it is, and refused later.
+ */
+export function restoreUrls(existing: Action[], incoming: Action[]): Action[] {
+  return incoming.map((action, index) => {
+    const before = existing[index];
+    return action.type === "call_url" && isHiddenUrl(action.url) && before?.type === "call_url" && hideUrl(before.url) === action.url ? { ...action, url: before.url } : action;
+  });
+}
+
+/** The same steps with web addresses hidden, for listing. */
+export const hideUrls = (actions: Action[]): Action[] => actions.map((action) => (action.type === "call_url" ? { ...action, url: hideUrl(action.url) } : action));
 
 export type WorkflowEvent =
   | { kind: "message"; workspaceId: string; channelId: string; channelName: string; text: string; userName: string; userId: string }

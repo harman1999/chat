@@ -4,8 +4,8 @@ import { handler, json, noContent, parseBody, problem } from "@server/lib/http";
 import { requirePermission } from "@server/lib/permissions";
 import { workflowPatchSchema } from "@server/lib/schemas";
 import { requireUserSession } from "@server/lib/session";
-import { recentRuns, workflowProblem } from "@server/lib/workflow-admin";
-import type { Action, Condition, Trigger } from "@server/lib/workflows";
+import { callsOf, recentRuns, workflowProblem } from "@server/lib/workflow-admin";
+import { restoreUrls, type Action, type Condition, type Trigger } from "@server/lib/workflows";
 import { env } from "@server/env";
 import { generateSecret } from "@server/lib/secrets";
 
@@ -42,9 +42,12 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
   const existing = await own(workspaceId, id);
   if (!existing) return problem(404, "not_found", "Not found");
 
+  // A step whose address came back still hidden (the form did not touch it) keeps the address it had.
+  const newActions = body.actions ? restoreUrls(existing.actions, body.actions) : undefined;
+  const newElse = body.elseActions ? restoreUrls(existing.else_actions ?? [], body.elseActions) : undefined;
   const changesWhatItDoes = body.trigger !== undefined || body.actions !== undefined || body.conditions !== undefined || body.elseActions !== undefined;
   if (changesWhatItDoes) {
-    const bad = await workflowProblem(workspaceId, user.id, body.trigger ?? existing.trigger, body.actions ?? existing.actions, body.conditions ?? existing.conditions ?? [], body.elseActions ?? existing.else_actions ?? []);
+    const bad = await workflowProblem(workspaceId, user.id, body.trigger ?? existing.trigger, newActions ?? existing.actions, body.conditions ?? existing.conditions ?? [], newElse ?? existing.else_actions ?? []);
     if (bad) return problem(422, "invalid_workflow", bad);
   }
   // The webhook address: made when the trigger becomes a webhook (and none exists), dropped when it stops being one.
@@ -62,7 +65,7 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
             webhook_hash = CASE WHEN $12 THEN NULL WHEN $13::text IS NOT NULL THEN $13 ELSE webhook_hash END,
             webhook_prefix = CASE WHEN $12 THEN NULL WHEN $14::text IS NOT NULL THEN $14 ELSE webhook_prefix END
       WHERE id = $1 AND workspace_id = $2`,
-    [id, workspaceId, body.name ?? null, body.enabled ?? null, body.trigger ? JSON.stringify(body.trigger) : null, body.actions ? JSON.stringify(body.actions) : null, changesWhatItDoes, user.id, body.conditions ? JSON.stringify(body.conditions) : null, body.elseActions ? JSON.stringify(body.elseActions) : null, rescheduled, dropHook, secret?.hash ?? null, secret?.prefix ?? null],
+    [id, workspaceId, body.name ?? null, body.enabled ?? null, body.trigger ? JSON.stringify(body.trigger) : null, newActions ? JSON.stringify(newActions) : null, changesWhatItDoes, user.id, body.conditions ? JSON.stringify(body.conditions) : null, newElse ? JSON.stringify(newElse) : null, rescheduled, dropHook, secret?.hash ?? null, secret?.prefix ?? null],
   );
   const handedOver = changesWhatItDoes && existing.created_by !== user.id;
   await audit({
@@ -70,7 +73,7 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
     action: "workflow.updated",
     category: "system",
     severity: changesWhatItDoes ? "warning" : "info",
-    target: `${existing.name}${body.name ? ` → ${body.name}` : ""}${body.enabled === undefined ? "" : body.enabled ? " (on)" : " (off)"}${changesWhatItDoes ? " (trigger or steps changed)" : ""}${handedOver ? ` (now runs as the editor; before: ${existing.created_by ?? "nobody"})` : ""}`,
+    target: `${existing.name}${body.name ? ` → ${body.name}` : ""}${body.enabled === undefined ? "" : body.enabled ? " (on)" : " (off)"}${changesWhatItDoes ? " (trigger or steps changed)" : ""}${callsOf([...(newActions ?? []), ...(newElse ?? [])])}${handedOver ? ` (now runs as the editor; before: ${existing.created_by ?? "nobody"})` : ""}`,
     request,
   });
   if (secret) return json({ webhookUrl: `${env.publicUrl}/api/v1/hooks/workflow/${secret.plaintext}` });

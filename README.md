@@ -1599,7 +1599,18 @@ Administration → System → **Workflows**: "when this happens in a channel, do
 - **Only if** (up to 3, all of which must hold; none means every time): *the text contains* / *does not contain* a word or phrase, *it was done by* /
   *was not done by* a chosen person. "The text" is the message, the message that was reacted to, or the card's title (a join has no text, so text
   conditions are refused there); "done by" is whoever wrote, reacted, moved the card or joined.
-- **Then** (1 to 5 steps, in order): post a message in a channel, or add a card to a channel's board column. Text can use `{{user}}` (who sent the message, reacted, moved the card or joined), `{{channel}}`, `{{text}}` (the message, or the message reacted to, up to 300 characters), `{{card}}`, `{{column}}`, `{{emoji}}` (the reaction) and `{{date}}` (for a schedule or a webhook). What is filled in is never searched for more placeholders.
+- **Then** (1 to 5 steps, in order): post a message in a channel, add a card to a channel's board column, or **send to a web address outside** (see below). Text can use `{{user}}` (who sent the message, reacted, moved the card or joined), `{{channel}}`, `{{text}}` (the message, or the message reacted to, up to 300 characters), `{{card}}`, `{{column}}`, `{{emoji}}` (the reaction) and `{{date}}` (for a schedule or a webhook). What is filled in is never searched for more placeholders.
+- **Sending to an outside service:** a step gives a web address and a text (the same `{{…}}` fields). The text is POSTed as JSON,
+  `{"text": …, "content": …, "workflow": its name}`, which Slack, Discord and Microsoft Teams incoming webhooks accept (Zapier, n8n and your own
+  code can read it too), with the header `X-Helix-Workflow: <id>`. It is **only for public addresses**: the same guarded fetch as outgoing webhooks
+  (every address a name resolves to is checked, at the moment of connecting; no redirects; 8 seconds; the answer is capped), refused when saving and
+  again when running; `OUTBOUND_ALLOW_PRIVATE` is the one switch that allows private ones. Any answer other than 2xx is a failed run (its history
+  says "the service answered 500", never the address). **The address is the key to that service**, so after saving it is not given back by the
+  API or the form (the list shows `https://host/(hidden)`); changing something else about the workflow keeps it, and changing it means typing it again.
+  The audit log names only the host. The address itself cannot contain `{{…}}`. A workflow's web call cannot start another workflow
+  (`/hooks/workflow/…` refuses a request that carries `X-Helix-Workflow`), so two workflows cannot call each other in a loop. **What the text
+  contains leaves this workspace**, including from private channels the person who saved it is in: it is an administrator's decision, and the
+  audit entry says where it goes. There is no signature and no custom header or login yet.
 - **Who does it:** the person who saved the workflow. Steps can only reach channels that person is in (checked when saving, and again each time it runs), the channels must be public or private channels (not direct messages), and a card's column must be on that channel's board. If that person is deactivated or has left a channel, the run is recorded as failed, with the reason, and nothing after the failing step is done.
 - **Safety:** what a workflow posts or adds never starts another workflow, so there are no loops. One workflow runs at most 30 times a minute; after that runs are skipped (once noted in its history). Posted messages go through the same checks as any message, including data-loss rules and archived channels.
 - **Changing one:** **Edit** on a workflow loads it into the form (the trigger can become a different kind, steps can be added and removed);
@@ -1617,10 +1628,10 @@ Administration → System → **Workflows**: "when this happens in a channel, do
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/admin/workflows` | The workflows, each with how its last run went |
-| `POST /api/v1/admin/workflows` `{name, trigger, conditions?, actions, elseActions?, enabled?}` | Make one (triggers `message_keyword` / `card_moved` / `member_joined` / `reaction_added` / `schedule` / `webhook` — a webhook answers with its one-time `webhookUrl`; conditions `text_contains` / `text_excludes` / `person_is` / `person_is_not`, actions `post_message` / `create_card`) |
+| `POST /api/v1/admin/workflows` `{name, trigger, conditions?, actions, elseActions?, enabled?}` (an action may be `{type: "call_url", url, text}`; `GET` hides its `url`) | Make one (triggers `message_keyword` / `card_moved` / `member_joined` / `reaction_added` / `schedule` / `webhook` — a webhook answers with its one-time `webhookUrl`; conditions `text_contains` / `text_excludes` / `person_is` / `person_is_not`, actions `post_message` / `create_card`) |
 | `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; change any of `name`, `enabled`, `trigger`, `conditions`, `actions`, `elseActions` (each replaced whole); delete. `POST /api/v1/admin/workflows/{id}/webhook` makes a new address for a webhook one |
 
-Not included: more than one level of branching (a single "otherwise"), conditions beyond text and person, schedules more often than hourly, and steps that call outside services.
+Not included: more than one level of branching (a single "otherwise"), conditions beyond text and person, schedules more often than hourly, and steps that need a login or a signature on the outside call.
 
 ## Calls, huddles and screen sharing
 

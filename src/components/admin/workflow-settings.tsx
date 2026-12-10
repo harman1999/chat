@@ -52,16 +52,31 @@ function StepsEditor({ label, prefix, steps, setSteps, min, channels }: { label:
               {steps.length > min && <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${n.toLowerCase()}`} onClick={() => setSteps((all) => all.filter((_, i) => i !== index))}><X /></Button>}
             </div>
             <SettingSelect aria-label={`${n} does`} value={action.type}
-              onChange={(event) => set(index, event.target.value === "post_message" ? { type: "post_message", channelId: action.channelId, text: "" } : { type: "create_card", channelId: action.channelId, columnId: "", title: "" })}>
+              onChange={(event) => {
+                const channelId = action.type === "call_url" ? "" : action.channelId;
+                set(index, event.target.value === "post_message" ? { type: "post_message", channelId, text: "" } : event.target.value === "call_url" ? { type: "call_url", url: "", text: "" } : { type: "create_card", channelId, columnId: "", title: "" });
+              }}>
               <option value="post_message">Post a message</option>
               <option value="create_card">Add a card to a board</option>
+              <option value="call_url">Send to a web address outside (Slack, Discord, Teams…)</option>
             </SettingSelect>
-            <SettingSelect aria-label={`${n} channel`} value={action.channelId}
-              onChange={(event) => set(index, action.type === "create_card" ? { ...action, channelId: event.target.value, columnId: "" } : { ...action, channelId: event.target.value })}>
-              <option value="">In which channel…</option>
-              {channels?.map((channel) => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}
-            </SettingSelect>
-            {action.type === "post_message" ? (
+            {action.type !== "call_url" && (
+              <SettingSelect aria-label={`${n} channel`} value={action.channelId}
+                onChange={(event) => set(index, action.type === "create_card" ? { ...action, channelId: event.target.value, columnId: "" } : { ...action, channelId: event.target.value })}>
+                <option value="">In which channel…</option>
+                {channels?.map((channel) => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}
+              </SettingSelect>
+            )}
+            {action.type === "call_url" ? (
+              <>
+                <Input aria-label={`${n} web address`} value={action.url} maxLength={600} autoComplete="off" spellCheck={false} placeholder="https://hooks.slack.com/services/…" onChange={(event) => set(index, { ...action, url: event.target.value })} />
+                <Input aria-label={`${n} message`} value={action.text} maxLength={2000} placeholder="Text to send, e.g. {{user}} said: {{text}}" onChange={(event) => set(index, { ...action, text: event.target.value })} />
+                <p className="text-xs text-fg-muted">
+                  Sent as JSON ({`{"text": …, "content": …}`}), which Slack, Discord and Teams accept. The address is the key to that service, so it is hidden once saved
+                  (leave it as shown to keep it). Only public addresses work; what you send leaves this workspace.
+                </p>
+              </>
+            ) : action.type === "post_message" ? (
               <Input aria-label={`${n} message`} value={action.text} maxLength={2000} placeholder="Message, e.g. {{user}} finished {{card}}" onChange={(event) => set(index, { ...action, text: event.target.value })} />
             ) : (
               <>
@@ -112,7 +127,7 @@ export function WorkflowSettings() {
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin-workflows"] });
   const fail = (title: string) => (error: unknown) => toast.error(title, { description: isApiError(error) ? error.message : undefined });
-  const actionReady = (action: WorkflowAction) => Boolean(action.channelId) && (action.type === "post_message" ? action.text.trim() : action.columnId && action.title.trim());
+  const actionReady = (action: WorkflowAction) => (action.type === "call_url" ? Boolean(action.url.trim() && action.text.trim()) : Boolean(action.channelId) && (action.type === "post_message" ? action.text.trim() : action.columnId && action.title.trim()));
   const hasChannel = kind !== "schedule" && kind !== "webhook";
   const triggerReady = (hasChannel ? Boolean(triggerChannel) : true) && (kind === "message_keyword" ? Boolean(keyword.trim()) : kind === "card_moved" ? Boolean(triggerColumn) : kind === "schedule" ? /^([01]\d|2[0-3]):[0-5]\d$/.test(time) && Boolean(timeZone) : true);
   const conditionReady = (condition: WorkflowCondition) => (condition.type === "person_is" || condition.type === "person_is_not" ? Boolean(condition.userId) : Boolean(condition.value.trim()));
@@ -151,8 +166,9 @@ export function WorkflowSettings() {
         : kind === "webhook" ? { type: kind }
         : { type: kind, channelId: triggerChannel, ...(triggerEmoji.trim() ? { emoji: triggerEmoji.trim() } : {}) };
       const only = conditions.map((condition) => (condition.type === "text_contains" || condition.type === "text_excludes" ? { ...condition, value: condition.value.trim() } : condition));
-      const steps = actions.map((action) => (action.type === "post_message" ? { ...action, text: action.text.trim() } : { ...action, title: action.title.trim() }));
-      const otherwise = conditions.length > 0 ? elseActions.map((action) => (action.type === "post_message" ? { ...action, text: action.text.trim() } : { ...action, title: action.title.trim() })) : [];
+      const tidy = (action: WorkflowAction): WorkflowAction => (action.type === "create_card" ? { ...action, title: action.title.trim() } : action.type === "call_url" ? { ...action, url: action.url.trim(), text: action.text.trim() } : { ...action, text: action.text.trim() });
+      const steps = actions.map(tidy);
+      const otherwise = conditions.length > 0 ? elseActions.map(tidy) : [];
       const made = editingId
         ? await workflowService.update(editingId, { name: name.trim(), trigger, conditions: only, actions: steps, elseActions: otherwise })
         : await workflowService.create({ name: name.trim(), trigger, conditions: only, actions: steps, elseActions: otherwise });
@@ -182,7 +198,7 @@ export function WorkflowSettings() {
       const who = (id: string) => people?.find((person) => person.id === id)?.displayName ?? "someone";
       return condition.type === "text_contains" ? `the text has “${condition.value}”` : condition.type === "text_excludes" ? `the text does not have “${condition.value}”` : condition.type === "person_is" ? `it is ${who(condition.userId)}` : `it is not ${who(condition.userId)}`;
     });
-    return `When ${when}${only.length ? `, and only if ${only.join(" and ")}` : ""}: ${workflow.actions.map((action) => (action.type === "post_message" ? `post in ${channelName(action.channelId)}` : `add a card in ${channelName(action.channelId)}`)).join(", then ")}.`;
+    return `When ${when}${only.length ? `, and only if ${only.join(" and ")}` : ""}: ${workflow.actions.map((action) => (action.type === "call_url" ? `send to ${action.url.replace(/^https?:\/\//, "").replace(/\/\(hidden\)$/, "")}` : action.type === "post_message" ? `post in ${channelName(action.channelId)}` : `add a card in ${channelName(action.channelId)}`)).join(", then ")}.`;
   };
 
   return (

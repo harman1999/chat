@@ -1,3 +1,4 @@
+import { createServer, type IncomingMessage, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { api, clearPasswordLimits, createUser, db, newIp, owner, unique, type Client, type TestUser } from "./helpers";
 
@@ -491,6 +492,117 @@ describe("workflows", () => {
     const again = await boss.patch(`/admin/workflows/${wf.data.id}`, { trigger: { type: "webhook" } });
     expect(again.status).toBe(200);
     expect(again.data.webhookUrl).toMatch(/hlx_wfh_/);
+  });
+
+  describe("a step that calls a web address outside", () => {
+    // A stand-in for the outside service: records what it was sent, and answers with whatever status it is told to.
+    let service: Server;
+    let base = "";
+    let status = 200;
+    const received: { path: string; body: { text?: string; content?: string; workflow?: string }; workflowHeader: string | undefined; agent: string | undefined }[] = [];
+    beforeAll(async () => {
+      service = createServer((request: IncomingMessage, response) => {
+        const chunks: Buffer[] = [];
+        request.on("data", (chunk) => chunks.push(chunk));
+        request.on("end", () => {
+          received.push({ path: request.url ?? "", body: JSON.parse(Buffer.concat(chunks).toString() || "{}"), workflowHeader: request.headers["x-helix-workflow"] as string | undefined, agent: request.headers["user-agent"] });
+          if (status === 302) response.writeHead(302, { location: "http://127.0.0.1:1/elsewhere" });
+          else response.writeHead(status);
+          response.end("ok");
+        });
+      });
+      await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
+      base = `http://127.0.0.1:${(service.address() as { port: number }).port}`;
+    });
+    afterAll(() => new Promise<void>((resolve) => service.close(() => resolve())));
+
+    const hookPath = "/services/T000/B000/secret-token-value";
+    const call = (text: string, url = `${base}${hookPath}`) => ({ type: "call_url", url, text });
+
+    it("sends the filled-in text as JSON, is run by the workflow, and keeps the address hidden afterwards", async () => {
+      status = 200;
+      const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "outsideping" }, actions: [call("{{user}} said: {{text}}")] });
+      expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+      const before = received.length;
+      await memberClient.post(`/channels/${channel}/messages`, { body: "outsideping hello" });
+      await until(async () => received.length > before, "the call");
+      const got = received[received.length - 1];
+      expect(got.path).toBe(hookPath);
+      expect(got.body.text).toBe(`${member.name} said: outsideping hello`);
+      expect(got.body.content).toBe(got.body.text);
+      expect(got.workflowHeader).toBe(wf.data.id);
+      expect(got.agent).toBe("Helix-Workflows/1.0");
+      await until(async () => (await runs(wf.data.id)).length === 1, "the history");
+      expect((await runs(wf.data.id))[0].status).toBe("ok");
+
+      // the list says where it goes, never the whole address
+      const listed = ((await boss.get("/admin/workflows")).data.items as { id: string; actions: { url: string }[] }[]).find((w) => w.id === wf.data.id)!;
+      expect(listed.actions[0].url).toBe(`${base}/(hidden)`);
+      expect(JSON.stringify((await boss.get("/admin/workflows")).data)).not.toContain("secret-token-value");
+      // nor the log of changes
+      const audit = await db().query(`SELECT target FROM audit_log WHERE action = 'workflow.created' ORDER BY created_at DESC LIMIT 1`);
+      expect(audit.rows[0].target).toContain("sends to 127.0.0.1");
+      expect(audit.rows[0].target).not.toContain("secret-token-value");
+    });
+
+    it("keeps the hidden address through a change that does not touch it — and refuses one that cannot be matched", async () => {
+      status = 200;
+      const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "keepaddr" }, actions: [call("one {{text}}")] });
+      const hidden = `${base}/(hidden)`;
+      // the form sends back what it was shown, with new text
+      expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [{ type: "call_url", url: hidden, text: "two {{text}}" }] })).status).toBe(204);
+      const before = received.length;
+      await memberClient.post(`/channels/${channel}/messages`, { body: "keepaddr now" });
+      await until(async () => received.length > before, "the call");
+      expect(received[received.length - 1].path).toBe(hookPath); // still the real address
+      expect(received[received.length - 1].body.text).toBe("two keepaddr now");
+      // a hidden address that matches nothing already saved (another host, or another place in the list) is not guessed at
+      const wrongHost = await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [{ type: "call_url", url: "https://other.example.com/(hidden)", text: "x" }] });
+      expect([wrongHost.status, wrongHost.data.code]).toEqual([422, "invalid_workflow"]);
+      const moved = await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [{ type: "post_message", channelId: side, text: "x" }, { type: "call_url", url: hidden, text: "x" }] });
+      expect(moved.status).toBe(422);
+      expect((await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "k" }, actions: [call("x", hidden)] })).status).toBe(422); // new, so nothing to restore
+    });
+
+    it("records a failure without the address in it: an error answer, a redirect (never followed), nothing listening", async () => {
+      const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "failping" }, actions: [call("{{text}}")] });
+      status = 500;
+      await memberClient.post(`/channels/${channel}/messages`, { body: "failping 1" });
+      await until(async () => (await runs(wf.data.id)).length === 1, "the first failure");
+      expect((await runs(wf.data.id))[0]).toMatchObject({ status: "failed", detail: "Step 1: the service answered 500." });
+      status = 302;
+      await memberClient.post(`/channels/${channel}/messages`, { body: "failping 2" });
+      await until(async () => (await runs(wf.data.id)).length === 2, "the redirect");
+      expect((await runs(wf.data.id))[0].detail).toBe("Step 1: the service answered 302.");
+      // nothing listening: the reason, but not the address
+      await db().query(`UPDATE workflows SET actions = jsonb_set(actions, '{0,url}', '"http://127.0.0.1:9/secret-token-value"') WHERE id = $1`, [wf.data.id]);
+      await memberClient.post(`/channels/${channel}/messages`, { body: "failping 3" });
+      await until(async () => (await runs(wf.data.id)).length === 3, "the refused connection");
+      const detail = (await runs(wf.data.id))[0].detail;
+      expect(detail).toMatch(/^Step 1: could not reach the service/);
+      expect(detail).not.toContain("secret-token-value");
+      expect(detail).not.toContain("127.0.0.1:9/");
+      status = 200;
+    });
+
+    it("refuses, when saved, addresses that cannot be used", async () => {
+      const keyword = { type: "message_keyword", channelId: channel, keyword: "k" };
+      for (const url of ["ftp://example.com/x", "not a url", "http://user:pass@example.com/x", "https://no-such-host.invalid/x"]) {
+        const made = await make({ trigger: keyword, actions: [call("x", url)] });
+        expect([url, made.status]).toEqual([url, 422]);
+      }
+      expect((await make({ trigger: keyword, actions: [call("x", `${base}/x?token={{text}}`)] })).status).toBe(422); // no templates in the address
+      expect((await make({ trigger: keyword, actions: [{ type: "call_url", url: `${base}/x`, text: "" }] })).status).toBe(400);
+      // works as an otherwise step, too
+      expect((await make({ trigger: keyword, conditions: [{ type: "text_contains", value: "x" }], actions: [call("yes")], elseActions: [call("no")] })).status).toBe(201);
+    });
+
+    it("cannot be used to make a workflow start a workflow", async () => {
+      const hook = await make({ trigger: { type: "webhook" }, actions: [{ type: "post_message", channelId: side, text: "started" }] });
+      const path = new URL(hook.data.webhookUrl as string).pathname.replace("/api/v1", "");
+      expect((await api("POST", path, { body: { text: "x" }, ip: newIp(), headers: { "x-helix-workflow": "wf_other" } })).status).toBe(403);
+      expect((await api("POST", path, { body: { text: "x" }, ip: newIp() })).status).toBe(202);
+    });
   });
 
   it("can be deleted, taking its history with it", async () => {
