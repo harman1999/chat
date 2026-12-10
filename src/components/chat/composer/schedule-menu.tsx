@@ -49,12 +49,15 @@ export function ScheduleMenu({
   channelId,
   threadRootId,
   draft,
+  attachmentIds = [],
   disabledReason,
   onScheduled,
 }: {
   channelId: ID;
   threadRootId?: ID | null;
   draft: string;
+  /** Files already uploaded for this message; they go with it when it is sent. */
+  attachmentIds?: ID[];
   /** Why it cannot be used right now (for example, a file is attached), or null. */
   disabledReason: string | null;
   /** Called once it is scheduled, so the composer can clear its draft. */
@@ -70,13 +73,13 @@ export function ScheduleMenu({
   const { data: waiting } = useQuery({ queryKey: SCHEDULED_KEY, queryFn: () => messageService.scheduled(), staleTime: 30_000 });
   const count = waiting?.filter((item) => item.status !== "failed").length ?? 0;
   const failedCount = waiting?.filter((item) => item.status === "failed").length ?? 0;
-  const canSchedule = draft.trim().length > 0 && !disabledReason && !isBusy;
+  const canSchedule = (draft.trim().length > 0 || attachmentIds.length > 0) && !disabledReason && !isBusy;
 
   const schedule = async (at: Date) => {
     if (!canSchedule) return;
     setIsBusy(true);
     try {
-      await messageService.schedule({ channelId, body: draft.trim(), sendAt: at.toISOString(), threadRootId: threadRootId ?? null });
+      await messageService.schedule({ channelId, body: draft.trim(), sendAt: at.toISOString(), threadRootId: threadRootId ?? null, attachmentIds });
       onScheduled();
       setOpen(false);
       setCustom("");
@@ -226,6 +229,8 @@ function ScheduledRow({ item, onCancel }: { item: ScheduledMessage; onCancel: ()
   const queryClient = useQueryClient();
   const [isEditing, setIsEditing] = useState(false);
   const [text, setText] = useState(item.body);
+  // The files that stay with it: all of them to begin with, and any can be taken off while editing.
+  const [keptFiles, setKeptFiles] = useState(item.attachments);
   const [time, setTime] = useState("");
   const [min, setMin] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -233,6 +238,7 @@ function ScheduledRow({ item, onCancel }: { item: ScheduledMessage; onCancel: ()
 
   const startEditing = () => {
     setText(item.body);
+    setKeptFiles(item.attachments);
     // A message that was not sent has a time that has passed (or soon will): ask for a new one rather than offering the old.
     setTime(failed ? "" : local(new Date(item.sendAt)));
     setMin(local(new Date(Date.now() + 60_000)));
@@ -240,13 +246,14 @@ function ScheduledRow({ item, onCancel }: { item: ScheduledMessage; onCancel: ()
   };
 
   const save = async () => {
-    const change: { body?: string; sendAt?: string } = {};
+    const change: { body?: string; sendAt?: string; attachmentIds?: ID[] } = {};
     if (text.trim() !== item.body) change.body = text.trim();
+    if (keptFiles.length !== item.attachments.length) change.attachmentIds = keptFiles.map((file) => file.id);
     if (time) {
       const at = new Date(time);
       if (failed || at.toISOString() !== item.sendAt) change.sendAt = at.toISOString();
     }
-    if (!change.body && !change.sendAt) {
+    if (change.body === undefined && !change.sendAt && !change.attachmentIds) {
       setIsEditing(false);
       return;
     }
@@ -285,6 +292,23 @@ function ScheduledRow({ item, onCancel }: { item: ScheduledMessage; onCancel: ()
           onChange={(event) => setText(event.target.value)}
           className="w-full resize-y rounded-md border border-border bg-surface px-2 py-1.5 text-sm text-fg"
         />
+        {keptFiles.length > 0 && (
+          <ul className="space-y-1">
+            {keptFiles.map((file) => (
+              <li key={file.id} className="flex items-center justify-between gap-2 rounded border border-border px-2 py-1 text-xs text-fg">
+                <span className="min-w-0 truncate">{file.name}</span>
+                <button
+                  type="button"
+                  aria-label={`Take ${file.name} off this message`}
+                  className="shrink-0 text-fg-subtle hover:text-fg"
+                  onClick={() => setKeptFiles((current) => current.filter((other) => other.id !== file.id))}
+                >
+                  ✕
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <input
           aria-label="Send at"
           type="datetime-local"
@@ -295,7 +319,7 @@ function ScheduledRow({ item, onCancel }: { item: ScheduledMessage; onCancel: ()
         />
         {failed && <p className="text-2xs text-fg-subtle">This one was not sent. Saving puts it back in the queue at the time you choose.</p>}
         <div className="flex gap-2">
-          <Button type="submit" size="sm" variant="primary" disabled={isSaving || !text.trim() || (failed && !time)}>
+          <Button type="submit" size="sm" variant="primary" disabled={isSaving || (!text.trim() && keptFiles.length === 0) || (failed && !time)}>
             Save
           </Button>
           <Button type="button" size="sm" variant="ghost" disabled={isSaving} onClick={() => setIsEditing(false)}>
@@ -314,7 +338,12 @@ function ScheduledRow({ item, onCancel }: { item: ScheduledMessage; onCancel: ()
           {" · "}
           {failed ? <span className="font-medium text-danger">Not sent</span> : when(item.sendAt)}
         </p>
-        <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm text-fg">{item.body}</p>
+        {item.body && <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm text-fg">{item.body}</p>}
+        {item.attachments.length > 0 && (
+          <p className="truncate text-xs text-fg-muted">
+            {item.attachments.length === 1 ? "1 file" : `${item.attachments.length} files`}: {item.attachments.map((file) => file.name).join(", ")}
+          </p>
+        )}
         {item.failure && <p className="text-xs text-danger">{item.failure}</p>}
       </div>
       <div className="flex shrink-0 gap-1">

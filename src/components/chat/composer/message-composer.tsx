@@ -658,15 +658,11 @@ export function MessageComposer({ conversation, threadRootId, autoFocus }: Messa
             channelId={channelId}
             threadRootId={threadRootId}
             draft={draft}
-            disabledReason={
-              attachments.length > 0
-                ? "Files cannot be scheduled yet. Remove them, or send now."
-                : draft.trim().startsWith("/")
-                  ? "Commands run at once and cannot be scheduled."
-                  : null
-            }
+            attachmentIds={attachments.map((file) => file.id)}
+            disabledReason={draft.trim().startsWith("/") ? "Commands run at once and cannot be scheduled." : null}
             onScheduled={() => {
               setDraft(draftKey, "");
+              setAttachments([]);
               requestAnimationFrame(resize);
             }}
           />

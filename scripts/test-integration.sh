@@ -89,7 +89,9 @@ export TEST_MAILPIT_URL=http://localhost:8027
 
 APP_PID=""
 WS_PID=""
+CLAMD_PID=""
 cleanup() {
+  [ -n "$CLAMD_PID" ] && kill "$CLAMD_PID" 2>/dev/null
   [ -n "$APP_PID" ] && kill "$APP_PID" 2>/dev/null && wait "$APP_PID" 2>/dev/null
   [ -n "$WS_PID" ] && kill "$WS_PID" 2>/dev/null && wait "$WS_PID" 2>/dev/null
   if [ -z "${KEEP_STACK:-}" ]; then $COMPOSE down -v >/dev/null 2>&1; fi
@@ -137,6 +139,9 @@ if [ -n "${E2E:-}" ]; then
   # Playwright, which cannot load that, so the same workspace and owner are made here.
   node_modules/.bin/tsx scripts/bootstrap.ts --workspace "Helix Test" --email owner@test.helix.invalid \
     --name "Test Owner" --password owner-test-password-1 >/dev/null || { echo "could not create the test workspace"; exit 1; }
+  # Uploads are scanned, and a browser test that attaches a file needs a scanner to answer: the same stand-in.
+  node_modules/.bin/tsx tests/integration/run-fake-clamd.mts >/dev/null 2>&1 &
+  CLAMD_PID=$!
   npx playwright test "$@"
 else
   npx vitest run --project integration "$@"

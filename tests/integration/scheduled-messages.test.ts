@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createUser, db, unique, type Client, type TestUser } from "./helpers";
+import { spawnSync } from "node:child_process";
+import { createUser, db, request, unique, type Client, type TestUser } from "./helpers";
 
 /** Messages written now and sent later: by the gateway's job, as their author, with the usual checks. */
 
@@ -194,7 +195,7 @@ describe("changing a scheduled message", () => {
     await expectStatus({ sendAt: inAMinute(-60) }, 422);
     await expectStatus({ sendAt: inAMinute(5) }, 422);
     await expectStatus({ sendAt: new Date(Date.now() + 400 * 86_400_000).toISOString() }, 422);
-    await expectStatus({ body: "   " }, 400);
+    await expectStatus({ body: "   " }, 422); // no text, and no file to carry instead
     await expectStatus({ body: "x".repeat(12_001) }, 400);
     await expectStatus({}, 400);
     expect((await stored(made.data.id)).body).toBe("keep me");
@@ -247,5 +248,113 @@ describe("changing a scheduled message", () => {
     await makeDue(made.data.id);
     await waitFor(async () => (await row(made.data.id))?.status === "failed");
     expect(await posted(channelId, "after")).toHaveLength(0);
+  });
+});
+
+describe("files on a scheduled message", () => {
+  /** Uploads a small file the way the app does and returns its id. */
+  async function upload(client: Client, name: string, text = "hello") {
+    const ticket = await client.post("/files/upload-ticket", { fileName: name, mimeType: "text/plain", sizeBytes: text.length });
+    expect(ticket.status).toBe(200);
+    const put = await request("PUT", ticket.data.uploadUrl, { raw: new Uint8Array(Buffer.from(text)), cookie: client.cookie, ip: client.ip, headers: { "content-type": "text/plain" } });
+    expect(put.status).toBe(204);
+    return ticket.data.attachmentId as string;
+  }
+  const file = async (id: string) => (await db().query(`SELECT message_id, scheduled_message_id FROM attachments WHERE id = $1`, [id])).rows[0] as { message_id: string | null; scheduled_message_id: string | null } | undefined;
+  const sweep = () =>
+    spawnSync("npx", ["tsx", "-e", "import('./server/jobs/retention.ts').then((m) => m.sweepOrphanUploads(24)).then(() => process.exit(0))"], { env: process.env, encoding: "utf8", timeout: 120_000 });
+
+  it("go with it: listed while it waits, and on the message that is sent — with or without any text", async () => {
+    const author = await createUser("member", "Sched Files");
+    const client = await author.signIn();
+    const channelId = await channelWith(client, []);
+    const a = await upload(client, "report.txt");
+    const b = await upload(client, "notes.txt");
+    const made = await schedule(client, channelId, "with two files", inAMinute(3600), { attachmentIds: [a, b] });
+    expect(made.status).toBe(201);
+    expect(await file(a)).toMatchObject({ message_id: null, scheduled_message_id: made.data.id });
+
+    const listed = ((await client.get("/scheduled")).data.items as { id: string; attachments: { id: string; name: string }[] }[]).find((item) => item.id === made.data.id)!;
+    expect(listed.attachments.map((f) => f.name).sort()).toEqual(["notes.txt", "report.txt"]);
+
+    const fileOnly = await upload(client, "only-a-file.txt");
+    const second = await schedule(client, channelId, "", inAMinute(3600), { attachmentIds: [fileOnly] });
+    expect(second.status).toBe(201);
+
+    await makeDue(made.data.id);
+    await makeDue(second.data.id);
+    await waitFor(async () => (await file(a))?.message_id && (await file(fileOnly))?.message_id);
+    const sent = await db().query(`SELECT id, body FROM messages WHERE channel_id = $1 ORDER BY created_at`, [channelId]);
+    expect(sent.rows.map((r) => r.body)).toEqual(["with two files", ""]);
+    expect(await file(a)).toMatchObject({ message_id: sent.rows[0].id, scheduled_message_id: null });
+    expect(await file(b)).toMatchObject({ message_id: sent.rows[0].id });
+    expect(await file(fileOnly)).toMatchObject({ message_id: sent.rows[1].id });
+    expect((await db().query(`SELECT 1 FROM scheduled_messages WHERE id = ANY($1)`, [[made.data.id, second.data.id]])).rowCount).toBe(0);
+  });
+
+  it("must be your own, free files — anything else refuses the whole thing and leaves nothing half-made", async () => {
+    const a = await (await createUser("member", "Sched Files Owner")).signIn();
+    const b = await (await createUser("member", "Sched Files Other")).signIn();
+    const channelId = await channelWith(a, []);
+    const theirs = await upload(b, "theirs.txt");
+    const mine = await upload(a, "mine.txt");
+    const taken = await upload(a, "taken.txt");
+    const firstUse = await schedule(a, channelId, "uses taken", inAMinute(3600), { attachmentIds: [taken] });
+    expect(firstUse.status).toBe(201);
+    const onMessage = await upload(a, "sent.txt");
+    await a.post(`/channels/${channelId}/messages`, { body: "already sent", attachmentIds: [onMessage] });
+    const before = ((await a.get("/scheduled")).data.items as unknown[]).length;
+
+    for (const bad of [[mine, theirs], [mine, taken], [mine, onMessage], [mine, "att_does-not-exist"]]) {
+      const refused = await schedule(a, channelId, "no", inAMinute(3600), { attachmentIds: bad });
+      expect(refused.status, JSON.stringify(bad)).toBe(422);
+    }
+    expect(((await a.get("/scheduled")).data.items as unknown[]).length).toBe(before); // none made
+    expect(await file(mine)).toMatchObject({ scheduled_message_id: null }); // the good one in each list was not kept either
+    expect(await file(theirs)).toMatchObject({ scheduled_message_id: null });
+    expect((await schedule(a, channelId, "", inAMinute(3600))).status).toBe(400); // nothing to send
+    const eleven = await Promise.all(Array.from({ length: 11 }, (_, n) => upload(a, `f${n}.txt`)));
+    expect((await schedule(a, channelId, "too many", inAMinute(3600), { attachmentIds: eleven })).status).toBe(400);
+  });
+
+  it("are kept for as long as it waits, and let go when it is cancelled — the sweep of unsent uploads takes it from there", async () => {
+    const client = await (await createUser("member", "Sched Files Sweep")).signIn();
+    const channelId = await channelWith(client, []);
+    const waiting = await upload(client, "waiting.txt");
+    const abandoned = await upload(client, "abandoned.txt");
+    const made = await schedule(client, channelId, "later", inAMinute(3600), { attachmentIds: [waiting] });
+    const cancelled = await schedule(client, channelId, "changed my mind", inAMinute(3600), { attachmentIds: [abandoned] });
+    await db().query(`UPDATE attachments SET uploaded_at = now() - interval '3 days' WHERE id = ANY($1)`, [[waiting, abandoned]]);
+
+    expect((await client.delete(`/scheduled/${cancelled.data.id}`)).status).toBe(204);
+    expect(await file(abandoned)).toMatchObject({ message_id: null, scheduled_message_id: null });
+    sweep();
+    expect(await file(waiting)).toMatchObject({ scheduled_message_id: made.data.id }); // still there, a day or three on
+    expect(await file(abandoned)).toBeUndefined(); // gone with the cancelled message
+  });
+
+  it("can be taken off when editing (and are then let go), but not swapped for someone else's — and something must be left", async () => {
+    const a = await (await createUser("member", "Sched Files Edit")).signIn();
+    const b = await (await createUser("member", "Sched Files Edit Other")).signIn();
+    const channelId = await channelWith(a, []);
+    const one = await upload(a, "one.txt");
+    const two = await upload(a, "two.txt");
+    const made = await schedule(a, channelId, "", inAMinute(3600), { attachmentIds: [one, two] });
+
+    expect((await a.patch(`/scheduled/${made.data.id}`, { attachmentIds: [two] })).status).toBe(200);
+    expect(await file(one)).toMatchObject({ scheduled_message_id: null });
+    expect(await file(two)).toMatchObject({ scheduled_message_id: made.data.id });
+
+    const theirs = await upload(b, "theirs.txt");
+    expect((await a.patch(`/scheduled/${made.data.id}`, { attachmentIds: [two, theirs] })).status).toBe(422);
+    expect(await file(theirs)).toMatchObject({ scheduled_message_id: null });
+    expect(await file(two)).toMatchObject({ scheduled_message_id: made.data.id }); // the refused change undid itself
+
+    // no text and no files would be a message of nothing
+    expect((await a.patch(`/scheduled/${made.data.id}`, { attachmentIds: [] })).status).toBe(422);
+    expect(await file(two)).toMatchObject({ scheduled_message_id: made.data.id });
+    // ...but text in place of the file is fine
+    expect((await a.patch(`/scheduled/${made.data.id}`, { body: "words instead", attachmentIds: [] })).status).toBe(200);
+    expect((await db().query(`SELECT body FROM scheduled_messages WHERE id = $1`, [made.data.id])).rows[0].body).toBe("words instead");
   });
 });

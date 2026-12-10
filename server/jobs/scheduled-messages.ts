@@ -33,7 +33,7 @@ export async function sendDueMessages(): Promise<{ sent: number; failed: number 
         failed++;
         continue;
       }
-      const result = await postMessage({ user, workspaceId: due.workspaceId, channelId: due.channelId, text: due.body, threadRootId: due.threadRootId });
+      const result = await postMessage({ user, workspaceId: due.workspaceId, channelId: due.channelId, text: due.body, threadRootId: due.threadRootId, attachmentIds: due.attachmentIds });
       if (result.ok) {
         await scheduledRepo.sent(due.id);
         sent++;

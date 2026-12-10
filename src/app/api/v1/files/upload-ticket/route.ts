@@ -39,7 +39,7 @@ export const POST = handler(async (request: Request) => {
 
   // Reservations that were never sent are swept after a day; until then a person may hold only so many,
   // so one account cannot reserve (and fill the disk with) unlimited unattached files.
-  const pending = await queryOne<{ n: string }>(`SELECT count(*) AS n FROM attachments WHERE uploaded_by = $1 AND message_id IS NULL`, [user.id]);
+  const pending = await queryOne<{ n: string }>(`SELECT count(*) AS n FROM attachments WHERE uploaded_by = $1 AND message_id IS NULL AND scheduled_message_id IS NULL`, [user.id]);
   if (Number(pending?.n ?? 0) >= MAX_PENDING_UPLOADS) {
     return problem(429, "too_many_pending_uploads", "You have a lot of files waiting to be sent. Send or remove some, then try again.", { "Retry-After": "60" });
   }

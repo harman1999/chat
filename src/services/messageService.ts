@@ -12,6 +12,8 @@ export interface ScheduledMessage {
   sendAt: string;
   status: "pending" | "sending" | "failed";
   failure: string | null;
+  /** Files that will go with it. */
+  attachments: { id: ID; name: string; kind: string; sizeBytes: number }[];
 }
 
 export interface Reminder {
@@ -119,11 +121,11 @@ export const messageService = {
   },
 
   /** Writes a message now to be sent later (an ISO time). Needs the real server. */
-  async schedule(input: { channelId: ID; body: string; sendAt: string; threadRootId?: ID | null }): Promise<{ id: ID; sendAt: string }> {
+  async schedule(input: { channelId: ID; body: string; sendAt: string; threadRootId?: ID | null; attachmentIds?: ID[] }): Promise<{ id: ID; sendAt: string }> {
     if (USE_MOCK_TRANSPORT) return mockResolve({ id: `sm_mock_${Date.now()}`, sendAt: input.sendAt }, 200);
     return request<{ id: ID; sendAt: string }>(`/channels/${input.channelId}/scheduled`, {
       method: "POST",
-      body: { body: input.body, sendAt: input.sendAt, threadRootId: input.threadRootId ?? null },
+      body: { body: input.body, sendAt: input.sendAt, threadRootId: input.threadRootId ?? null, attachmentIds: input.attachmentIds ?? [] },
     });
   },
 
@@ -167,7 +169,7 @@ export const messageService = {
   },
 
   /** Changes the text and/or the time of one that has not been sent (or fixes one that failed, with a new time). */
-  async updateScheduled(id: ID, change: { body?: string; sendAt?: string }): Promise<void> {
+  async updateScheduled(id: ID, change: { body?: string; sendAt?: string; attachmentIds?: ID[] }): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 100);
     await request<unknown>(`/scheduled/${encodeURIComponent(id)}`, { method: "PATCH", body: change });
   },

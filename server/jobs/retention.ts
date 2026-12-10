@@ -125,7 +125,7 @@ export async function sweepOrphanUploads(maxAgeHours = 24): Promise<number> {
     const gone = await query<{ storage_key: string }>(
       `DELETE FROM attachments WHERE id IN (
          SELECT id FROM attachments
-          WHERE message_id IS NULL AND uploaded_at < now() - make_interval(hours => $1::int)
+          WHERE message_id IS NULL AND scheduled_message_id IS NULL AND uploaded_at < now() - make_interval(hours => $1::int)
           LIMIT $2)
        RETURNING storage_key`,
       [maxAgeHours, BATCH],

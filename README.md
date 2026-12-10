@@ -1197,6 +1197,13 @@ both, in place) or cancelled. Editing is refused while the message is being sent
 at least 20 seconds ahead and up to a year away; the sending checks still run when the time comes). One that was *Not sent* (a
 rule blocked it, the channel was archived) can be fixed the same way: saving it puts it back in the queue, and it needs a new time.
 
+**Files** can be scheduled too: attach them in the message box as usual, then pick a time (a file alone is enough; up to 10). They
+are stored when attached, and go onto the message when it is sent. Until then they are marked as spoken for, so the daily sweep of
+abandoned uploads leaves them alone however long they wait (up to a year); cancel the message, or take a file off it while editing
+(the list shows each message's files), and they are abandoned again and swept like any unsent upload. The files must be your own
+uploads that are not already on a message or another scheduled one; otherwise nothing is scheduled. They do not count toward the
+limit of 40 files uploaded but not yet sent.
+
 - It is sent with the checks of that moment: if the author has left the channel, it was archived, or
   the account was deactivated, **nothing is sent** and the message stays in their list marked *Not sent*
   with the reason (they can remove it).
