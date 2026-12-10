@@ -50,6 +50,8 @@ export function WorkflowSettings() {
   const [triggerColumn, setTriggerColumn] = useState("");
   const [actions, setActions] = useState<WorkflowAction[]>([{ ...EMPTY_ACTION }]);
   const [isBusy, setIsBusy] = useState(false);
+  // The workflow being changed, or null when the form makes a new one.
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [openRuns, setOpenRuns] = useState<string | null>(null);
   const { data: runs } = useQuery({ queryKey: ["admin-workflow-runs", openRuns], queryFn: () => workflowService.runs(openRuns as string), enabled: openRuns !== null });
 
@@ -59,12 +61,32 @@ export function WorkflowSettings() {
   const canAdd = Boolean(name.trim() && triggerChannel && (kind === "message_keyword" ? keyword.trim() : triggerColumn) && actions.every((action) => actionReady(action)));
   const setAction = (index: number, next: WorkflowAction) => setActions((all) => all.map((action, i) => (i === index ? next : action)));
 
+  const clearForm = () => {
+    setEditingId(null);
+    setName(""); setKind("message_keyword"); setTriggerChannel(""); setKeyword(""); setTriggerColumn(""); setActions([{ ...EMPTY_ACTION }]);
+  };
+
+  /** Puts a saved workflow into the form, to be changed. */
+  const startEditing = (workflow: Workflow) => {
+    setEditingId(workflow.id);
+    setName(workflow.name);
+    setKind(workflow.trigger.type);
+    setTriggerChannel(workflow.trigger.channelId);
+    setKeyword(workflow.trigger.type === "message_keyword" ? workflow.trigger.keyword : "");
+    setTriggerColumn(workflow.trigger.type === "card_moved" ? workflow.trigger.columnId : "");
+    setActions(workflow.actions.map((action) => ({ ...action })));
+    document.getElementById("wf-name")?.scrollIntoView({ block: "center" });
+  };
+
   const add = async () => {
     setIsBusy(true);
     try {
       const trigger: WorkflowTrigger = kind === "message_keyword" ? { type: kind, channelId: triggerChannel, keyword: keyword.trim() } : { type: kind, channelId: triggerChannel, columnId: triggerColumn };
-      await workflowService.create({ name: name.trim(), trigger, actions: actions.map((action) => (action.type === "post_message" ? { ...action, text: action.text.trim() } : { ...action, title: action.title.trim() })) });
-      setName(""); setKeyword(""); setTriggerColumn(""); setActions([{ ...EMPTY_ACTION }]);
+      const steps = actions.map((action) => (action.type === "post_message" ? { ...action, text: action.text.trim() } : { ...action, title: action.title.trim() }));
+      if (editingId) await workflowService.update(editingId, { name: name.trim(), trigger, actions: steps });
+      else await workflowService.create({ name: name.trim(), trigger, actions: steps });
+      toast.success(editingId ? "Workflow saved" : "Workflow created");
+      clearForm();
       await refresh();
     } catch (error) {
       fail("Could not save the workflow")(error);
@@ -133,7 +155,11 @@ export function WorkflowSettings() {
         ))}
         {actions.length < 5 && <Button type="button" variant="secondary" size="sm" className="justify-self-start" onClick={() => setActions((all) => [...all, { ...EMPTY_ACTION }])}><Plus /> Add a step</Button>}
       </div>
-      <Button onClick={() => void add()} disabled={!canAdd || isBusy}>{isBusy ? <Loader2 className="animate-spin" /> : <WorkflowIcon />} Save workflow</Button>
+      {editingId && <p className="max-w-2xl text-xs text-fg-muted">Changing a workflow. Saving new steps makes you the person it runs as, so every channel it names must be one you are in.</p>}
+      <div className="flex gap-2">
+        <Button onClick={() => void add()} disabled={!canAdd || isBusy}>{isBusy ? <Loader2 className="animate-spin" /> : <WorkflowIcon />} {editingId ? "Update workflow" : "Save workflow"}</Button>
+        {editingId && <Button type="button" variant="secondary" onClick={clearForm} disabled={isBusy}>Cancel</Button>}
+      </div>
 
       {isPending ? <Skeleton className="h-16 max-w-2xl" /> : (
         <ul className="max-w-2xl divide-y divide-border rounded-md border border-border" aria-label="Workflows">
@@ -150,8 +176,9 @@ export function WorkflowSettings() {
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <Switch aria-label={`${workflow.name} on`} checked={workflow.enabled} onCheckedChange={(enabled) => void workflowService.setEnabled(workflow.id, enabled).then(refresh, fail("Could not change the workflow"))} />
+                  <Button variant="secondary" size="sm" onClick={() => startEditing(workflow)}>Edit</Button>
                   <Button variant="secondary" size="sm" onClick={() => setOpenRuns(openRuns === workflow.id ? null : workflow.id)}>History</Button>
-                  <Button variant="secondary" size="sm" onClick={() => void workflowService.remove(workflow.id).then(refresh, fail("Could not remove the workflow"))}>Remove</Button>
+                  <Button variant="secondary" size="sm" onClick={() => void workflowService.remove(workflow.id).then(() => { if (editingId === workflow.id) clearForm(); return refresh(); }, fail("Could not remove the workflow"))}>Remove</Button>
                 </div>
               </div>
               {openRuns === workflow.id && (

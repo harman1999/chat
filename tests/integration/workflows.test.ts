@@ -165,6 +165,82 @@ describe("workflows", () => {
     expect((await bodies(side)).filter((b) => b === "flood reply").length).toBe(before);
   });
 
+  it("can be changed: a new word, new steps or a new trigger take effect at once, and its history stays", async () => {
+    const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "edit-old" }, actions: [{ type: "post_message", channelId: side, text: "old step for {{user}}" }] });
+    await memberClient.post(`/channels/${channel}/messages`, { body: "edit-old one" });
+    await until(async () => (await runs(wf.data.id)).length === 1, "the first run");
+
+    const changed = await boss.patch(`/admin/workflows/${wf.data.id}`, {
+      name: "Renamed flow",
+      trigger: { type: "message_keyword", channelId: channel, keyword: "edit-new" },
+      actions: [{ type: "post_message", channelId: side, text: "new step for {{user}}" }, { type: "post_message", channelId: channel, text: "and a second" }],
+    });
+    expect(changed.status, JSON.stringify(changed.data)).toBe(204);
+    const listed = ((await boss.get("/admin/workflows")).data.items as { id: string; name: string; trigger: { keyword: string }; actions: unknown[] }[]).find((w) => w.id === wf.data.id)!;
+    expect(listed).toMatchObject({ name: "Renamed flow", trigger: { keyword: "edit-new" } });
+    expect(listed.actions).toHaveLength(2);
+
+    await memberClient.post(`/channels/${channel}/messages`, { body: "edit-old two" }); // the old word no longer does anything
+    await sleep(700);
+    expect((await runs(wf.data.id)).length).toBe(1);
+    await memberClient.post(`/channels/${channel}/messages`, { body: "edit-new now" });
+    await until(async () => (await bodies(side)).includes(`new step for ${member.name}`), "the new step");
+    await until(async () => (await runs(wf.data.id)).length === 2, "the second run"); // the first run is still in its history
+  });
+
+  it("can move to a different kind of trigger", async () => {
+    const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "kind-change" }, actions: [{ type: "post_message", channelId: side, text: "x" }] });
+    const column = (await cards(channel))[0];
+    const moved = await boss.patch(`/admin/workflows/${wf.data.id}`, { trigger: { type: "card_moved", channelId: channel, columnId: column.id } });
+    expect(moved.status, JSON.stringify(moved.data)).toBe(204);
+    await memberClient.post(`/channels/${channel}/messages`, { body: "kind-change" });
+    await sleep(700);
+    expect((await runs(wf.data.id)).length).toBe(0); // no longer waits for words
+  });
+
+  it("checks what it is changed to, exactly as when it is made — and a refused change changes nothing", async () => {
+    const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "edit-check" }, actions: [{ type: "post_message", channelId: side, text: "kept" }] });
+    const patch = (body: Record<string, unknown>) => boss.patch(`/admin/workflows/${wf.data.id}`, body);
+    expect((await patch({ actions: [{ type: "post_message", channelId: "nope", text: "x" }] })).status).toBe(422);
+    expect((await patch({ trigger: { type: "card_moved", channelId: channel, columnId: "nope" } })).status).toBe(422);
+    expect((await patch({ actions: [] })).status).toBe(400);
+    expect((await patch({ actions: Array.from({ length: 6 }, () => ({ type: "post_message", channelId: side, text: "x" })) })).status).toBe(400);
+    expect((await patch({})).status).toBe(400);
+    expect((await patch({ name: "  " })).status).toBe(400);
+    const now = ((await boss.get("/admin/workflows")).data.items as { id: string; name: string; actions: { text: string }[]; trigger: { keyword: string } }[]).find((w) => w.id === wf.data.id)!;
+    expect(now.actions[0].text).toBe("kept");
+    expect(now.trigger.keyword).toBe("edit-check");
+    expect((await memberClient.patch(`/admin/workflows/${wf.data.id}`, { name: "hijack" })).status).toBe(403); // only administrators
+    expect((await boss.patch(`/admin/workflows/wf_does-not-exist`, { name: "x" })).status).toBe(404);
+  });
+
+  it("makes the person who saves new steps the one it runs as — checked against their channels, not the old maker's — and says so in the audit log", async () => {
+    const admin = await createUser("admin");
+    const adminClient = await admin.signIn();
+    const room = (await adminClient.post("/channels", { name: unique("wfown"), kind: "public" })).data.id as string;
+    const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "edit-owner" }, actions: [{ type: "post_message", channelId: side, text: "by the owner" }] });
+    const before = (await db().query(`SELECT created_by FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].created_by as string;
+
+    // the admin is not in `channel`/`side`, so cannot take over steps that reach them
+    const refused = await adminClient.patch(`/admin/workflows/${wf.data.id}`, { actions: [{ type: "post_message", channelId: side, text: "no" }] });
+    expect(refused.status).toBe(422);
+    expect((await db().query(`SELECT created_by FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].created_by).toBe(before);
+
+    // renaming or switching off does not change who it runs as
+    expect((await adminClient.patch(`/admin/workflows/${wf.data.id}`, { name: "renamed by admin", enabled: false })).status).toBe(204);
+    expect((await db().query(`SELECT created_by FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].created_by).toBe(before);
+
+    // the admin is put in both channels directly, so the change below is judged against channels they really are in
+    await db().query(`INSERT INTO channel_members (channel_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [channel, admin.id]);
+    await db().query(`INSERT INTO channel_members (channel_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [room, admin.id]);
+    const taken = await adminClient.patch(`/admin/workflows/${wf.data.id}`, { actions: [{ type: "post_message", channelId: room, text: "now by the admin" }] });
+    expect(taken.status, JSON.stringify(taken.data)).toBe(204);
+    expect((await db().query(`SELECT created_by FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].created_by).toBe(admin.id);
+    const logged = await db().query(`SELECT severity FROM audit_log WHERE action = 'workflow.updated' AND target LIKE $1`, [`%now runs as the editor; before: ${before})%`]);
+    expect(logged.rows).toEqual([{ severity: "warning" }]);
+    await db().query(`DELETE FROM channels WHERE id = $1`, [room]);
+  });
+
   it("can be deleted, taking its history with it", async () => {
     const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "bye" }, actions: [{ type: "post_message", channelId: side, text: "bye" }] });
     expect((await boss.delete(`/admin/workflows/${wf.data.id}`)).status).toBe(204);

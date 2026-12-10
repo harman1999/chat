@@ -535,20 +535,29 @@ export const playbookPatchSchema = z.object({ name: z.string().trim().min(1).max
   .refine((value) => value.name !== undefined || value.steps !== undefined, { message: "Nothing to change" });
 export const playbookRunSchema = z.object({ playbookId: z.string().min(1).max(100), columnId: z.string().min(1).max(100).optional() });
 const wfId = z.string().min(1).max(100);
+const workflowTrigger = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("message_keyword"), channelId: wfId, keyword: z.string().trim().min(1).max(60) }),
+  z.object({ type: z.literal("card_moved"), channelId: wfId, columnId: wfId }),
+]);
+const workflowActions = z
+  .array(
+    z.discriminatedUnion("type", [
+      z.object({ type: z.literal("post_message"), channelId: wfId, text: z.string().trim().min(1).max(2000) }),
+      z.object({ type: z.literal("create_card"), channelId: wfId, columnId: wfId, title: z.string().trim().min(1).max(200) }),
+    ]),
+  )
+  .min(1)
+  .max(5);
 export const workflowSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  trigger: z.discriminatedUnion("type", [
-    z.object({ type: z.literal("message_keyword"), channelId: wfId, keyword: z.string().trim().min(1).max(60) }),
-    z.object({ type: z.literal("card_moved"), channelId: wfId, columnId: wfId }),
-  ]),
-  actions: z.array(z.discriminatedUnion("type", [
-    z.object({ type: z.literal("post_message"), channelId: wfId, text: z.string().trim().min(1).max(2000) }),
-    z.object({ type: z.literal("create_card"), channelId: wfId, columnId: wfId, title: z.string().trim().min(1).max(200) }),
-  ])).min(1).max(5),
+  trigger: workflowTrigger,
+  actions: workflowActions,
   enabled: z.boolean().default(true),
 });
-export const workflowPatchSchema = z.object({ name: z.string().trim().min(1).max(80).optional(), enabled: z.boolean().optional() })
-  .refine((value) => value.name !== undefined || value.enabled !== undefined, { message: "Nothing to change" });
+/** Any of these may be changed: the trigger and the steps are each replaced whole. */
+export const workflowPatchSchema = z
+  .object({ name: z.string().trim().min(1).max(80).optional(), enabled: z.boolean().optional(), trigger: workflowTrigger.optional(), actions: workflowActions.optional() })
+  .refine((value) => Object.values(value).some((field) => field !== undefined), { message: "Nothing to change" });
 export const boardCommentSchema = z.object({ body: z.string().trim().min(1).max(2000) });
 export const boardColumnSchema = z.object({ name: z.string().trim().min(1).max(60) });
 export const boardCardSchema = z.object({

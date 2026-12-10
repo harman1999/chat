@@ -26,6 +26,8 @@ export interface WorkflowRun {
 export const workflowService = {
   list: async () => (await request<{ items: Workflow[]; max: number }>("/admin/workflows")).items,
   create: (input: { name: string; trigger: WorkflowTrigger; actions: WorkflowAction[] }) => request<{ id: ID }>("/admin/workflows", { method: "POST", body: input }),
+  /** Any of these may be changed; a new trigger or new steps make the person saving it the one it runs as. */
+  update: (id: ID, input: { name?: string; trigger?: WorkflowTrigger; actions?: WorkflowAction[] }) => request<void>(`/admin/workflows/${id}`, { method: "PATCH", body: input }),
   setEnabled: (id: ID, enabled: boolean) => request<void>(`/admin/workflows/${id}`, { method: "PATCH", body: { enabled } }),
   remove: (id: ID) => request<void>(`/admin/workflows/${id}`, { method: "DELETE" }),
   runs: async (id: ID) => (await request<{ runs: WorkflowRun[] }>(`/admin/workflows/${id}`)).runs,
