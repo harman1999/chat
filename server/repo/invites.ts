@@ -17,6 +17,9 @@ interface LinkRow {
   use_count: number;
   revoked_at: Date | null;
   creator_name: string;
+  guest: boolean;
+  access_days: number | null;
+  channel_names: string[] | null;
 }
 
 function mapLink(row: LinkRow): InviteLink {
@@ -28,6 +31,9 @@ function mapLink(row: LinkRow): InviteLink {
     maxUses: row.max_uses,
     useCount: row.use_count,
     createdByName: row.creator_name,
+    guest: row.guest,
+    accessDays: row.access_days,
+    channelNames: row.channel_names ?? [],
   };
 }
 
@@ -44,23 +50,43 @@ export const invitesRepo = {
     createdBy: string;
     expiresInDays: number;
     maxUses: number | null;
+    /** Makes a guest link (the caller has already checked that guests are allowed). */
+    guest?: { channelIds: string[]; accessDays: number };
   }): Promise<{ link: InviteLink; token: string }> {
     const id = `inv_${randomUUID()}`;
     const secret = generateSecret("inv");
     await query(
-      `INSERT INTO invite_links (id, workspace_id, token_hash, token_prefix, created_by, expires_at, max_uses)
-       VALUES ($1,$2,$3,$4,$5, now() + ($6 || ' days')::interval, $7)`,
-      [id, input.workspaceId, secret.hash, secret.prefix, input.createdBy, input.expiresInDays, input.maxUses],
+      `INSERT INTO invite_links (id, workspace_id, token_hash, token_prefix, created_by, expires_at, max_uses, guest, channel_ids, access_days)
+       VALUES ($1,$2,$3,$4,$5, now() + ($6 || ' days')::interval, $7, $8, $9::text[], $10)`,
+      [
+        id, input.workspaceId, secret.hash, secret.prefix, input.createdBy, input.expiresInDays, input.maxUses,
+        Boolean(input.guest), input.guest?.channelIds ?? [], input.guest?.accessDays ?? null,
+      ],
     );
     const links = await invitesRepo.listActive(input.workspaceId);
     return { link: links.find((link) => link.id === id) as InviteLink, token: secret.plaintext };
+  },
+
+  /**
+   * The public channels (of this workspace, not archived) among `ids`, for a guest link. A link that
+   * names anything else — a private channel, a direct message, another workspace's channel — is refused
+   * by the caller, so a guest link can never reach further than a public channel.
+   */
+  async publicChannelsAmong(workspaceId: string, ids: string[]): Promise<{ id: string; name: string }[]> {
+    if (ids.length === 0) return [];
+    return query<{ id: string; name: string }>(
+      `SELECT id, name FROM channels
+        WHERE workspace_id = $1 AND kind = 'public' AND NOT is_archived AND id = ANY($2::text[])`,
+      [workspaceId, ids],
+    );
   },
 
   /** Links that can still be used — not revoked, not expired, not used up. */
   async listActive(workspaceId: string): Promise<InviteLink[]> {
     const rows = await query<LinkRow>(
       `SELECT l.id, l.token_prefix, l.created_at, l.expires_at, l.max_uses, l.use_count,
-              l.revoked_at, u.display_name AS creator_name
+              l.revoked_at, u.display_name AS creator_name, l.guest, l.access_days,
+              (SELECT array_agg(c.name ORDER BY c.name) FROM channels c WHERE c.id = ANY(l.channel_ids)) AS channel_names
          FROM invite_links l JOIN users u ON u.id = l.created_by
         WHERE l.workspace_id = $1 AND l.revoked_at IS NULL AND l.expires_at > now()
           AND (l.max_uses IS NULL OR l.use_count < l.max_uses)
@@ -89,9 +115,12 @@ export const invitesRepo = {
     const row = await queryOne<{
       expires_at: Date; max_uses: number | null; use_count: number; revoked_at: Date | null;
       workspace_name: string; inviter_name: string;
+      guest: boolean; access_days: number | null; channel_names: string[] | null;
     }>(
       `SELECT l.expires_at, l.max_uses, l.use_count, l.revoked_at,
-              w.name AS workspace_name, u.display_name AS inviter_name
+              w.name AS workspace_name, u.display_name AS inviter_name, l.guest, l.access_days,
+              (SELECT array_agg(c.name ORDER BY c.name) FROM channels c
+                WHERE c.id = ANY(l.channel_ids) AND c.kind = 'public' AND NOT c.is_archived) AS channel_names
          FROM invite_links l
          JOIN workspaces w ON w.id = l.workspace_id
          JOIN users u ON u.id = l.created_by
@@ -109,6 +138,9 @@ export const invitesRepo = {
         workspaceName: row.workspace_name,
         invitedByName: row.inviter_name,
         expiresAt: row.expires_at.toISOString(),
+        guest: row.guest,
+        accessDays: row.access_days,
+        channelNames: row.channel_names ?? [],
       },
     };
   },
@@ -132,11 +164,11 @@ export const invitesRepo = {
     | { ok: false; reason: InviteProblem }
     | { ok: false; reason: "account"; result: Exclude<CreateUserResult, { ok: true }> }
   > {
-    const claimed = await queryOne<{ id: string; workspace_id: string }>(
+    const claimed = await queryOne<{ id: string; workspace_id: string; guest: boolean; access_days: number | null; channel_ids: string[] }>(
       `UPDATE invite_links SET use_count = use_count + 1
         WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
           AND (max_uses IS NULL OR use_count < max_uses)
-      RETURNING id, workspace_id`,
+      RETURNING id, workspace_id, guest, access_days, channel_ids`,
       [hashSecret(input.token)],
     );
 
@@ -152,16 +184,20 @@ export const invitesRepo = {
     // choose another. Tried in order, since creating also re-checks for a clash
     // and so stays correct if two people with the same name join at once.
     const base = usernameFrom(input.fullName) || "member";
-    // A link always grants the least-privileged role; see migration 0006.
-    const roleId = await roleIdFor(claimed.workspace_id, "member");
+    // A link grants the least-privileged role (see migration 0006): a member, or for a guest link a
+    // guest — which is lower still. The role is never taken from the request.
+    const roleId = await roleIdFor(claimed.workspace_id, claimed.guest ? "guest" : "member");
     // Only those that exist here: a workspace without a #general must still be
-    // joinable, rather than every invite failing on a missing channel.
-    const channels = (
-      await query<{ name: string }>(
-        `SELECT name FROM channels WHERE workspace_id = $1 AND kind = 'public' AND name = ANY($2::text[])`,
-        [claimed.workspace_id, DEFAULT_CHANNELS],
-      )
-    ).map((row) => row.name);
+    // joinable, rather than every invite failing on a missing channel. A guest gets
+    // exactly the channels the link names (those that are still public and open), never the defaults.
+    const channels = claimed.guest
+      ? (await invitesRepo.publicChannelsAmong(claimed.workspace_id, claimed.channel_ids)).map((row) => row.name)
+      : (
+          await query<{ name: string }>(
+            `SELECT name FROM channels WHERE workspace_id = $1 AND kind = 'public' AND name = ANY($2::text[])`,
+            [claimed.workspace_id, DEFAULT_CHANNELS],
+          )
+        ).map((row) => row.name);
     let created: CreateUserResult | undefined;
     for (let attempt = 1; attempt <= 25; attempt += 1) {
       created = await usersRepo.create({
@@ -184,6 +220,10 @@ export const invitesRepo = {
 
     // The link is not tied to an address, so the one typed is only a claim until an administrator says otherwise.
     await query(`UPDATE users SET email_unverified = true WHERE id = $1`, [created.user.id]);
+    // A guest's access runs out a fixed time after they join (the count starts here, not when the link was made).
+    if (claimed.guest && claimed.access_days) {
+      await query(`UPDATE users SET access_expires_at = now() + ($2 || ' days')::interval WHERE id = $1`, [created.user.id, claimed.access_days]);
+    }
     return { ok: true, userId: created.user.id, workspaceId: claimed.workspace_id };
   },
 };

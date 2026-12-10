@@ -18,6 +18,7 @@ import { installJsonConsole } from "../lib/log";
 import { query, queryOne } from "../db/client";
 import { startDirectorySyncJob } from "../jobs/directory-sync";
 import { startRetentionJob } from "../jobs/retention";
+import { startGuestExpiryJob } from "../jobs/guest-expiry";
 import { startScheduledMessagesJob } from "../jobs/scheduled-messages";
 import { assertProductionConfig } from "../lib/production-check";
 import { sessionIdFor } from "../lib/session-token";
@@ -482,7 +483,9 @@ async function main() {
   const stopRetention = startRetentionJob();
   const stopDirectorySync = startDirectorySyncJob();
   const stopScheduled = startScheduledMessagesJob();
+  const stopGuestExpiry = startGuestExpiryJob();
   const stopJobs = () => {
+    stopGuestExpiry();
     stopScheduled();
     stopRetention();
     stopDirectorySync();

@@ -622,6 +622,10 @@ export interface InviteLink {
   maxUses: number | null;
   useCount: number;
   createdByName: string;
+  /** A guest link: whoever joins is a guest, in `channelNames` only, for `accessDays` days. */
+  guest: boolean;
+  accessDays: number | null;
+  channelNames: string[];
 }
 
 /** What someone opening an invite link sees before joining. */
@@ -629,6 +633,10 @@ export interface InvitePreview {
   workspaceName: string;
   invitedByName: string;
   expiresAt: string;
+  /** Joining as a guest: limited to these channels, and ending `accessDays` days after joining. */
+  guest: boolean;
+  accessDays: number | null;
+  channelNames: string[];
 }
 
 export interface LegalHold {

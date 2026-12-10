@@ -1,6 +1,7 @@
 import { env } from "@server/env";
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { audit } from "@server/lib/audit";
+import { guestsAllowed } from "@server/lib/guests";
 import { sendMail, mailEnabled } from "@server/lib/mail";
 import { inviteEmail } from "@server/lib/mail-templates";
 import { requirePermission } from "@server/lib/permissions";
@@ -36,11 +37,26 @@ export const POST = handler(async (request: Request) => {
     );
   }
 
+  // A guest link: only while the workspace allows guests, and only for public channels of this workspace.
+  let guest: { channelIds: string[]; accessDays: number } | undefined;
+  if (body.guest) {
+    if (!(await guestsAllowed(workspaceId))) {
+      return problem(422, "guests_not_allowed", "Guest accounts are turned off. Turn them on under Administration → System first.");
+    }
+    const found = await invitesRepo.publicChannelsAmong(workspaceId, body.guest.channelIds);
+    const unknown = body.guest.channelIds.filter((channelId) => !found.some((channel) => channel.id === channelId));
+    if (unknown.length > 0) {
+      return problem(422, "unknown_channels", "A guest link can only name public channels that exist here.");
+    }
+    guest = { channelIds: found.map((channel) => channel.id), accessDays: body.guest.accessDays };
+  }
+
   const { link, token } = await invitesRepo.create({
     workspaceId,
     createdBy: user.id,
     expiresInDays: body.expiresInDays,
     maxUses: body.maxUses,
+    guest,
   });
   const url = `${env.publicUrl}/join/${token}`;
 
@@ -63,6 +79,7 @@ export const POST = handler(async (request: Request) => {
           workspaceName,
           url,
           days: body.expiresInDays,
+          guestAccessDays: guest?.accessDays ?? null,
         }),
       ),
     })),
@@ -75,7 +92,7 @@ export const POST = handler(async (request: Request) => {
     action: "invite.link_created",
     category: "user",
     severity: "warning",
-    target: `${link.tokenPrefix}… · ${body.expiresInDays}d · ${body.maxUses ?? "unlimited"} uses · ${emailed.length} emailed`,
+    target: `${link.tokenPrefix}… · ${body.expiresInDays}d · ${body.maxUses ?? "unlimited"} uses · ${emailed.length} emailed${guest ? ` · GUEST ${guest.accessDays}d in ${link.channelNames.join(", ") || "no channels"}` : ""}`,
     request,
   });
 

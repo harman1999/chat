@@ -1262,7 +1262,15 @@ What makes a guest different is enforced by the server, not by what the screen s
 - **Only an administrator makes one**, and only while guest accounts are allowed (otherwise creating one, or changing someone's role to
   Guest, is refused). Turning the setting off later does not remove existing guests; it stops new ones being made.
 - Changing an existing member into a guest does **not** remove them from the channels they are in — remove them from any they should not keep.
-- Not done: guests invited by link or by email, expiry dates for guest access, and per-guest channel limits beyond membership.
+- **Guest invite links:** in **Invite people**, choose **Invite as → Guest**, tick the public channels they may use, and pick how long
+  their access lasts (7, 30 or 90 days). The link (and the email, if you give addresses) makes a guest in exactly those channels, never
+  the defaults. The count starts when they join, not when the link was made. The role and channels come from the link, never from what
+  the person submits, and a guest link can only name public channels. When the time is up (checked every minute by the gateway, and
+  sessions are never issued for longer than what is left) the account is deactivated and its sessions end, as if an administrator had
+  switched it off; it is recorded in the audit log as `user.access_expired`. An administrator can reinstate it under Administration →
+  Users, which also clears the end date (open-ended again). Needs guest accounts allowed, like any guest.
+- Not done: end dates for guests made by hand (Add person) or an end date an administrator can change, a guest link that names private
+  channels, and per-guest channel limits beyond membership.
 
 ### Link previews
 

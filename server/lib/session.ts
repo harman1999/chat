@@ -47,9 +47,10 @@ export interface SessionContext {
  * expiry it was given.
  */
 export async function sessionLifetimeSeconds(userId: string): Promise<number> {
-  const row = await queryOne<{ hours: string | null; directory_hours: number | null }>(
+  const row = await queryOne<{ hours: string | null; directory_hours: number | null; access_left: number | null }>(
     `SELECT w.settings->>'sessionTimeoutHours' AS hours,
-            CASE WHEN u.auth_source = 'ldap' AND l.enabled THEN l.session_hours END AS directory_hours
+            CASE WHEN u.auth_source = 'ldap' AND l.enabled THEN l.session_hours END AS directory_hours,
+            CASE WHEN u.access_expires_at IS NOT NULL THEN extract(epoch FROM u.access_expires_at - now()) END AS access_left
        FROM users u JOIN workspaces w ON w.id = u.workspace_id
        LEFT JOIN ldap_providers l ON l.workspace_id = u.workspace_id
       WHERE u.id = $1`,
@@ -59,7 +60,9 @@ export async function sessionLifetimeSeconds(userId: string): Promise<number> {
   const workspaceSeconds = Number.isInteger(hours) && hours >= 1 && hours <= 8_760 ? hours * 3_600 : env.sessionTtlSeconds;
   // Someone whose password is kept in the directory is only checked against it at sign-in,
   // so their session is shorter: removal from the directory takes effect within that time.
-  return row?.directory_hours ? Math.min(workspaceSeconds, row.directory_hours * 3_600) : workspaceSeconds;
+  const seconds = row?.directory_hours ? Math.min(workspaceSeconds, row.directory_hours * 3_600) : workspaceSeconds;
+  // Someone whose access ends at a set time (a guest) is never given a session that outlasts it.
+  return row?.access_left != null ? Math.max(1, Math.min(seconds, Math.floor(Number(row.access_left)))) : seconds;
 }
 
 /** Without "remember me", a sign-in lasts this long at most — and the cookie goes when the browser closes. */

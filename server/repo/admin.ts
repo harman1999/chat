@@ -177,7 +177,12 @@ export const adminRepo = {
   /** Within one workspace only; false when the person is not in it. */
   async setUserStatus(workspaceId: string, userId: string, status: AdminUser["status"]): Promise<boolean> {
     const rows = await query<{ id: string }>(
-      `UPDATE users SET account_status = $3 WHERE id = $2 AND workspace_id = $1 RETURNING id`,
+      // Turning an account back on also clears an access end date that has passed: otherwise the next
+      // sweep would switch a reinstated guest off again within the minute. (An administrator who wants a
+      // new end date has no screen for it yet; reinstating gives open-ended access.)
+      `UPDATE users SET account_status = $3,
+              access_expires_at = CASE WHEN $3 = 'active' THEN NULL ELSE access_expires_at END
+        WHERE id = $2 AND workspace_id = $1 RETURNING id`,
       [workspaceId, userId, status],
     );
     return rows.length > 0;

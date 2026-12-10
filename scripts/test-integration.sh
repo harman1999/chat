@@ -117,7 +117,7 @@ curl -fs "http://localhost:$PORT/api/v1/health" >/dev/null || { echo "the app di
 
 echo "▸ starting the live-connection gateway on :$WS_PORT"
 # A one-second heartbeat (30 s in production) so the tests can see a signed-out connection close quickly.
-WS_HEARTBEAT_MS=1000 node_modules/.bin/tsx server/ws/server.ts > .next-test-ws.log 2>&1 &
+WS_HEARTBEAT_MS=1000 GUEST_EXPIRY_SECONDS=1 node_modules/.bin/tsx server/ws/server.ts > .next-test-ws.log 2>&1 &
 WS_PID=$!
 for _ in $(seq 1 40); do
   curl -fs "http://localhost:$WS_PORT/health" >/dev/null 2>&1 && break

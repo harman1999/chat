@@ -468,6 +468,16 @@ export const createInviteSchema = z.object({
   maxUses: z.number().int().min(1).max(1000).nullable().default(null),
   /** Addresses to email the link to. Optional: a link can still be shared by hand. */
   emails: z.array(z.string().trim().email().max(320)).max(20).default([]),
+  /**
+   * A guest link: whoever joins is a guest, in these public channels only (ids), and their access ends
+   * `accessDays` days after they join. Needs guest accounts to be allowed.
+   */
+  guest: z
+    .object({
+      channelIds: z.array(z.string().min(1).max(200)).max(50).default([]),
+      accessDays: z.number().int().min(1).max(365),
+    })
+    .optional(),
 });
 
 /** Joining through an invite link — the invitee chooses their own password. */

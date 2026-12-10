@@ -90,9 +90,17 @@ export function JoinWorkspace({ token }: { token: string }) {
                 Join {invite.workspaceName}
               </h1>
               <p className="mt-1 text-sm text-fg-muted">
-                <strong className="font-medium text-fg">{invite.invitedByName}</strong> invited you.
-                Choose your details to create your account.
+                <strong className="font-medium text-fg">{invite.invitedByName}</strong> invited you
+                {invite.guest ? " as a guest" : ""}. Choose your details to create your account.
               </p>
+              {invite.guest && (
+                <p className="mt-2 text-xs text-fg-muted">
+                  {invite.channelNames.length > 0
+                    ? `You will have access to ${invite.channelNames.map((name) => `#${name}`).join(", ")} only`
+                    : "You will be added to channels once you have joined"}
+                  {invite.accessDays ? `, and your access lasts ${invite.accessDays} days from today.` : "."}
+                </p>
+              )}
             </header>
 
             <div className="space-y-4 px-6 py-5">

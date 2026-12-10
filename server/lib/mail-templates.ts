@@ -48,10 +48,15 @@ export function inviteEmail(input: {
   workspaceName: string;
   url: string;
   days: number;
+  /** A guest invitation: how long their access lasts once they have joined. */
+  guestAccessDays?: number | null;
 }): Mail {
-  const lead = `${input.inviterName} invited you to join ${input.workspaceName} on Helix.`;
+  const lead = `${input.inviterName} invited you to join ${input.workspaceName} on Helix${input.guestAccessDays ? " as a guest" : ""}.`;
   const how = "Open the link to choose your name and password.";
-  const expiry = `The link expires in ${input.days} ${input.days === 1 ? "day" : "days"}.`;
+  const link = `The link expires in ${input.days} ${input.days === 1 ? "day" : "days"}.`;
+  const expiry = input.guestAccessDays
+    ? `${link} Your access then lasts ${input.guestAccessDays} ${input.guestAccessDays === 1 ? "day" : "days"} from when you join.`
+    : link;
   return {
     to: input.to,
     subject: `${input.inviterName} invited you to ${input.workspaceName}`,

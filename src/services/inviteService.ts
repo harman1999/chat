@@ -19,7 +19,13 @@ export const inviteService = {
     return request<InviteLink[]>("/invites");
   },
 
-  create(input: { expiresInDays: 1 | 7 | 30; maxUses: number | null; emails?: string[] }) {
+  create(input: {
+    expiresInDays: 1 | 7 | 30;
+    maxUses: number | null;
+    emails?: string[];
+    /** A guest link: these public channels only, and access ends this many days after joining. */
+    guest?: { channelIds: string[]; accessDays: number };
+  }) {
     return request<InviteCreated>("/invites", { method: "POST", body: input });
   },
 

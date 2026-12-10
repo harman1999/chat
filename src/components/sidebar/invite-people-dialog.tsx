@@ -13,7 +13,8 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmOptions } from "@/components/ui/confirm-dialog";
-import { inviteService } from "@/services";
+import { channelService, inviteService } from "@/services";
+import { useWorkspaceStore } from "@/store";
 import type { InviteCreated } from "@/services/inviteService";
 import { isApiError } from "@/services/http";
 import { formatRelative } from "@/lib/format";
@@ -24,6 +25,17 @@ const EXPIRY = [
   { value: 1, label: "1 day" },
   { value: 7, label: "7 days" },
   { value: 30, label: "30 days" },
+] as const;
+
+const ACCESS = [
+  { value: 7, label: "7 days" },
+  { value: 30, label: "30 days" },
+  { value: 90, label: "90 days" },
+] as const;
+
+const ROLE = [
+  { value: "member", label: "Member" },
+  { value: "guest", label: "Guest" },
 ] as const;
 
 const USES = [
@@ -84,8 +96,9 @@ function parseEmails(text: string): { valid: string[]; invalid: string[] } {
 const MAX_EMAILS = 20;
 
 function describeUses(link: InviteLink): string {
-  if (link.maxUses === null) return `${link.useCount} joined · no limit`;
-  return `${link.useCount} of ${link.maxUses} used`;
+  const guest = link.guest ? `guest · ${link.accessDays ?? "?"} days of access · ` : "";
+  if (link.maxUses === null) return `${guest}${link.useCount} joined · no limit`;
+  return `${guest}${link.useCount} of ${link.maxUses} used`;
 }
 
 /**
@@ -107,6 +120,17 @@ export function InvitePeopleDialog({
   const queryClient = useQueryClient();
   const [expiresInDays, setExpiresInDays] = useState<1 | 7 | 30>(7);
   const [maxUses, setMaxUses] = useState<number | null>(10);
+  const [role, setRole] = useState<"member" | "guest">("member");
+  const [accessDays, setAccessDays] = useState<number>(30);
+  const [guestChannelIds, setGuestChannelIds] = useState<string[]>([]);
+  const workspaceId = useWorkspaceStore((state) => state.workspaceId);
+  // A guest link names public channels; those the inviter can see are offered.
+  const { data: channels } = useQuery({
+    queryKey: ["channels", workspaceId],
+    queryFn: () => channelService.listChannels(workspaceId),
+    enabled: open && role === "guest" && Boolean(workspaceId),
+  });
+  const publicChannels = (channels ?? []).filter((channel) => channel.kind === "public" && !channel.isArchived);
   const [url, setUrl] = useState<string | null>(null);
   const [emailsText, setEmailsText] = useState("");
   const [outcome, setOutcome] = useState<InviteCreated | null>(null);
@@ -123,7 +147,13 @@ export function InvitePeopleDialog({
   const tooMany = emails.length > MAX_EMAILS;
 
   const create = useMutation({
-    mutationFn: () => inviteService.create({ expiresInDays, maxUses, emails }),
+    mutationFn: () =>
+      inviteService.create({
+        expiresInDays,
+        maxUses,
+        emails,
+        ...(role === "guest" ? { guest: { channelIds: guestChannelIds, accessDays } } : {}),
+      }),
     onSuccess: async (result) => {
       setUrl(result.url);
       setOutcome(result);
@@ -195,11 +225,44 @@ export function InvitePeopleDialog({
             <DialogTitle>Invite people to {workspaceName}</DialogTitle>
             <DialogDescription>
               Create a link and share it, or email it straight to people. Whoever opens it chooses
-              their own name and password, and joins as a Member.
+              their own name and password, and joins as {role === "guest" ? "a Guest" : "a Member"}.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 px-5 py-4">
+            <Choice label="Invite as" options={ROLE} value={role} onChange={setRole} />
+            {role === "guest" && (
+              <div className="space-y-3 rounded-md border border-border bg-surface-raised p-3">
+                <Choice label="Their access ends" options={ACCESS} value={accessDays} onChange={setAccessDays} />
+                <p className="-mt-1 text-2xs text-fg-subtle">Counted from the day they join, not from today.</p>
+                <fieldset className="space-y-1">
+                  <legend className="text-xs font-medium text-fg">Channels they can use</legend>
+                  {publicChannels.length === 0 ? (
+                    <p className="text-2xs text-fg-subtle">No public channels to offer. You can add them to channels after they join.</p>
+                  ) : (
+                    <ul className="max-h-28 space-y-0.5 overflow-y-auto scrollbar-thin">
+                      {publicChannels.map((channel) => (
+                        <li key={channel.id}>
+                          <label className="flex items-center gap-2 text-xs text-fg">
+                            <input
+                              type="checkbox"
+                              checked={guestChannelIds.includes(channel.id)}
+                              onChange={(event) =>
+                                setGuestChannelIds((current) =>
+                                  event.target.checked ? [...current, channel.id] : current.filter((id) => id !== channel.id),
+                                )
+                              }
+                            />
+                            <span className="truncate">#{channel.name}</span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className="text-2xs text-fg-subtle">They see only these channels and the people in them. Guest accounts must be allowed under Administration → System.</p>
+                </fieldset>
+              </div>
+            )}
             <Choice label="Link expires after" options={EXPIRY} value={expiresInDays} onChange={setExpiresInDays} />
             <Choice label="Can be used by" options={USES} value={maxUses} onChange={setMaxUses} />
 
