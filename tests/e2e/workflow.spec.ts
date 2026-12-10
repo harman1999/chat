@@ -131,3 +131,82 @@ test.describe("workflow triggers and conditions", () => {
     expect(options).toEqual(["It was done by", "It was not done by"]);
   });
 });
+
+test.describe("schedule, webhook and otherwise", () => {
+  test("a webhook workflow shows its address once, a new address replaces it, and otherwise steps need an only-if", async ({ browser }) => {
+    const admin = await makePerson("admin");
+    const { page, watch } = await newPerson(browser);
+    await signInUi(page, admin.email, admin.password);
+    await page.goto("/admin/system");
+
+    const name = unique("Hook");
+    await page.locator("#wf-name").fill(name);
+    await page.getByLabel("When", { exact: true }).selectOption("webhook");
+    await expect(page.getByLabel("In channel")).toHaveCount(0); // a webhook listens to no channel
+    await page.getByLabel("Step 1 channel").selectOption({ index: 1 });
+    await page.getByLabel("Step 1 message").fill("Hook: {{text}}");
+    // otherwise steps only once there is an only-if to fail
+    await expect(page.getByRole("group", { name: "Otherwise" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Only if…" }).click();
+    await page.getByLabel("Condition 1", { exact: true }).selectOption("text_excludes");
+    await page.getByLabel("Condition 1 text").fill("ignore");
+    await expect(page.getByLabel("Condition 1", { exact: true }).locator("option")).toHaveText(["The text contains", "The text does not contain"]); // no people for a webhook
+    await page.getByRole("button", { name: "Add an otherwise step" }).click();
+    await page.getByLabel("Otherwise, step 1 channel").selectOption({ index: 1 });
+    await page.getByLabel("Otherwise, step 1 message").fill("Ignored");
+    await page.getByRole("button", { name: "Save workflow" }).click();
+
+    const box = page.getByRole("status", { name: "Webhook address" });
+    await expect(box).toContainText("/api/v1/hooks/workflow/hlx_wfh_");
+    await expect(box).toContainText("not shown again");
+    const first = (await box.locator("code").textContent())!;
+    await box.getByRole("button", { name: "Done" }).click();
+    await expect(box).toHaveCount(0);
+
+    const list = page.getByRole("list", { name: "Workflows" });
+    await expect(list).toContainText("its web address is called");
+    expect(await page.content()).not.toContain(first); // the address is not kept anywhere on the page afterwards
+
+    await list.getByRole("button", { name: "New address" }).last().click();
+    const second = (await box.locator("code").textContent())!;
+    expect(second).not.toBe(first);
+    await list.getByRole("button", { name: "Remove" }).last().click();
+    watch.expectNone();
+  });
+
+  test("a schedule asks how often, what time and which zone; weekly asks for a day; it has no only-if", async ({ browser }) => {
+    const admin = await makePerson("admin");
+    const { page, watch } = await newPerson(browser);
+    await signInUi(page, admin.email, admin.password);
+    await page.goto("/admin/system");
+
+    const name = unique("Standup");
+    await page.locator("#wf-name").fill(name);
+    await page.getByLabel("When", { exact: true }).selectOption("schedule");
+    await expect(page.getByRole("button", { name: "Only if…" })).toHaveCount(0);
+    await page.getByLabel("How often").selectOption("week");
+    await page.getByLabel("On which day").selectOption("1");
+    await page.getByLabel("At what time (HH:MM)").fill("09:30");
+    await page.getByLabel("Time zone").fill("Europe/London");
+    await page.getByLabel("Step 1 channel").selectOption({ index: 1 });
+    await page.getByLabel("Step 1 message").fill("Standup {{date}}");
+    const save = page.getByRole("button", { name: "Save workflow" });
+    await page.getByLabel("At what time (HH:MM)").fill("9am");
+    await expect(save).toBeDisabled(); // not a time
+    await page.getByLabel("At what time (HH:MM)").fill("09:30");
+    await expect(save).toBeEnabled();
+    await save.click();
+
+    const list = page.getByRole("list", { name: "Workflows" });
+    await expect(list).toContainText("every Monday at 09:30 (Europe/London)");
+    // loaded back for editing
+    await list.getByRole("button", { name: "Edit" }).last().click();
+    await expect(page.getByLabel("How often")).toHaveValue("week");
+    await expect(page.getByLabel("At what time (HH:MM)")).toHaveValue("09:30");
+    await expect(page.getByLabel("Time zone")).toHaveValue("Europe/London");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await list.getByRole("button", { name: "Remove" }).last().click();
+    watch.expectNone();
+  });
+});
+

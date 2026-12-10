@@ -17,6 +17,9 @@ import { isApiError } from "@/services/http";
 
 const EMPTY_ACTION: WorkflowAction = { type: "post_message", channelId: "", text: "" };
 const MAX_CONDITIONS = 3;
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+const zones = (): string[] => (typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : []);
 
 /** A choice of the columns on a channel's board. */
 function ColumnSelect({ id, channelId, value, onChange }: { id: string; channelId: string; value: string; onChange: (columnId: string) => void }) {
@@ -35,6 +38,45 @@ function ColumnSelect({ id, channelId, value, onChange }: { id: string; channelI
  * and {{column}}. Actions are done as the person who made the workflow, so they can only reach channels
  * that person is in; what a workflow posts or adds never starts another workflow.
  */
+/** A list of up to 5 steps (post a message, or add a card). `prefix` names them for screen readers ("Step 1 channel"). */
+function StepsEditor({ label, prefix, steps, setSteps, min, channels }: { label: string; prefix: string; steps: WorkflowAction[]; setSteps: (next: (all: WorkflowAction[]) => WorkflowAction[]) => void; min: number; channels: { id: string; name: string }[] | undefined }) {
+  const set = (index: number, next: WorkflowAction) => setSteps((all) => all.map((step, i) => (i === index ? next : step)));
+  return (
+    <div className="grid max-w-2xl gap-3" role="group" aria-label={label}>
+      {steps.map((action, index) => {
+        const n = `${prefix} ${index + 1}`;
+        return (
+          <div key={index} className="grid gap-2 rounded-md border border-border p-3">
+            <div className="flex items-center justify-between text-sm font-medium">
+              {n[0].toUpperCase() + n.slice(1)}
+              {steps.length > min && <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${n.toLowerCase()}`} onClick={() => setSteps((all) => all.filter((_, i) => i !== index))}><X /></Button>}
+            </div>
+            <SettingSelect aria-label={`${n} does`} value={action.type}
+              onChange={(event) => set(index, event.target.value === "post_message" ? { type: "post_message", channelId: action.channelId, text: "" } : { type: "create_card", channelId: action.channelId, columnId: "", title: "" })}>
+              <option value="post_message">Post a message</option>
+              <option value="create_card">Add a card to a board</option>
+            </SettingSelect>
+            <SettingSelect aria-label={`${n} channel`} value={action.channelId}
+              onChange={(event) => set(index, action.type === "create_card" ? { ...action, channelId: event.target.value, columnId: "" } : { ...action, channelId: event.target.value })}>
+              <option value="">In which channel…</option>
+              {channels?.map((channel) => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}
+            </SettingSelect>
+            {action.type === "post_message" ? (
+              <Input aria-label={`${n} message`} value={action.text} maxLength={2000} placeholder="Message, e.g. {{user}} finished {{card}}" onChange={(event) => set(index, { ...action, text: event.target.value })} />
+            ) : (
+              <>
+                <ColumnSelect id={`wf-${label}-${index}-column`} channelId={action.channelId} value={action.columnId} onChange={(columnId) => set(index, { ...action, columnId })} />
+                <Input aria-label={`${n} card title`} value={action.title} maxLength={200} placeholder="Card title, e.g. Follow up on {{card}}" onChange={(event) => set(index, { ...action, title: event.target.value })} />
+              </>
+            )}
+          </div>
+        );
+      })}
+      {steps.length < 5 && <Button type="button" variant="secondary" size="sm" className="justify-self-start" onClick={() => setSteps((all) => [...all, { ...EMPTY_ACTION }])}><Plus /> {min === 0 ? "Add an otherwise step" : "Add a step"}</Button>}
+    </div>
+  );
+}
+
 export function WorkflowSettings() {
   const queryClient = useQueryClient();
   const workspace = useActiveWorkspace();
@@ -52,6 +94,14 @@ export function WorkflowSettings() {
   // For a reaction trigger: the one emoji it waits for (empty: any reaction).
   const [triggerEmoji, setTriggerEmoji] = useState("");
   const [conditions, setConditions] = useState<WorkflowCondition[]>([]);
+  // For a schedule: how often, at what time (for hourly, only the minutes count), on which day (weekly), in which time zone.
+  const [every, setEvery] = useState<"hour" | "day" | "weekday" | "week">("day");
+  const [time, setTime] = useState("09:00");
+  const [weekday, setWeekday] = useState(1);
+  const [timeZone, setTimeZone] = useState(browserZone);
+  const [elseActions, setElseActions] = useState<WorkflowAction[]>([]);
+  // A webhook's address is shown once, when it is made (only its hash is kept).
+  const [webhookUrl, setWebhookUrl] = useState<{ name: string; url: string } | null>(null);
   const { data: people } = useUsers();
   const [actions, setActions] = useState<WorkflowAction[]>([{ ...EMPTY_ACTION }]);
   const [isBusy, setIsBusy] = useState(false);
@@ -63,15 +113,15 @@ export function WorkflowSettings() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin-workflows"] });
   const fail = (title: string) => (error: unknown) => toast.error(title, { description: isApiError(error) ? error.message : undefined });
   const actionReady = (action: WorkflowAction) => Boolean(action.channelId) && (action.type === "post_message" ? action.text.trim() : action.columnId && action.title.trim());
-  const triggerReady = kind === "message_keyword" ? Boolean(keyword.trim()) : kind === "card_moved" ? Boolean(triggerColumn) : true;
+  const hasChannel = kind !== "schedule" && kind !== "webhook";
+  const triggerReady = (hasChannel ? Boolean(triggerChannel) : true) && (kind === "message_keyword" ? Boolean(keyword.trim()) : kind === "card_moved" ? Boolean(triggerColumn) : kind === "schedule" ? /^([01]\d|2[0-3]):[0-5]\d$/.test(time) && Boolean(timeZone) : true);
   const conditionReady = (condition: WorkflowCondition) => (condition.type === "person_is" || condition.type === "person_is_not" ? Boolean(condition.userId) : Boolean(condition.value.trim()));
-  const canAdd = Boolean(name.trim() && triggerChannel && triggerReady && conditions.every(conditionReady) && actions.every((action) => actionReady(action)));
+  const canAdd = Boolean(name.trim() && triggerReady && conditions.every(conditionReady) && actions.every((action) => actionReady(action)) && elseActions.every((action) => actionReady(action)));
   const setCondition = (index: number, next: WorkflowCondition) => setConditions((all) => all.map((condition, i) => (i === index ? next : condition)));
-  const setAction = (index: number, next: WorkflowAction) => setActions((all) => all.map((action, i) => (i === index ? next : action)));
 
   const clearForm = () => {
     setEditingId(null);
-    setName(""); setKind("message_keyword"); setTriggerChannel(""); setKeyword(""); setTriggerColumn(""); setTriggerEmoji(""); setConditions([]); setActions([{ ...EMPTY_ACTION }]);
+    setName(""); setKind("message_keyword"); setTriggerChannel(""); setKeyword(""); setTriggerColumn(""); setTriggerEmoji(""); setConditions([]); setElseActions([]); setEvery("day"); setTime("09:00"); setWeekday(1); setTimeZone(browserZone()); setActions([{ ...EMPTY_ACTION }]);
   };
 
   /** Puts a saved workflow into the form, to be changed. */
@@ -79,7 +129,9 @@ export function WorkflowSettings() {
     setEditingId(workflow.id);
     setName(workflow.name);
     setKind(workflow.trigger.type);
-    setTriggerChannel(workflow.trigger.channelId);
+    setTriggerChannel("channelId" in workflow.trigger ? workflow.trigger.channelId : "");
+    if (workflow.trigger.type === "schedule") { setEvery(workflow.trigger.every); setTime(workflow.trigger.time); setWeekday(workflow.trigger.weekday ?? 1); setTimeZone(workflow.trigger.timeZone); }
+    setElseActions((workflow.elseActions ?? []).map((action) => ({ ...action })));
     setKeyword(workflow.trigger.type === "message_keyword" ? workflow.trigger.keyword : "");
     setTriggerColumn(workflow.trigger.type === "card_moved" ? workflow.trigger.columnId : "");
     setTriggerEmoji(workflow.trigger.type === "reaction_added" ? (workflow.trigger.emoji ?? "") : "");
@@ -95,11 +147,16 @@ export function WorkflowSettings() {
         kind === "message_keyword" ? { type: kind, channelId: triggerChannel, keyword: keyword.trim() }
         : kind === "card_moved" ? { type: kind, channelId: triggerChannel, columnId: triggerColumn }
         : kind === "member_joined" ? { type: kind, channelId: triggerChannel }
+        : kind === "schedule" ? { type: kind, every, time, timeZone, ...(every === "week" ? { weekday } : {}) }
+        : kind === "webhook" ? { type: kind }
         : { type: kind, channelId: triggerChannel, ...(triggerEmoji.trim() ? { emoji: triggerEmoji.trim() } : {}) };
       const only = conditions.map((condition) => (condition.type === "text_contains" || condition.type === "text_excludes" ? { ...condition, value: condition.value.trim() } : condition));
       const steps = actions.map((action) => (action.type === "post_message" ? { ...action, text: action.text.trim() } : { ...action, title: action.title.trim() }));
-      if (editingId) await workflowService.update(editingId, { name: name.trim(), trigger, conditions: only, actions: steps });
-      else await workflowService.create({ name: name.trim(), trigger, conditions: only, actions: steps });
+      const otherwise = conditions.length > 0 ? elseActions.map((action) => (action.type === "post_message" ? { ...action, text: action.text.trim() } : { ...action, title: action.title.trim() })) : [];
+      const made = editingId
+        ? await workflowService.update(editingId, { name: name.trim(), trigger, conditions: only, actions: steps, elseActions: otherwise })
+        : await workflowService.create({ name: name.trim(), trigger, conditions: only, actions: steps, elseActions: otherwise });
+      if (made?.webhookUrl) setWebhookUrl({ name: name.trim(), url: made.webhookUrl });
       toast.success(editingId ? "Workflow saved" : "Workflow created");
       clearForm();
       await refresh();
@@ -113,9 +170,11 @@ export function WorkflowSettings() {
   const channelName = (id: string) => (channels?.find((channel) => channel.id === id)?.name ? `#${channels.find((channel) => channel.id === id)?.name}` : "a channel");
   const describe = (workflow: Workflow) => {
     const trigger = workflow.trigger;
-    const where = channelName(trigger.channelId);
+    const where = "channelId" in trigger ? channelName(trigger.channelId) : "";
     const when =
-      trigger.type === "message_keyword" ? `a message in ${where} says “${trigger.keyword}”`
+      trigger.type === "schedule" ? `${{ hour: "every hour", day: "every day", weekday: "every weekday", week: `every ${WEEKDAYS[trigger.weekday ?? 0]}` }[trigger.every]} at ${trigger.every === "hour" ? `:${trigger.time.slice(3)} past` : trigger.time} (${trigger.timeZone})`
+      : trigger.type === "webhook" ? `its web address is called${workflow.webhookPrefix ? ` (${workflow.webhookPrefix}…)` : ""}`
+      : trigger.type === "message_keyword" ? `a message in ${where} says “${trigger.keyword}”`
       : trigger.type === "card_moved" ? `a card in ${where} moves to a chosen column`
       : trigger.type === "member_joined" ? `someone joins ${where}`
       : `someone reacts ${trigger.emoji ? `with ${trigger.emoji} ` : ""}to a message in ${where}`;
@@ -127,7 +186,7 @@ export function WorkflowSettings() {
   };
 
   return (
-    <SettingSection title="Workflows" description="When something happens in a channel, do something: answer a word, or react to a card being moved.">
+    <SettingSection title="Workflows" description="When something happens — in a channel, at a set time, or when something outside calls a web address — do something, or something else if an “only if” does not hold.">
       <SettingRow label="Name" htmlFor="wf-name" control={<Input id="wf-name" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />} />
       <SettingRow label="When" htmlFor="wf-kind"
         control={
@@ -136,20 +195,50 @@ export function WorkflowSettings() {
             setKind(next);
             // Someone joining has no text, so conditions about text no longer apply.
             if (next === "member_joined") setConditions((all) => all.filter((condition) => condition.type === "person_is" || condition.type === "person_is_not"));
+            // Nothing happens in a channel for these: a schedule has nothing to check, a webhook has only text.
+            if (next === "schedule") { setConditions([]); setElseActions([]); }
+            if (next === "webhook") setConditions((all) => all.filter((condition) => condition.type === "text_contains" || condition.type === "text_excludes"));
           }}>
             <option value="message_keyword">A message contains a word</option>
             <option value="card_moved">A card is moved to a column</option>
             <option value="member_joined">Someone joins the channel</option>
             <option value="reaction_added">Someone reacts to a message</option>
+            <option value="schedule">At a set time</option>
+            <option value="webhook">Something outside calls a web address</option>
           </SettingSelect>
         } />
-      <SettingRow label="In channel" htmlFor="wf-trigger-channel"
+      {hasChannel && <SettingRow label="In channel" htmlFor="wf-trigger-channel"
         control={
           <SettingSelect id="wf-trigger-channel" value={triggerChannel} onChange={(event) => { setTriggerChannel(event.target.value); setTriggerColumn(""); }}>
             <option value="">Choose a channel…</option>
             {channels?.map((channel) => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}
           </SettingSelect>
-        } />
+        } />}
+      {kind === "schedule" && (
+        <div className="grid max-w-2xl gap-3 sm:grid-cols-2">
+          <SettingSelect aria-label="How often" value={every} onChange={(event) => setEvery(event.target.value as typeof every)}>
+            <option value="hour">Every hour</option>
+            <option value="day">Every day</option>
+            <option value="weekday">Every weekday (Monday to Friday)</option>
+            <option value="week">Every week</option>
+          </SettingSelect>
+          {every === "week" && (
+            <SettingSelect aria-label="On which day" value={weekday} onChange={(event) => setWeekday(Number(event.target.value))}>
+              {WEEKDAYS.map((day, index) => <option key={day} value={index}>{day}</option>)}
+            </SettingSelect>
+          )}
+          <Input aria-label={every === "hour" ? "Minutes past the hour (HH:MM, only the minutes count)" : "At what time (HH:MM)"} value={time} maxLength={5} placeholder="09:30" onChange={(event) => setTime(event.target.value)} />
+          <Input aria-label="Time zone" list="wf-zones" value={timeZone} maxLength={64} onChange={(event) => setTimeZone(event.target.value)} />
+          <datalist id="wf-zones">{zones().map((zone) => <option key={zone} value={zone} />)}</datalist>
+          <p className="text-xs text-fg-muted sm:col-span-2">Runs as you, at that time by the clocks of that zone (daylight saving included). If the server is not running at the time, a run more than an hour late is skipped. {"{{date}}"} is the day. A schedule has no “only if”.</p>
+        </div>
+      )}
+      {kind === "webhook" && (
+        <p className="max-w-2xl text-xs text-fg-muted">
+          Gets its own secret web address, shown once when you save. A POST to it (optionally <code>{`{"text": "…"}`}</code>) runs the steps as you; {"{{text}}"} is that text and {"{{date}}"} the day.
+          Anyone with the address can start it, so treat it like a password: a new address replaces the old one.
+        </p>
+      )}
       {kind === "message_keyword" && (
         <SettingRow label="Word or phrase" htmlFor="wf-keyword" description="Not case-sensitive; found anywhere in a message."
           control={<Input id="wf-keyword" value={keyword} maxLength={60} onChange={(event) => setKeyword(event.target.value)} />} />
@@ -173,8 +262,8 @@ export function WorkflowSettings() {
               }}>
               {kind !== "member_joined" && <option value="text_contains">The text contains</option>}
               {kind !== "member_joined" && <option value="text_excludes">The text does not contain</option>}
-              <option value="person_is">It was done by</option>
-              <option value="person_is_not">It was not done by</option>
+              {kind !== "webhook" && <option value="person_is">It was done by</option>}
+              {kind !== "webhook" && <option value="person_is_not">It was not done by</option>}
             </SettingSelect>
             {condition.type === "text_contains" || condition.type === "text_excludes" ? (
               <Input aria-label={`Condition ${index + 1} text`} value={condition.value} maxLength={60} placeholder="A word or phrase" onChange={(event) => setCondition(index, { ...condition, value: event.target.value })} />
@@ -187,47 +276,36 @@ export function WorkflowSettings() {
             <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove condition ${index + 1}`} onClick={() => setConditions((all) => all.filter((_, i) => i !== index))}><X /></Button>
           </div>
         ))}
-        {conditions.length < MAX_CONDITIONS && (
+        {kind !== "schedule" && conditions.length < MAX_CONDITIONS && (
           <Button type="button" variant="secondary" size="sm" className="justify-self-start" onClick={() => setConditions((all) => [...all, kind === "member_joined" ? { type: "person_is_not", userId: "" } : { type: "text_contains", value: "" }])}>
             <Plus /> Only if…
           </Button>
         )}
       </div>
 
-      <div className="grid max-w-2xl gap-3" role="group" aria-label="Steps">
-        {actions.map((action, index) => (
-          <div key={index} className="grid gap-2 rounded-md border border-border p-3">
-            <div className="flex items-center justify-between text-sm font-medium">
-              Step {index + 1}
-              {actions.length > 1 && <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove step ${index + 1}`} onClick={() => setActions((all) => all.filter((_, i) => i !== index))}><X /></Button>}
-            </div>
-            <SettingSelect aria-label={`Step ${index + 1} does`} value={action.type}
-              onChange={(event) => setAction(index, event.target.value === "post_message" ? { type: "post_message", channelId: action.channelId, text: "" } : { type: "create_card", channelId: action.channelId, columnId: "", title: "" })}>
-              <option value="post_message">Post a message</option>
-              <option value="create_card">Add a card to a board</option>
-            </SettingSelect>
-            <SettingSelect aria-label={`Step ${index + 1} channel`} value={action.channelId}
-              onChange={(event) => setAction(index, action.type === "create_card" ? { ...action, channelId: event.target.value, columnId: "" } : { ...action, channelId: event.target.value })}>
-              <option value="">In which channel…</option>
-              {channels?.map((channel) => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}
-            </SettingSelect>
-            {action.type === "post_message" ? (
-              <Input aria-label={`Step ${index + 1} message`} value={action.text} maxLength={2000} placeholder="Message, e.g. {{user}} finished {{card}}" onChange={(event) => setAction(index, { ...action, text: event.target.value })} />
-            ) : (
-              <>
-                <ColumnSelect id={`wf-step-${index}-column`} channelId={action.channelId} value={action.columnId} onChange={(columnId) => setAction(index, { ...action, columnId })} />
-                <Input aria-label={`Step ${index + 1} card title`} value={action.title} maxLength={200} placeholder="Card title, e.g. Follow up on {{card}}" onChange={(event) => setAction(index, { ...action, title: event.target.value })} />
-              </>
-            )}
-          </div>
-        ))}
-        {actions.length < 5 && <Button type="button" variant="secondary" size="sm" className="justify-self-start" onClick={() => setActions((all) => [...all, { ...EMPTY_ACTION }])}><Plus /> Add a step</Button>}
-      </div>
+      <StepsEditor label="Steps" prefix="Step" steps={actions} setSteps={setActions} min={1} channels={channels} />
+      {conditions.length > 0 && (
+        <>
+          <p className="max-w-2xl text-xs text-fg-muted">Otherwise: what to do when this happens but the “only if” does not hold. Leave empty to do nothing then.</p>
+          <StepsEditor label="Otherwise" prefix="Otherwise, step" steps={elseActions} setSteps={setElseActions} min={0} channels={channels} />
+        </>
+      )}
       {editingId && <p className="max-w-2xl text-xs text-fg-muted">Changing a workflow. Saving new steps makes you the person it runs as, so every channel it names must be one you are in.</p>}
       <div className="flex gap-2">
         <Button onClick={() => void add()} disabled={!canAdd || isBusy}>{isBusy ? <Loader2 className="animate-spin" /> : <WorkflowIcon />} {editingId ? "Update workflow" : "Save workflow"}</Button>
         {editingId && <Button type="button" variant="secondary" onClick={clearForm} disabled={isBusy}>Cancel</Button>}
       </div>
+
+      {webhookUrl && (
+        <div className="grid max-w-2xl gap-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm" role="status" aria-label="Webhook address">
+          <div className="font-medium">Web address for “{webhookUrl.name}”: copy it now, it is not shown again.</div>
+          <code className="break-all rounded bg-surface-sunken p-2 text-xs">{webhookUrl.url}</code>
+          <div className="flex gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={() => void navigator.clipboard.writeText(webhookUrl.url).then(() => toast.success("Copied"), () => toast.error("Could not copy: select it and copy by hand"))}>Copy</Button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setWebhookUrl(null)}>Done</Button>
+          </div>
+        </div>
+      )}
 
       {isPending ? <Skeleton className="h-16 max-w-2xl" /> : (
         <ul className="max-w-2xl divide-y divide-border rounded-md border border-border" aria-label="Workflows">
@@ -245,6 +323,9 @@ export function WorkflowSettings() {
                 <div className="flex shrink-0 items-center gap-2">
                   <Switch aria-label={`${workflow.name} on`} checked={workflow.enabled} onCheckedChange={(enabled) => void workflowService.setEnabled(workflow.id, enabled).then(refresh, fail("Could not change the workflow"))} />
                   <Button variant="secondary" size="sm" onClick={() => startEditing(workflow)}>Edit</Button>
+                  {workflow.trigger.type === "webhook" && (
+                    <Button variant="secondary" size="sm" onClick={() => void workflowService.renewWebhook(workflow.id).then((made) => { setWebhookUrl({ name: workflow.name, url: made.webhookUrl }); return refresh(); }, fail("Could not make a new address"))}>New address</Button>
+                  )}
                   <Button variant="secondary" size="sm" onClick={() => setOpenRuns(openRuns === workflow.id ? null : workflow.id)}>History</Button>
                   <Button variant="secondary" size="sm" onClick={() => void workflowService.remove(workflow.id).then(() => { if (editingId === workflow.id) clearForm(); return refresh(); }, fail("Could not remove the workflow"))}>Remove</Button>
                 </div>

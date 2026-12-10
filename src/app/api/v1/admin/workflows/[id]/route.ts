@@ -6,12 +6,14 @@ import { workflowPatchSchema } from "@server/lib/schemas";
 import { requireUserSession } from "@server/lib/session";
 import { recentRuns, workflowProblem } from "@server/lib/workflow-admin";
 import type { Action, Condition, Trigger } from "@server/lib/workflows";
+import { env } from "@server/env";
+import { generateSecret } from "@server/lib/secrets";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 async function own(workspaceId: string, id: string) {
-  return queryOne<{ name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; created_by: string | null }>(
-    `SELECT name, trigger, conditions, actions, created_by FROM workflows WHERE id = $1 AND workspace_id = $2`,
+  return queryOne<{ name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; else_actions: Action[]; created_by: string | null; webhook_hash: string | null }>(
+    `SELECT name, trigger, conditions, actions, else_actions, created_by, webhook_hash FROM workflows WHERE id = $1 AND workspace_id = $2`,
     [id, workspaceId],
   );
 }
@@ -40,17 +42,27 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
   const existing = await own(workspaceId, id);
   if (!existing) return problem(404, "not_found", "Not found");
 
-  const changesWhatItDoes = body.trigger !== undefined || body.actions !== undefined || body.conditions !== undefined;
+  const changesWhatItDoes = body.trigger !== undefined || body.actions !== undefined || body.conditions !== undefined || body.elseActions !== undefined;
   if (changesWhatItDoes) {
-    const bad = await workflowProblem(workspaceId, user.id, body.trigger ?? existing.trigger, body.actions ?? existing.actions, body.conditions ?? existing.conditions ?? []);
+    const bad = await workflowProblem(workspaceId, user.id, body.trigger ?? existing.trigger, body.actions ?? existing.actions, body.conditions ?? existing.conditions ?? [], body.elseActions ?? existing.else_actions ?? []);
     if (bad) return problem(422, "invalid_workflow", bad);
   }
+  // The webhook address: made when the trigger becomes a webhook (and none exists), dropped when it stops being one.
+  const finalTrigger = body.trigger ?? existing.trigger;
+  const secret = finalTrigger.type === "webhook" && !existing.webhook_hash ? generateSecret("wfh") : null;
+  const dropHook = finalTrigger.type !== "webhook";
+  // A schedule works out its next time afresh (NULL) whenever it is switched on or its trigger changes.
+  const rescheduled = body.trigger !== undefined || body.enabled !== undefined;
   await query(
     `UPDATE workflows SET name = COALESCE($3, name), enabled = COALESCE($4, enabled),
             trigger = COALESCE($5::jsonb, trigger), actions = COALESCE($6::jsonb, actions), conditions = COALESCE($9::jsonb, conditions),
-            created_by = CASE WHEN $7 THEN $8 ELSE created_by END
+            else_actions = COALESCE($10::jsonb, else_actions),
+            created_by = CASE WHEN $7 THEN $8 ELSE created_by END,
+            next_run_at = CASE WHEN $11 THEN NULL ELSE next_run_at END,
+            webhook_hash = CASE WHEN $12 THEN NULL WHEN $13::text IS NOT NULL THEN $13 ELSE webhook_hash END,
+            webhook_prefix = CASE WHEN $12 THEN NULL WHEN $14::text IS NOT NULL THEN $14 ELSE webhook_prefix END
       WHERE id = $1 AND workspace_id = $2`,
-    [id, workspaceId, body.name ?? null, body.enabled ?? null, body.trigger ? JSON.stringify(body.trigger) : null, body.actions ? JSON.stringify(body.actions) : null, changesWhatItDoes, user.id, body.conditions ? JSON.stringify(body.conditions) : null],
+    [id, workspaceId, body.name ?? null, body.enabled ?? null, body.trigger ? JSON.stringify(body.trigger) : null, body.actions ? JSON.stringify(body.actions) : null, changesWhatItDoes, user.id, body.conditions ? JSON.stringify(body.conditions) : null, body.elseActions ? JSON.stringify(body.elseActions) : null, rescheduled, dropHook, secret?.hash ?? null, secret?.prefix ?? null],
   );
   const handedOver = changesWhatItDoes && existing.created_by !== user.id;
   await audit({
@@ -61,6 +73,7 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
     target: `${existing.name}${body.name ? ` → ${body.name}` : ""}${body.enabled === undefined ? "" : body.enabled ? " (on)" : " (off)"}${changesWhatItDoes ? " (trigger or steps changed)" : ""}${handedOver ? ` (now runs as the editor; before: ${existing.created_by ?? "nobody"})` : ""}`,
     request,
   });
+  if (secret) return json({ webhookUrl: `${env.publicUrl}/api/v1/hooks/workflow/${secret.plaintext}` });
   return noContent();
 });
 

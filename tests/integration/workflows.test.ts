@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { clearPasswordLimits, createUser, db, owner, unique, type Client, type TestUser } from "./helpers";
+import { api, clearPasswordLimits, createUser, db, newIp, owner, unique, type Client, type TestUser } from "./helpers";
 
 /** Workflows: a trigger in a channel, and actions done as the person who made it. */
 
@@ -360,6 +360,137 @@ describe("workflows", () => {
     expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { trigger: joinTrigger })).status).toBe(422);
     const now = ((await boss.get("/admin/workflows")).data.items as { id: string; trigger: { type: string } }[]).find((w) => w.id === wf.data.id)!;
     expect(now.trigger.type).toBe("message_keyword");
+  });
+
+  it("does the other steps when the trigger fires but the only-if does not hold (otherwise)", async () => {
+    const wf = await make({
+      trigger: { type: "message_keyword", channelId: channel, keyword: "invoice" },
+      conditions: [{ type: "text_contains", value: "paid" }],
+      actions: [{ type: "post_message", channelId: side, text: "PAID: {{text}}" }],
+      elseActions: [{ type: "post_message", channelId: side, text: "UNPAID: {{text}}" }],
+    });
+    expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+    await memberClient.post(`/channels/${channel}/messages`, { body: "invoice 7 is paid" });
+    await memberClient.post(`/channels/${channel}/messages`, { body: "invoice 8 is late" });
+    await memberClient.post(`/channels/${channel}/messages`, { body: "no match at all" }); // the trigger itself did not fire: nothing either way
+    await until(async () => { const said = await bodies(side); return said.includes("PAID: invoice 7 is paid") && said.includes("UNPAID: invoice 8 is late"); }, "both branches");
+    await sleep(500);
+    const said = await bodies(side);
+    expect(said.filter((b) => b.startsWith("PAID:") || b.startsWith("UNPAID:")).length).toBeGreaterThanOrEqual(2);
+    expect(said.some((b) => b.includes("no match at all"))).toBe(false);
+    const history = await runs(wf.data.id);
+    expect(history).toHaveLength(2);
+    expect(history.map((r) => r.detail).sort()).toEqual(["", "Did the “otherwise” steps."]);
+    // saved, listed, changed
+    const listed = ((await boss.get("/admin/workflows")).data.items as { id: string; elseActions: unknown[] }[]).find((w) => w.id === wf.data.id)!;
+    expect(listed.elseActions).toHaveLength(1);
+    expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { elseActions: [] })).status).toBe(204);
+    await memberClient.post(`/channels/${channel}/messages`, { body: "invoice 9 is late" });
+    await sleep(900);
+    expect((await runs(wf.data.id)).length).toBe(2); // no otherwise steps: nothing to do, nothing recorded
+  });
+
+  it("checks otherwise steps, and a schedule or webhook, when saved", async () => {
+    const actions = [{ type: "post_message", channelId: side, text: "x" }];
+    const keyword = { type: "message_keyword", channelId: channel, keyword: "k" };
+    expect((await make({ trigger: keyword, actions, elseActions: actions })).status).toBe(422); // otherwise with nothing to fail
+    expect((await make({ trigger: keyword, actions, conditions: [{ type: "text_contains", value: "x" }], elseActions: [{ type: "post_message", channelId: "nope", text: "x" }] })).status).toBe(422);
+    const daily = { type: "schedule", every: "day", time: "09:00", timeZone: "Europe/London" };
+    expect((await make({ trigger: daily, actions })).status).toBe(201);
+    expect((await make({ trigger: { ...daily, time: "9am" }, actions })).status).toBe(400);
+    expect((await make({ trigger: { ...daily, timeZone: "Mars/Olympus" }, actions })).status).toBe(422);
+    expect((await make({ trigger: { ...daily, weekday: 2 }, actions })).status).toBe(422); // a day only goes with weekly
+    expect((await make({ trigger: { type: "schedule", every: "week", time: "09:00", timeZone: "UTC" }, actions })).status).toBe(422); // weekly needs one
+    expect((await make({ trigger: daily, actions, conditions: [{ type: "text_contains", value: "x" }] })).status).toBe(422); // nothing to check
+    expect((await make({ trigger: { type: "webhook" }, actions, conditions: [{ type: "person_is", userId: member.id }] })).status).toBe(422);
+    expect((await make({ trigger: { type: "webhook" }, actions, conditions: [{ type: "text_contains", value: "x" }] })).status).toBe(201);
+    // a step in a channel the maker is not in is refused for these too
+    const theirs = (await memberClient.post("/channels", { name: unique("wfpriv"), kind: "private", memberIds: [] })).data.id as string;
+    expect((await make({ trigger: daily, actions: [{ type: "post_message", channelId: theirs, text: "x" }] })).status).toBe(422);
+    await db().query(`DELETE FROM channels WHERE id = $1`, [theirs]);
+  });
+
+  it("runs a schedule when its time comes, once, as the person who made it — and not when it is off, or long overdue", async () => {
+    const wf = await make({
+      trigger: { type: "schedule", every: "day", time: "09:00", timeZone: "UTC" },
+      actions: [{ type: "post_message", channelId: side, text: "Standup {{date}}" }],
+    });
+    expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+    // first it works out its next time, without running (so a new one does not run the 09:00 that has just gone)
+    const next = await until(async () => (await db().query(`SELECT next_run_at FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].next_run_at, "its next time");
+    expect(new Date(next).getTime()).toBeGreaterThan(Date.now());
+    await sleep(1500);
+    expect((await runs(wf.data.id)).length).toBe(0);
+
+    await db().query(`UPDATE workflows SET next_run_at = now() - interval '2 minutes' WHERE id = $1`, [wf.data.id]);
+    await until(async () => (await bodies(side)).some((b) => /^Standup \d{4}-\d\d-\d\d$/.test(b)), "the run");
+    await sleep(2500); // and not again
+    expect((await bodies(side)).filter((b) => b.startsWith("Standup ")).length).toBe(1);
+    expect((await runs(wf.data.id)).map((r) => r.status)).toEqual(["ok"]);
+    const after = (await db().query(`SELECT next_run_at FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].next_run_at;
+    expect(new Date(after).getTime()).toBeGreaterThan(Date.now()); // moved on to tomorrow
+    const author = (await boss.get(`/channels/${side}/messages`)).data.items.find((m: { body: string }) => m.body.startsWith("Standup "));
+    expect(author.authorId).toBeTruthy();
+
+    // switched off: due, but nothing runs
+    await boss.patch(`/admin/workflows/${wf.data.id}`, { enabled: false });
+    await db().query(`UPDATE workflows SET next_run_at = now() - interval '2 minutes' WHERE id = $1`, [wf.data.id]);
+    await sleep(2500);
+    expect((await bodies(side)).filter((b) => b.startsWith("Standup ")).length).toBe(1);
+    // switched back on: it works out its time afresh instead of running the old one
+    await boss.patch(`/admin/workflows/${wf.data.id}`, { enabled: true });
+    expect((await db().query(`SELECT next_run_at FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].next_run_at).toBeNull();
+    await until(async () => (await db().query(`SELECT next_run_at FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].next_run_at, "a fresh time");
+    expect((await bodies(side)).filter((b) => b.startsWith("Standup ")).length).toBe(1);
+
+    // more than an hour late (the gateway was down): skipped, recorded, and carried on
+    await db().query(`UPDATE workflows SET next_run_at = now() - interval '3 hours' WHERE id = $1`, [wf.data.id]);
+    await until(async () => (await runs(wf.data.id)).some((r) => r.status === "skipped"), "the skipped note");
+    expect((await bodies(side)).filter((b) => b.startsWith("Standup ")).length).toBe(1);
+  });
+
+  it("starts from its own secret address: shown once, a bare call or some text, with the text in the template and in the only-if", async () => {
+    const wf = await make({
+      trigger: { type: "webhook" },
+      conditions: [{ type: "text_excludes", value: "ignore" }],
+      actions: [{ type: "post_message", channelId: side, text: "Hook says: {{text}}" }],
+      elseActions: [{ type: "post_message", channelId: side, text: "Hook ignored" }],
+    });
+    expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+    const url = wf.data.webhookUrl as string;
+    expect(url).toMatch(/\/api\/v1\/hooks\/workflow\/hlx_wfh_/);
+    const path = new URL(url).pathname.replace("/api/v1", "");
+    // only the hash is kept, and the list does not give the address back
+    const row = (await db().query(`SELECT webhook_hash FROM workflows WHERE id = $1`, [wf.data.id])).rows[0];
+    expect(row.webhook_hash).toHaveLength(64);
+    expect(JSON.stringify((await boss.get("/admin/workflows")).data)).not.toContain(url.split("/").pop()!);
+
+    const call = (body?: unknown, p = path) => api("POST", p, { body: body as never, ip: newIp() });
+    expect((await call({ text: "deploy finished" })).status).toBe(202);
+    await until(async () => (await bodies(side)).includes("Hook says: deploy finished"), "the text");
+    expect((await call({ text: "please ignore this" })).status).toBe(202);
+    await until(async () => (await bodies(side)).includes("Hook ignored"), "the otherwise branch");
+    expect((await call({ text: "x".repeat(2001) })).status).toBe(400);
+    expect((await call({ text: 5 })).status).toBe(400);
+    expect((await call({ text: "ping" }, "/hooks/workflow/hlx_wfh_not_a_real_secret")).status).toBe(404);
+
+    // a new address replaces the old one at once
+    const renewed = await boss.post(`/admin/workflows/${wf.data.id}/webhook`, {});
+    expect(renewed.status).toBe(200);
+    expect((await call({ text: "old address" })).status).toBe(404);
+    expect((await call({ text: "new address" }, new URL(renewed.data.webhookUrl).pathname.replace("/api/v1", ""))).status).toBe(202);
+    await until(async () => (await bodies(side)).includes("Hook says: new address"), "the new address");
+
+    // off: the same answer as a wrong address
+    await boss.patch(`/admin/workflows/${wf.data.id}`, { enabled: false });
+    expect((await call({ text: "while off" }, new URL(renewed.data.webhookUrl).pathname.replace("/api/v1", ""))).status).toBe(404);
+    // no longer a webhook: the address is gone for good
+    await boss.patch(`/admin/workflows/${wf.data.id}`, { enabled: true, trigger: { type: "schedule", every: "day", time: "09:00", timeZone: "UTC" }, conditions: [], elseActions: [] });
+    expect((await db().query(`SELECT webhook_hash FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].webhook_hash).toBeNull();
+    // becoming one again makes a new address, handed over once
+    const again = await boss.patch(`/admin/workflows/${wf.data.id}`, { trigger: { type: "webhook" } });
+    expect(again.status).toBe(200);
+    expect(again.data.webhookUrl).toMatch(/hlx_wfh_/);
   });
 
   it("can be deleted, taking its history with it", async () => {

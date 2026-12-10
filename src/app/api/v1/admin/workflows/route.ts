@@ -7,13 +7,15 @@ import { workflowSchema } from "@server/lib/schemas";
 import { requireUserSession } from "@server/lib/session";
 import { workflowProblem } from "@server/lib/workflow-admin";
 import { MAX_WORKFLOWS } from "@server/lib/workflows";
+import { env } from "@server/env";
+import { generateSecret } from "@server/lib/secrets";
 
 /** The workspace's workflows, each with how its last run went. */
 export const GET = handler(async () => {
   const { user, workspaceId } = await requireUserSession();
   await requirePermission(user.id, "p_admin_settings");
   const items = await query(
-    `SELECT w.id, w.name, w.enabled, w.trigger, w.conditions, w.actions, w.created_by AS "createdBy", w.created_at AS "createdAt",
+    `SELECT w.id, w.name, w.enabled, w.trigger, w.conditions, w.actions, w.else_actions AS "elseActions", w.webhook_prefix AS "webhookPrefix", w.next_run_at AS "nextRunAt", w.created_by AS "createdBy", w.created_at AS "createdAt",
             u.display_name AS "creatorName",
             (SELECT r.status FROM workflow_runs r WHERE r.workflow_id = w.id ORDER BY r.ran_at DESC, r.id LIMIT 1) AS "lastStatus",
             (SELECT r.detail FROM workflow_runs r WHERE r.workflow_id = w.id ORDER BY r.ran_at DESC, r.id LIMIT 1) AS "lastDetail",
@@ -32,11 +34,13 @@ export const POST = handler(async (request: Request) => {
   const input = await parseBody(request, workflowSchema);
   const count = await queryOne<{ n: number }>(`SELECT count(*)::int AS n FROM workflows WHERE workspace_id = $1`, [workspaceId]);
   if ((count?.n ?? 0) >= MAX_WORKFLOWS) return problem(409, "too_many", `A workspace can have at most ${MAX_WORKFLOWS} workflows.`);
-  const bad = await workflowProblem(workspaceId, user.id, input.trigger, input.actions, input.conditions);
+  const bad = await workflowProblem(workspaceId, user.id, input.trigger, input.actions, input.conditions, input.elseActions);
   if (bad) return problem(422, "invalid_workflow", bad);
   const id = `wf_${randomUUID()}`;
-  await query(`INSERT INTO workflows (id, workspace_id, name, enabled, trigger, conditions, actions, created_by) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8)`,
-    [id, workspaceId, input.name, input.enabled, JSON.stringify(input.trigger), JSON.stringify(input.conditions), JSON.stringify(input.actions), user.id]);
-  await audit({ actorId: user.id, action: "workflow.created", category: "system", severity: "warning", target: input.name, request });
-  return json({ id }, { status: 201 });
+  // A webhook workflow gets its own secret address, shown now and never again (only its hash is kept).
+  const secret = input.trigger.type === "webhook" ? generateSecret("wfh") : null;
+  await query(`INSERT INTO workflows (id, workspace_id, name, enabled, trigger, conditions, actions, else_actions, created_by, webhook_hash, webhook_prefix) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,$9,$10,$11)`,
+    [id, workspaceId, input.name, input.enabled, JSON.stringify(input.trigger), JSON.stringify(input.conditions), JSON.stringify(input.actions), JSON.stringify(input.elseActions), user.id, secret?.hash ?? null, secret?.prefix ?? null]);
+  await audit({ actorId: user.id, action: "workflow.created", category: "system", severity: "warning", target: `${input.name}${secret ? " (webhook)" : ""}`, request });
+  return json({ id, ...(secret ? { webhookUrl: `${env.publicUrl}/api/v1/hooks/workflow/${secret.plaintext}` } : {}) }, { status: 201 });
 });

@@ -2,12 +2,15 @@ import { randomUUID } from "node:crypto";
 import { query, queryOne } from "../db/client";
 import { announceBoardChange } from "./board-notify";
 import { postMessage } from "./post-message";
-import { conditionsHold, matches, MAX_RUNS_PER_MINUTE, render, type Action, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
+import { conditionsHold, dayIn, matches, MAX_RUNS_PER_MINUTE, render, type Action, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
+import { hashSecret } from "./secrets";
 import { boardsRepo } from "../repo/boards";
 import { channelsRepo } from "../repo/channels";
 import { usersRepo } from "../repo/users";
 
-interface Row { id: string; name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; created_by: string | null }
+interface Row { id: string; name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; else_actions: Action[]; created_by: string | null }
+type ChannelEvent = Exclude<WorkflowEvent, { kind: "schedule" | "webhook" }>;
+const COLUMNS = "id, name, trigger, conditions, actions, else_actions, created_by";
 
 const KEEP_RUNS = 50;
 
@@ -17,7 +20,7 @@ async function record(workflowId: string, status: "ok" | "failed" | "skipped", d
 }
 
 /** Does what the workflow's actions say, as the person who made it. Throws with a reason on the first one that cannot be done. */
-async function perform(workflow: Row, event: WorkflowEvent): Promise<void> {
+async function perform(workflow: Row, event: WorkflowEvent, steps: Action[]): Promise<void> {
   const creatorId = workflow.created_by;
   if (!creatorId || (await usersRepo.accountStatus(creatorId)) !== "active") throw new Error("The person who made this workflow is no longer active.");
   const creator = await usersRepo.get(creatorId, event.workspaceId);
@@ -25,9 +28,10 @@ async function perform(workflow: Row, event: WorkflowEvent): Promise<void> {
 
   // The channel the workflow listens to: its maker must still be in it, or what is said there would keep being relayed
   // for someone who can no longer read it (it was checked only when the workflow was made).
-  if (!(await channelsRepo.isMember(event.channelId, creatorId))) throw new Error(`${creator.displayName} is not in that channel: the one this workflow listens to.`);
+  // (A schedule or a webhook listens to no channel.)
+  if (event.channelId && !(await channelsRepo.isMember(event.channelId, creatorId))) throw new Error(`${creator.displayName} is not in that channel: the one this workflow listens to.`);
 
-  for (const [index, action] of workflow.actions.entries()) {
+  for (const [index, action] of steps.entries()) {
     const where = `Step ${index + 1}`;
     if (!(await channelsRepo.isMember(action.channelId, creatorId))) throw new Error(`${where}: ${creator.displayName} is not in that channel.`);
     if (action.type === "post_message") {
@@ -48,36 +52,47 @@ async function perform(workflow: Row, event: WorkflowEvent): Promise<void> {
 }
 
 /**
+ * Does one run of a workflow for `event`: its steps if every "only if" holds, its "otherwise" steps if not (nothing, when it
+ * has none). One workflow runs at most MAX_RUNS_PER_MINUTE times a minute; the rest are skipped, with one note saying so.
+ */
+async function runOne(workflow: Row, event: WorkflowEvent): Promise<void> {
+  const holds = conditionsHold(workflow.conditions ?? [], event);
+  const steps = holds ? workflow.actions : (workflow.else_actions ?? []);
+  if (steps.length === 0) return;
+  const recent = await queryOne<{ n: number; skipped: number }>(
+    `SELECT count(*) FILTER (WHERE status <> 'skipped')::int AS n, count(*) FILTER (WHERE status = 'skipped')::int AS skipped
+       FROM workflow_runs WHERE workflow_id = $1 AND ran_at > now() - interval '1 minute'`,
+    [workflow.id],
+  );
+  if ((recent?.n ?? 0) >= MAX_RUNS_PER_MINUTE) {
+    if (!recent?.skipped) await record(workflow.id, "skipped", `More than ${MAX_RUNS_PER_MINUTE} runs in a minute; the rest were skipped.`);
+    return;
+  }
+  const note = holds ? "" : "Otherwise: ";
+  try {
+    await perform(workflow, event, steps);
+    await record(workflow.id, "ok", holds ? "" : "Did the “otherwise” steps.");
+  } catch (error) {
+    await record(workflow.id, "failed", `${note}${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/**
  * Runs every enabled workflow in the workspace that waits for `event`. Never throws and is not awaited by
  * the request: what a workflow does is not the concern of the person whose message or card started it.
- * What a workflow posts or adds does not start workflows (no loops), and one workflow runs at most
- * MAX_RUNS_PER_MINUTE times a minute.
+ * What a workflow posts or adds does not start workflows (no loops).
  */
-export async function runWorkflows(event: WorkflowEvent): Promise<void> {
+export async function runWorkflows(event: ChannelEvent): Promise<void> {
   try {
     const type = { message: "message_keyword", card_moved: "card_moved", member_joined: "member_joined", reaction: "reaction_added" }[event.kind];
     const rows = await query<Row>(
-      `SELECT id, name, trigger, conditions, actions, created_by FROM workflows
+      `SELECT ${COLUMNS} FROM workflows
         WHERE workspace_id = $1 AND enabled AND trigger->>'type' = $2 AND trigger->>'channelId' = $3`,
       [event.workspaceId, type, event.channelId],
     );
-    for (const workflow of rows.filter((row) => matches(row.trigger, event) && conditionsHold(row.conditions ?? [], event))) {
+    for (const workflow of rows.filter((row) => matches(row.trigger, event))) {
       try {
-        const recent = await queryOne<{ n: number; skipped: number }>(
-          `SELECT count(*) FILTER (WHERE status <> 'skipped')::int AS n, count(*) FILTER (WHERE status = 'skipped')::int AS skipped
-             FROM workflow_runs WHERE workflow_id = $1 AND ran_at > now() - interval '1 minute'`,
-          [workflow.id],
-        );
-        if ((recent?.n ?? 0) >= MAX_RUNS_PER_MINUTE) {
-          if (!recent?.skipped) await record(workflow.id, "skipped", `More than ${MAX_RUNS_PER_MINUTE} runs in a minute; the rest were skipped.`);
-          continue;
-        }
-        try {
-          await perform(workflow, event);
-          await record(workflow.id, "ok", "");
-        } catch (error) {
-          await record(workflow.id, "failed", error instanceof Error ? error.message : String(error));
-        }
+        await runOne(workflow, event);
       } catch (error) {
         console.error("[workflows] could not run", workflow.id, String(error));
       }
@@ -85,6 +100,32 @@ export async function runWorkflows(event: WorkflowEvent): Promise<void> {
   } catch (error) {
     console.error("[workflows] pass failed:", String(error));
   }
+}
+
+/** A schedule's time has come (the gateway's job calls this once per due workflow). */
+export async function runScheduledWorkflow(workflow: Row & { workspace_id: string }): Promise<void> {
+  try {
+    if (workflow.trigger.type !== "schedule") return;
+    await runOne(workflow, { kind: "schedule", workspaceId: workflow.workspace_id, channelId: "", channelName: "", userName: "", userId: "", date: dayIn(new Date(), workflow.trigger.timeZone) });
+  } catch (error) {
+    console.error("[workflows] schedule failed:", workflow.id, String(error));
+  }
+}
+
+/**
+ * Something called a workflow's secret address. Answers whether there was an enabled workflow behind it (the caller is
+ * told nothing else); the run itself is not waited for.
+ */
+export async function runWebhookWorkflow(secret: string, text: string): Promise<boolean> {
+  const workflow = await queryOne<Row & { workspace_id: string }>(
+    `SELECT ${COLUMNS}, workspace_id FROM workflows WHERE webhook_hash = $1 AND enabled AND trigger->>'type' = 'webhook'`,
+    [hashSecret(secret)],
+  );
+  if (!workflow) return false;
+  void runOne(workflow, { kind: "webhook", workspaceId: workflow.workspace_id, channelId: "", channelName: "", userName: "", userId: "", text, date: dayIn(new Date(), "UTC") }).catch((error) =>
+    console.error("[workflows] webhook failed:", workflow.id, String(error)),
+  );
+  return true;
 }
 
 /** For a card moved to a column: finds the names the templates may use, then runs the workflows. */

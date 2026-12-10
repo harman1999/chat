@@ -56,6 +56,7 @@ export CLAMAV_HOST=127.0.0.1 CLAMAV_PORT=13310
 export LDAP_SYNC=off  # the directory check is run by hand in its test
 export SCHEDULED_MESSAGES_SECONDS=1  # so a scheduled message is sent within a second of its time
 export WORKFLOW_JOINS_SECONDS=1  # and a "someone joins" workflow runs within a second of the join
+export WORKFLOW_SCHEDULE_SECONDS=1  # and a due schedule is picked up within a second
 export METRICS_TOKEN=test-metrics-token-test-metrics-token-0001
 # Push notifications are delivered to a stand-in push service started by the tests (an https server on
 # this machine, with a throwaway certificate the app is told to trust). Real endpoints are only accepted

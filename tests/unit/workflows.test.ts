@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conditionsHold, eventText, matches, render, type WorkflowEvent } from "../../server/lib/workflows";
+import { conditionsHold, dayIn, eventText, matches, nextRun, render, validTime, validTimeZone, type WorkflowEvent } from "../../server/lib/workflows";
 
 const message = (text: string, channelId = "c1", userId = "u1"): WorkflowEvent => ({ kind: "message", workspaceId: "w", channelId, channelName: "ops", text, userName: "Ada", userId });
 const moved = (columnId = "col1", channelId = "c1"): WorkflowEvent => ({ kind: "card_moved", workspaceId: "w", channelId, channelName: "ops", columnId, columnName: "Done", cardTitle: "Ship it", userName: "Ada", userId: "u1" });
@@ -105,5 +105,67 @@ describe("templates for the new events", () => {
 
   it("never fills in what was filled in, so a person's name or text cannot add placeholders", () => {
     expect(render("{{text}}", reacted("👍", "{{user}} {{emoji}}"))).toBe("{{user}} {{emoji}}");
+  });
+});
+
+describe("schedules", () => {
+  const at = (iso: string) => new Date(iso);
+  const sched = (every: "hour" | "day" | "weekday" | "week", time: string, timeZone = "UTC", weekday?: number) => ({ type: "schedule" as const, every, time, timeZone, ...(weekday === undefined ? {} : { weekday }) });
+
+  it("hourly: the next time the minutes match, never the moment it is", () => {
+    expect(nextRun(sched("hour", "00:15"), at("2026-12-10T09:10:00Z")).toISOString()).toBe("2026-12-10T09:15:00.000Z");
+    expect(nextRun(sched("hour", "00:15"), at("2026-12-10T09:15:00Z")).toISOString()).toBe("2026-12-10T10:15:00.000Z");
+    expect(nextRun(sched("hour", "00:15"), at("2026-12-10T09:59:59Z")).toISOString()).toBe("2026-12-10T10:15:00.000Z");
+  });
+
+  it("daily: today if it is still ahead, else tomorrow, by the clocks of the zone", () => {
+    expect(nextRun(sched("day", "09:30"), at("2026-12-10T08:00:00Z")).toISOString()).toBe("2026-12-10T09:30:00.000Z");
+    expect(nextRun(sched("day", "09:30"), at("2026-12-10T09:30:00Z")).toISOString()).toBe("2026-12-11T09:30:00.000Z");
+    // Asia/Kolkata is UTC+5:30 with no daylight saving: 09:30 there is 04:00 UTC
+    expect(nextRun(sched("day", "09:30", "Asia/Kolkata"), at("2026-12-10T03:00:00Z")).toISOString()).toBe("2026-12-10T04:00:00.000Z");
+    // New York in December is UTC-5
+    expect(nextRun(sched("day", "09:00", "America/New_York"), at("2026-12-10T12:00:00Z")).toISOString()).toBe("2026-12-10T14:00:00.000Z");
+  });
+
+  it("follows daylight saving: 09:00 in London is 08:00 UTC in summer and 09:00 in winter", () => {
+    expect(nextRun(sched("day", "09:00", "Europe/London"), at("2026-07-01T00:00:00Z")).toISOString()).toBe("2026-07-01T08:00:00.000Z");
+    expect(nextRun(sched("day", "09:00", "Europe/London"), at("2026-12-01T00:00:00Z")).toISOString()).toBe("2026-12-01T09:00:00.000Z");
+    // the day the clocks go back (2026-10-25): still once, at 09:00 local
+    expect(nextRun(sched("day", "09:00", "Europe/London"), at("2026-10-25T00:00:00Z")).toISOString()).toBe("2026-10-25T09:00:00.000Z");
+  });
+
+  it("weekdays skip the weekend; weekly keeps to one day (0 = Sunday)", () => {
+    // 2026-12-11 is a Friday
+    expect(nextRun(sched("weekday", "09:00"), at("2026-12-11T10:00:00Z")).toISOString()).toBe("2026-12-14T09:00:00.000Z"); // Monday
+    expect(nextRun(sched("weekday", "09:00"), at("2026-12-11T08:00:00Z")).toISOString()).toBe("2026-12-11T09:00:00.000Z");
+    expect(nextRun(sched("week", "09:00", "UTC", 1), at("2026-12-10T00:00:00Z")).toISOString()).toBe("2026-12-14T09:00:00.000Z");
+    expect(nextRun(sched("week", "09:00", "UTC", 0), at("2026-12-10T00:00:00Z")).toISOString()).toBe("2026-12-13T09:00:00.000Z");
+    // a week to the same day, when today's time has passed
+    expect(nextRun(sched("week", "09:00", "UTC", 4), at("2026-12-10T09:00:00Z")).toISOString()).toBe("2026-12-17T09:00:00.000Z");
+  });
+
+  it("the day in the zone is the zone's day, not UTC's", () => {
+    expect(dayIn(at("2026-12-10T23:30:00Z"), "Asia/Kolkata")).toBe("2026-12-11");
+    expect(dayIn(at("2026-12-10T23:30:00Z"), "UTC")).toBe("2026-12-10");
+  });
+
+  it("knows good and bad times and zones", () => {
+    expect(validTime("09:30")).toBe(true);
+    expect(validTime("24:00")).toBe(false);
+    expect(validTime("9:30")).toBe(false);
+    expect(validTimeZone("Europe/London")).toBe(true);
+    expect(validTimeZone("Mars/Olympus")).toBe(false);
+  });
+
+  it("is never started by something said in a channel, and a webhook's text is what the text conditions and {{text}} see", () => {
+    const message = { kind: "message" as const, workspaceId: "w", channelId: "c1", channelName: "general", text: "hello", userName: "Ann", userId: "u1" };
+    expect(matches(sched("day", "09:00"), message)).toBe(false);
+    expect(matches({ type: "webhook" }, message)).toBe(false);
+    const hook = { kind: "webhook" as const, workspaceId: "w", channelId: "" as const, channelName: "" as const, userName: "" as const, userId: "" as const, text: "Build FAILED on main", date: "2026-12-10" };
+    expect(conditionsHold([{ type: "text_contains", value: "failed" }], hook)).toBe(true);
+    expect(conditionsHold([{ type: "text_excludes", value: "failed" }], hook)).toBe(false);
+    expect(render("{{date}}: {{text}}", hook)).toBe("2026-12-10: Build FAILED on main");
+    expect(render("{{date}}", { ...hook, kind: "schedule" } as never)).toBe("2026-12-10");
+    expect(render("{{date}}", message)).toBe("");
   });
 });

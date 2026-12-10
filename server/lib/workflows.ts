@@ -6,7 +6,15 @@ export type Trigger =
   /** Someone becomes a member of the channel (however they were added). */
   | { type: "member_joined"; channelId: string }
   /** Someone reacts to a message in the channel; `emoji` (an emoji, or `:custom_name:`) limits it to that one. */
-  | { type: "reaction_added"; channelId: string; emoji?: string };
+  | { type: "reaction_added"; channelId: string; emoji?: string }
+  /** At a set time: every hour (at `time`'s minutes), every day, Monday to Friday, or one `weekday` (0 = Sunday), in `timeZone`. */
+  | { type: "schedule"; every: ScheduleEvery; time: string; weekday?: number; timeZone: string }
+  /** When something outside calls the workflow's own secret address; the call may carry some `text`. */
+  | { type: "webhook" };
+
+export type ScheduleEvery = "hour" | "day" | "weekday" | "week";
+/** Triggers with no channel of their own: they do not wait for anything that happens in one. */
+export const hasChannel = (trigger: Trigger): trigger is Extract<Trigger, { channelId: string }> => trigger.type !== "schedule" && trigger.type !== "webhook";
 
 /** "Only if": every condition has to hold for the workflow to run. */
 export type Condition =
@@ -25,7 +33,11 @@ export type WorkflowEvent =
   | { kind: "message"; workspaceId: string; channelId: string; channelName: string; text: string; userName: string; userId: string }
   | { kind: "card_moved"; workspaceId: string; channelId: string; channelName: string; columnId: string; columnName: string; cardTitle: string; userName: string; userId: string }
   | { kind: "member_joined"; workspaceId: string; channelId: string; channelName: string; userName: string; userId: string }
-  | { kind: "reaction"; workspaceId: string; channelId: string; channelName: string; emoji: string; text: string; userName: string; userId: string };
+  | { kind: "reaction"; workspaceId: string; channelId: string; channelName: string; emoji: string; text: string; userName: string; userId: string }
+  /** The time came (no channel, no person). `date` is the day it is in the schedule's time zone. */
+  | { kind: "schedule"; workspaceId: string; channelId: ""; channelName: ""; userName: ""; userId: ""; date: string }
+  /** Something called the webhook, with `text` (maybe empty). */
+  | { kind: "webhook"; workspaceId: string; channelId: ""; channelName: ""; userName: ""; userId: ""; text: string; date: string };
 
 export const MAX_WORKFLOWS = 50;
 export const MAX_ACTIONS = 5;
@@ -35,7 +47,8 @@ export const MAX_RUNS_PER_MINUTE = 30;
 
 /** Whether `event` is what `trigger` waits for. */
 export function matches(trigger: Trigger, event: WorkflowEvent): boolean {
-  if (trigger.channelId !== event.channelId) return false;
+  // A schedule and a webhook are started on their own, never by something said or done in a channel.
+  if (!hasChannel(trigger) || trigger.channelId !== event.channelId) return false;
   switch (trigger.type) {
     case "message_keyword":
       return event.kind === "message" && event.text.toLowerCase().includes(trigger.keyword.toLowerCase());
@@ -50,7 +63,7 @@ export function matches(trigger: Trigger, event: WorkflowEvent): boolean {
 
 /** The words an event carries, for the text conditions: a message, the message reacted to, a card's title; nothing for a join. */
 export function eventText(event: WorkflowEvent): string {
-  if (event.kind === "message" || event.kind === "reaction") return event.text;
+  if (event.kind === "message" || event.kind === "reaction" || event.kind === "webhook") return event.text;
   if (event.kind === "card_moved") return event.cardTitle;
   return "";
 }
@@ -75,17 +88,82 @@ export function conditionsHold(conditions: Condition[], event: WorkflowEvent): b
 const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1)}…` : value);
 
 /**
- * Fills {{user}}, {{channel}}, {{text}}, {{card}}, {{column}} and {{emoji}} in `template`. Values are taken as plain
+ * Fills {{user}}, {{channel}}, {{text}}, {{card}}, {{column}}, {{emoji}} and {{date}} in `template`. Values are taken as plain
  * text (never filled in again), so what someone typed in a message cannot add more placeholders.
  */
 export function render(template: string, event: WorkflowEvent): string {
   const values: Record<string, string> = {
     user: event.userName,
     channel: event.channelName,
-    text: event.kind === "message" || event.kind === "reaction" ? clip(event.text.replace(/\s+/g, " ").trim(), 300) : "",
+    text: event.kind === "message" || event.kind === "reaction" || event.kind === "webhook" ? clip(event.text.replace(/\s+/g, " ").trim(), 300) : "",
     card: event.kind === "card_moved" ? event.cardTitle : "",
     column: event.kind === "card_moved" ? event.columnName : "",
     emoji: event.kind === "reaction" ? event.emoji : "",
+    date: event.kind === "schedule" || event.kind === "webhook" ? event.date : "",
   };
-  return template.replace(/\{\{\s*(user|channel|text|card|column|emoji)\s*\}\}/g, (_whole, name: string) => values[name]);
+  return template.replace(/\{\{\s*(user|channel|text|card|column|emoji|date)\s*\}\}/g, (_whole, name: string) => values[name]);
+}
+
+/* ------------------------------------------------------------------ schedules */
+
+export const MAX_ELSE_ACTIONS = MAX_ACTIONS;
+const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+/** Whether `timeZone` is a time zone this server knows (for example "Europe/London"). */
+export function validTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function validTime(time: string): boolean {
+  return TIME.test(time);
+}
+
+interface Zoned { year: number; month: number; day: number; hour: number; minute: number }
+
+function zoned(at: Date, timeZone: string): Zoned {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(at);
+  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  return { year: get("year"), month: get("month"), day: get("day"), hour: get("hour") % 24, minute: get("minute") };
+}
+
+/** The moment that is `hour:minute` on that calendar day, by the clocks in `timeZone` (the first one, if the clocks repeat it). */
+function zonedToUtc(year: number, month: number, day: number, hour: number, minute: number, timeZone: string): Date {
+  const wall = Date.UTC(year, month - 1, day, hour, minute);
+  const offset = (at: number) => {
+    const z = zoned(new Date(at), timeZone);
+    return Date.UTC(z.year, z.month - 1, z.day, z.hour, z.minute) - Math.floor(at / 60_000) * 60_000;
+  };
+  let guess = wall - offset(wall);
+  guess = wall - offset(guess); // once more: the offset at the answer, not at the guess
+  return new Date(guess);
+}
+
+/** The day, as `YYYY-MM-DD`, it is in `timeZone` at `at`. */
+export function dayIn(at: Date, timeZone: string): string {
+  const z = zoned(at, timeZone);
+  return `${z.year}-${String(z.month).padStart(2, "0")}-${String(z.day).padStart(2, "0")}`;
+}
+
+/** The first time after `after` that a schedule trigger is due. */
+export function nextRun(trigger: Extract<Trigger, { type: "schedule" }>, after: Date): Date {
+  const [hours, minutes] = trigger.time.split(":").map(Number);
+  if (trigger.every === "hour") {
+    const next = new Date(Math.floor(after.getTime() / 3_600_000) * 3_600_000 + minutes * 60_000);
+    return next.getTime() > after.getTime() ? next : new Date(next.getTime() + 3_600_000);
+  }
+  const today = zoned(after, trigger.timeZone);
+  for (let ahead = 0; ahead <= 8; ahead += 1) {
+    const day = new Date(Date.UTC(today.year, today.month - 1, today.day + ahead));
+    const weekday = day.getUTCDay();
+    if (trigger.every === "weekday" && (weekday === 0 || weekday === 6)) continue;
+    if (trigger.every === "week" && weekday !== trigger.weekday) continue;
+    const at = zonedToUtc(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), hours, minutes, trigger.timeZone);
+    if (at.getTime() > after.getTime()) return at;
+  }
+  throw new Error("No next time for this schedule.");
 }

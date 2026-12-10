@@ -1293,7 +1293,7 @@ What makes a guest different is enforced by the server, not by what the screen s
 - **Guest invite links:** in **Invite people**, choose **Invite as → Guest**, tick the public channels they may use, and pick how long
   their access lasts (7, 30 or 90 days). The link (and the email, if you give addresses) makes a guest in exactly those channels, never
   the defaults. The count starts when they join, not when the link was made. The role and channels come from the link, never from what
-  the person submits, and a guest link can only name public channels. When the time is up (checked every minute by the gateway, and
+  the person submits. When the time is up (checked every minute by the gateway, and
   sessions are never issued for longer than what is left) the account is deactivated and its sessions end, as if an administrator had
   switched it off; it is recorded in the audit log as `user.access_expired`. An administrator can reinstate it under Administration →
   Users, which also clears the end date (open-ended again). Needs guest accounts allowed, like any guest.
@@ -1302,7 +1302,13 @@ What makes a guest different is enforced by the server, not by what the screen s
   (at least a minute ahead, up to three years, switched off by the gateway, reinstating clears it). Not for your own account, an
   Owner, or someone at your own level; recorded in the audit log as `user.access_end_set`. It never switches an account back on:
   a deactivated person stays deactivated until reinstated.
-- Not done: a guest link that names private channels, and per-guest channel limits beyond membership.
+- **Guest links into private channels:** under the public list the dialog offers the private channels *you* are in, in a separate
+  warned section. Ticking one needs a second box ("anyone who uses this link joins … and can read what is said there"); without it the
+  server refuses (`confirm_private`), and it refuses a private channel you are not a member of. The link is tied to its maker: each time
+  it is used the guest joins a private channel only if the maker is **still a member** of it (and still an active account), so someone
+  who leaves the channel stops the link opening it, and a channel that was public when the link was made but is private now is never
+  joined. The join page marks private channels, and the audit entry for the link says `PRIVATE: …`. Up to 10 private channels per link.
+- Not done: per-guest channel limits beyond membership.
 
 ### Link previews
 
@@ -1576,11 +1582,24 @@ Administration → System → **Workflows**: "when this happens in a channel, do
 
 - **When:** a message in a channel contains a word or phrase (any case, anywhere in the message); a board card in a channel is moved to a chosen
   column (moving it within its own column does nothing); **someone joins the channel**; or **someone reacts to a message** in it (to any emoji, or
-  only the one named: an emoji, or `:custom_name:`, which must exist).
+  only the one named: an emoji, or `:custom_name:`, which must exist); **at a set time**; or **when something outside calls its web address**.
+- **At a set time:** every hour (at the minutes you give), every day, every weekday (Monday to Friday) or one day a week, at `HH:MM` by the clocks of a
+  time zone you choose (daylight saving followed; the form offers your browser's zone). It runs as the person who saved it. The gateway checks every
+  30 seconds (`WORKFLOW_SCHEDULE_SECONDS`; `WORKFLOW_SCHEDULE=off` stops it). Saving, switching on or changing the trigger works out the next time afresh
+  without running anything, so switching one on at 09:05 does not run the 09:00 one. A run more than an hour late (the gateway was down) is not made up:
+  it is recorded as skipped and the schedule carries on. Two gateways never run the same time twice. A schedule has nothing to check, so no "only if".
+  `{{date}}` is the day in that zone.
+- **A web address:** a workflow with this trigger gets its own secret address, `POST /api/v1/hooks/workflow/<secret>`, shown **once** when saved (only a
+  hash is kept; **New address** makes another and the old one stops at once). The body may be empty or `{"text": "…"}` (up to 2,000 characters); `{{text}}`
+  is that text and the text conditions look at it (person conditions are refused: nobody here made the call). Answers `202`; a wrong or switched-off address
+  gets the same `404`. It runs as the person who saved it and still obeys the 30 runs a minute and the channels-you-are-in rules. Anyone with the address
+  can start it, so treat it like a password.
+- **Otherwise:** when there is an "only if", you may add up to 5 **otherwise** steps for when the trigger fired but the conditions did not hold (with none,
+  nothing happens then). The history says "Did the “otherwise” steps." for those runs.
 - **Only if** (up to 3, all of which must hold; none means every time): *the text contains* / *does not contain* a word or phrase, *it was done by* /
   *was not done by* a chosen person. "The text" is the message, the message that was reacted to, or the card's title (a join has no text, so text
   conditions are refused there); "done by" is whoever wrote, reacted, moved the card or joined.
-- **Then** (1 to 5 steps, in order): post a message in a channel, or add a card to a channel's board column. Text can use `{{user}}` (who sent the message, reacted, moved the card or joined), `{{channel}}`, `{{text}}` (the message, or the message reacted to, up to 300 characters), `{{card}}`, `{{column}}` and `{{emoji}}` (the reaction). What is filled in is never searched for more placeholders.
+- **Then** (1 to 5 steps, in order): post a message in a channel, or add a card to a channel's board column. Text can use `{{user}}` (who sent the message, reacted, moved the card or joined), `{{channel}}`, `{{text}}` (the message, or the message reacted to, up to 300 characters), `{{card}}`, `{{column}}`, `{{emoji}}` (the reaction) and `{{date}}` (for a schedule or a webhook). What is filled in is never searched for more placeholders.
 - **Who does it:** the person who saved the workflow. Steps can only reach channels that person is in (checked when saving, and again each time it runs), the channels must be public or private channels (not direct messages), and a card's column must be on that channel's board. If that person is deactivated or has left a channel, the run is recorded as failed, with the reason, and nothing after the failing step is done.
 - **Safety:** what a workflow posts or adds never starts another workflow, so there are no loops. One workflow runs at most 30 times a minute; after that runs are skipped (once noted in its history). Posted messages go through the same checks as any message, including data-loss rules and archived channels.
 - **Changing one:** **Edit** on a workflow loads it into the form (the trigger can become a different kind, steps can be added and removed);
@@ -1598,10 +1617,10 @@ Administration → System → **Workflows**: "when this happens in a channel, do
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/admin/workflows` | The workflows, each with how its last run went |
-| `POST /api/v1/admin/workflows` `{name, trigger, conditions?, actions, enabled?}` | Make one (triggers `message_keyword` / `card_moved` / `member_joined` / `reaction_added`, conditions `text_contains` / `text_excludes` / `person_is` / `person_is_not`, actions `post_message` / `create_card`) |
-| `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; change any of `name`, `enabled`, `trigger`, `conditions`, `actions` (each replaced whole); delete |
+| `POST /api/v1/admin/workflows` `{name, trigger, conditions?, actions, elseActions?, enabled?}` | Make one (triggers `message_keyword` / `card_moved` / `member_joined` / `reaction_added` / `schedule` / `webhook` — a webhook answers with its one-time `webhookUrl`; conditions `text_contains` / `text_excludes` / `person_is` / `person_is_not`, actions `post_message` / `create_card`) |
+| `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; change any of `name`, `enabled`, `trigger`, `conditions`, `actions`, `elseActions` (each replaced whole); delete. `POST /api/v1/admin/workflows/{id}/webhook` makes a new address for a webhook one |
 
-Not included: triggers on schedules or webhooks, branching ("otherwise do this"), conditions beyond text and person, and steps that call outside services.
+Not included: more than one level of branching (a single "otherwise"), conditions beyond text and person, schedules more often than hourly, and steps that call outside services.
 
 ## Calls, huddles and screen sharing
 

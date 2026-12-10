@@ -545,6 +545,16 @@ const workflowTrigger = z.discriminatedUnion("type", [
   z.object({ type: z.literal("member_joined"), channelId: wfId }),
   // An emoji, or `:custom_name:`; left out for any reaction.
   z.object({ type: z.literal("reaction_added"), channelId: wfId, emoji: z.string().trim().min(1).max(40).optional() }),
+  z.object({
+    type: z.literal("schedule"),
+    every: z.enum(["hour", "day", "weekday", "week"]),
+    /** HH:MM; for an hourly schedule only the minutes count. */
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    /** 0 = Sunday; only with a weekly schedule. */
+    weekday: z.number().int().min(0).max(6).optional(),
+    timeZone: z.string().min(1).max(64),
+  }),
+  z.object({ type: z.literal("webhook") }),
 ]);
 const workflowConditions = z
   .array(
@@ -556,26 +566,25 @@ const workflowConditions = z
     ]),
   )
   .max(3);
-const workflowActions = z
-  .array(
-    z.discriminatedUnion("type", [
-      z.object({ type: z.literal("post_message"), channelId: wfId, text: z.string().trim().min(1).max(2000) }),
-      z.object({ type: z.literal("create_card"), channelId: wfId, columnId: wfId, title: z.string().trim().min(1).max(200) }),
-    ]),
-  )
-  .min(1)
-  .max(5);
+const workflowAction = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("post_message"), channelId: wfId, text: z.string().trim().min(1).max(2000) }),
+  z.object({ type: z.literal("create_card"), channelId: wfId, columnId: wfId, title: z.string().trim().min(1).max(200) }),
+]);
+const workflowActions = z.array(workflowAction).min(1).max(5);
+/** "Otherwise": steps for when the trigger fired but the "only if" did not hold (none: do nothing). */
+const workflowElseActions = z.array(workflowAction).max(5);
 export const workflowSchema = z.object({
   name: z.string().trim().min(1).max(80),
   trigger: workflowTrigger,
   /** Only run if all of these hold; none means every time. */
   conditions: workflowConditions.default([]),
   actions: workflowActions,
+  elseActions: workflowElseActions.default([]),
   enabled: z.boolean().default(true),
 });
 /** Any of these may be changed: the trigger and the steps are each replaced whole. */
 export const workflowPatchSchema = z
-  .object({ name: z.string().trim().min(1).max(80).optional(), enabled: z.boolean().optional(), trigger: workflowTrigger.optional(), conditions: workflowConditions.optional(), actions: workflowActions.optional() })
+  .object({ name: z.string().trim().min(1).max(80).optional(), enabled: z.boolean().optional(), trigger: workflowTrigger.optional(), conditions: workflowConditions.optional(), actions: workflowActions.optional(), elseActions: workflowElseActions.optional() })
   .refine((value) => Object.values(value).some((field) => field !== undefined), { message: "Nothing to change" });
 export const boardCommentSchema = z.object({ body: z.string().trim().min(1).max(2000) });
 export const boardColumnSchema = z.object({ name: z.string().trim().min(1).max(60) });

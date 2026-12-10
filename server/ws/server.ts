@@ -21,6 +21,7 @@ import { startRetentionJob } from "../jobs/retention";
 import { startGuestExpiryJob } from "../jobs/guest-expiry";
 import { startScheduledMessagesJob } from "../jobs/scheduled-messages";
 import { startWorkflowJoinsJob } from "../jobs/workflow-joins";
+import { startWorkflowScheduleJob } from "../jobs/workflow-schedule";
 import { assertProductionConfig } from "../lib/production-check";
 import { sessionIdFor } from "../lib/session-token";
 import { createSubscriber, presenceKey, redis, REALTIME_CHANNEL, sessionKey } from "../lib/redis";
@@ -486,7 +487,9 @@ async function main() {
   const stopScheduled = startScheduledMessagesJob();
   const stopGuestExpiry = startGuestExpiryJob();
   const stopWorkflowJoins = startWorkflowJoinsJob();
+  const stopWorkflowSchedule = startWorkflowScheduleJob();
   const stopJobs = () => {
+    stopWorkflowSchedule();
     stopWorkflowJoins();
     stopGuestExpiry();
     stopScheduled();
