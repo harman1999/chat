@@ -138,3 +138,8 @@ export async function noHorizontalScroll(page: Page) {
   expect(overflow, "the page scrolls sideways").toBeLessThanOrEqual(1);
 }
 export type { BrowserContext };
+
+/** A call to the API as the test owner, to set things up or put them back. */
+export async function asOwner(method: string, path: string, body?: unknown) {
+  return api(method, path, { cookie: await owner(), body });
+}

@@ -20,6 +20,7 @@ interface LinkRow {
   guest: boolean;
   access_days: number | null;
   channel_names: string[] | null;
+  private_channel_names: string[] | null;
 }
 
 function mapLink(row: LinkRow): InviteLink {
@@ -34,6 +35,7 @@ function mapLink(row: LinkRow): InviteLink {
     guest: row.guest,
     accessDays: row.access_days,
     channelNames: row.channel_names ?? [],
+    privateChannelNames: row.private_channel_names ?? [],
   };
 }
 
@@ -51,16 +53,16 @@ export const invitesRepo = {
     expiresInDays: number;
     maxUses: number | null;
     /** Makes a guest link (the caller has already checked that guests are allowed). */
-    guest?: { channelIds: string[]; accessDays: number };
+    guest?: { channelIds: string[]; privateChannelIds?: string[]; accessDays: number };
   }): Promise<{ link: InviteLink; token: string }> {
     const id = `inv_${randomUUID()}`;
     const secret = generateSecret("inv");
     await query(
-      `INSERT INTO invite_links (id, workspace_id, token_hash, token_prefix, created_by, expires_at, max_uses, guest, channel_ids, access_days)
-       VALUES ($1,$2,$3,$4,$5, now() + ($6 || ' days')::interval, $7, $8, $9::text[], $10)`,
+      `INSERT INTO invite_links (id, workspace_id, token_hash, token_prefix, created_by, expires_at, max_uses, guest, channel_ids, access_days, private_channel_ids)
+       VALUES ($1,$2,$3,$4,$5, now() + ($6 || ' days')::interval, $7, $8, $9::text[], $10, $11::text[])`,
       [
         id, input.workspaceId, secret.hash, secret.prefix, input.createdBy, input.expiresInDays, input.maxUses,
-        Boolean(input.guest), input.guest?.channelIds ?? [], input.guest?.accessDays ?? null,
+        Boolean(input.guest), input.guest?.channelIds ?? [], input.guest?.accessDays ?? null, input.guest?.privateChannelIds ?? [],
       ],
     );
     const links = await invitesRepo.listActive(input.workspaceId);
@@ -81,12 +83,30 @@ export const invitesRepo = {
     );
   },
 
+  /**
+   * The private channels of this workspace among `ids` that the person `creatorId` is a member of (and is an active account):
+   * the only ones a link may bring a guest into. Used when the link is made, and again every time it is used — a link
+   * cannot outlive its maker's place in the channel, so someone who has left a private channel (or been deactivated)
+   * cannot go on opening it to outsiders through an old link.
+   */
+  async privateChannelsOf(workspaceId: string, creatorId: string, ids: string[]): Promise<{ id: string; name: string }[]> {
+    if (ids.length === 0) return [];
+    return query<{ id: string; name: string }>(
+      `SELECT c.id, c.name FROM channels c
+        WHERE c.workspace_id = $1 AND c.kind = 'private' AND NOT c.is_archived AND c.id = ANY($3::text[])
+          AND EXISTS (SELECT 1 FROM channel_members m WHERE m.channel_id = c.id AND m.user_id = $2)
+          AND EXISTS (SELECT 1 FROM users u WHERE u.id = $2 AND u.account_status = 'active')`,
+      [workspaceId, creatorId, ids],
+    );
+  },
+
   /** Links that can still be used — not revoked, not expired, not used up. */
   async listActive(workspaceId: string): Promise<InviteLink[]> {
     const rows = await query<LinkRow>(
       `SELECT l.id, l.token_prefix, l.created_at, l.expires_at, l.max_uses, l.use_count,
               l.revoked_at, u.display_name AS creator_name, l.guest, l.access_days,
-              (SELECT array_agg(c.name ORDER BY c.name) FROM channels c WHERE c.id = ANY(l.channel_ids)) AS channel_names
+              (SELECT array_agg(c.name ORDER BY c.name) FROM channels c WHERE c.id = ANY(l.channel_ids || l.private_channel_ids)) AS channel_names,
+              (SELECT array_agg(c.name ORDER BY c.name) FROM channels c WHERE c.id = ANY(l.private_channel_ids)) AS private_channel_names
          FROM invite_links l JOIN users u ON u.id = l.created_by
         WHERE l.workspace_id = $1 AND l.revoked_at IS NULL AND l.expires_at > now()
           AND (l.max_uses IS NULL OR l.use_count < l.max_uses)
@@ -115,12 +135,18 @@ export const invitesRepo = {
     const row = await queryOne<{
       expires_at: Date; max_uses: number | null; use_count: number; revoked_at: Date | null;
       workspace_name: string; inviter_name: string;
-      guest: boolean; access_days: number | null; channel_names: string[] | null;
+      guest: boolean; access_days: number | null; channel_names: string[] | null; private_channel_names: string[] | null;
     }>(
       `SELECT l.expires_at, l.max_uses, l.use_count, l.revoked_at,
               w.name AS workspace_name, u.display_name AS inviter_name, l.guest, l.access_days,
               (SELECT array_agg(c.name ORDER BY c.name) FROM channels c
-                WHERE c.id = ANY(l.channel_ids) AND c.kind = 'public' AND NOT c.is_archived) AS channel_names
+                WHERE c.workspace_id = l.workspace_id AND NOT c.is_archived AND (
+                  (c.id = ANY(l.channel_ids) AND c.kind = 'public')
+                  OR (c.id = ANY(l.private_channel_ids) AND c.kind = 'private'
+                      AND EXISTS (SELECT 1 FROM channel_members m WHERE m.channel_id = c.id AND m.user_id = l.created_by)))) AS channel_names,
+              (SELECT array_agg(c.name ORDER BY c.name) FROM channels c
+                WHERE c.workspace_id = l.workspace_id AND NOT c.is_archived AND c.id = ANY(l.private_channel_ids) AND c.kind = 'private'
+                  AND EXISTS (SELECT 1 FROM channel_members m WHERE m.channel_id = c.id AND m.user_id = l.created_by)) AS private_channel_names
          FROM invite_links l
          JOIN workspaces w ON w.id = l.workspace_id
          JOIN users u ON u.id = l.created_by
@@ -141,6 +167,7 @@ export const invitesRepo = {
         guest: row.guest,
         accessDays: row.access_days,
         channelNames: row.channel_names ?? [],
+        privateChannelNames: row.private_channel_names ?? [],
       },
     };
   },
@@ -164,11 +191,11 @@ export const invitesRepo = {
     | { ok: false; reason: InviteProblem }
     | { ok: false; reason: "account"; result: Exclude<CreateUserResult, { ok: true }> }
   > {
-    const claimed = await queryOne<{ id: string; workspace_id: string; guest: boolean; access_days: number | null; channel_ids: string[] }>(
+    const claimed = await queryOne<{ id: string; workspace_id: string; guest: boolean; access_days: number | null; channel_ids: string[]; private_channel_ids: string[]; created_by: string }>(
       `UPDATE invite_links SET use_count = use_count + 1
         WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
           AND (max_uses IS NULL OR use_count < max_uses)
-      RETURNING id, workspace_id, guest, access_days, channel_ids`,
+      RETURNING id, workspace_id, guest, access_days, channel_ids, private_channel_ids, created_by`,
       [hashSecret(input.token)],
     );
 
@@ -208,6 +235,10 @@ export const invitesRepo = {
         username: attempt === 1 ? base : `${base}${attempt}`,
         roleId,
         channels,
+        // Private channels the link names — and only those its maker is still in (see privateChannelsOf).
+        privateChannelIds: claimed.guest
+          ? (await invitesRepo.privateChannelsOf(claimed.workspace_id, claimed.created_by, claimed.private_channel_ids)).map((row) => row.id)
+          : [],
       });
       if (created.ok || created.reason !== "username_taken") break;
     }

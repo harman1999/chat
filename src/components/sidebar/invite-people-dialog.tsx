@@ -123,6 +123,9 @@ export function InvitePeopleDialog({
   const [role, setRole] = useState<"member" | "guest">("member");
   const [accessDays, setAccessDays] = useState<number>(30);
   const [guestChannelIds, setGuestChannelIds] = useState<string[]>([]);
+  // Private channels are offered separately, and only with an explicit "yes, an outsider may go in there".
+  const [privateChannelIds, setPrivateChannelIds] = useState<string[]>([]);
+  const [confirmPrivate, setConfirmPrivate] = useState(false);
   const workspaceId = useWorkspaceStore((state) => state.workspaceId);
   // A guest link names public channels; those the inviter can see are offered.
   const { data: channels } = useQuery({
@@ -131,6 +134,8 @@ export function InvitePeopleDialog({
     enabled: open && role === "guest" && Boolean(workspaceId),
   });
   const publicChannels = (channels ?? []).filter((channel) => channel.kind === "public" && !channel.isArchived);
+  // Only private channels the inviter is in (the list is of their own channels): a link cannot open a conversation they cannot read.
+  const privateChannels = (channels ?? []).filter((channel) => channel.kind === "private" && !channel.isArchived);
   const [url, setUrl] = useState<string | null>(null);
   const [emailsText, setEmailsText] = useState("");
   const [outcome, setOutcome] = useState<InviteCreated | null>(null);
@@ -152,7 +157,7 @@ export function InvitePeopleDialog({
         expiresInDays,
         maxUses,
         emails,
-        ...(role === "guest" ? { guest: { channelIds: guestChannelIds, accessDays } } : {}),
+        ...(role === "guest" ? { guest: { channelIds: guestChannelIds, privateChannelIds, confirmPrivate: privateChannelIds.length > 0 && confirmPrivate, accessDays } } : {}),
       }),
     onSuccess: async (result) => {
       setUrl(result.url);
@@ -261,6 +266,37 @@ export function InvitePeopleDialog({
                   )}
                   <p className="text-2xs text-fg-subtle">They see only these channels and the people in them. Guest accounts must be allowed under Administration → System.</p>
                 </fieldset>
+                {privateChannels.length > 0 && (
+                  <fieldset className="space-y-1 rounded-md border border-warning/40 bg-warning/5 p-2">
+                    <legend className="px-1 text-xs font-medium text-fg">Private channels (optional)</legend>
+                    <ul className="max-h-24 space-y-0.5 overflow-y-auto scrollbar-thin">
+                      {privateChannels.map((channel) => (
+                        <li key={channel.id}>
+                          <label className="flex items-center gap-2 text-xs text-fg">
+                            <input
+                              type="checkbox"
+                              checked={privateChannelIds.includes(channel.id)}
+                              onChange={(event) => {
+                                setPrivateChannelIds((current) => (event.target.checked ? [...current, channel.id] : current.filter((id) => id !== channel.id)));
+                                if (!event.target.checked) setConfirmPrivate(false);
+                              }}
+                            />
+                            <span className="truncate">#{channel.name}</span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                    {privateChannelIds.length > 0 && (
+                      <label className="flex items-start gap-2 pt-1 text-2xs text-fg">
+                        <input type="checkbox" className="mt-0.5" checked={confirmPrivate} onChange={(event) => setConfirmPrivate(event.target.checked)} />
+                        <span>
+                          I understand that anyone who uses this link joins {privateChannelIds.length === 1 ? "this private channel" : "these private channels"} and can read what is said there.
+                          It only works while I am still a member.
+                        </span>
+                      </label>
+                    )}
+                  </fieldset>
+                )}
               </div>
             )}
             <Choice label="Link expires after" options={EXPIRY} value={expiresInDays} onChange={setExpiresInDays} />
@@ -321,7 +357,7 @@ export function InvitePeopleDialog({
                 variant="primary"
                 size="sm"
                 className="w-full"
-                disabled={create.isPending || badEmails.length > 0 || tooMany}
+                disabled={create.isPending || badEmails.length > 0 || tooMany || (role === "guest" && privateChannelIds.length > 0 && !confirmPrivate)}
                 onClick={() => create.mutate()}
               >
                 {create.isPending ? <Loader2 className="animate-spin" /> : emails.length > 0 ? <Mail /> : <Link2 />}

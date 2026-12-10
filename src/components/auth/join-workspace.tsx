@@ -96,7 +96,7 @@ export function JoinWorkspace({ token }: { token: string }) {
               {invite.guest && (
                 <p className="mt-2 text-xs text-fg-muted">
                   {invite.channelNames.length > 0
-                    ? `You will have access to ${invite.channelNames.map((name) => `#${name}`).join(", ")} only`
+                    ? `You will have access to ${invite.channelNames.map((name) => (invite.privateChannelNames?.includes(name) ? `#${name} (private)` : `#${name}`)).join(", ")} only`
                     : "You will be added to channels once you have joined"}
                   {invite.accessDays ? `, and your access lasts ${invite.accessDays} days from today.` : "."}
                 </p>

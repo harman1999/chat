@@ -38,7 +38,7 @@ export const POST = handler(async (request: Request) => {
   }
 
   // A guest link: only while the workspace allows guests, and only for public channels of this workspace.
-  let guest: { channelIds: string[]; accessDays: number } | undefined;
+  let guest: { channelIds: string[]; privateChannelIds: string[]; accessDays: number } | undefined;
   if (body.guest) {
     if (!(await guestsAllowed(workspaceId))) {
       return problem(422, "guests_not_allowed", "Guest accounts are turned off. Turn them on under Administration → System first.");
@@ -48,7 +48,20 @@ export const POST = handler(async (request: Request) => {
     if (unknown.length > 0) {
       return problem(422, "unknown_channels", "A guest link can only name public channels that exist here.");
     }
-    guest = { channelIds: found.map((channel) => channel.id), accessDays: body.guest.accessDays };
+    // Private channels, on purpose and one by one: the person making the link has to be in each (they cannot hand out
+    // a way into a conversation they cannot read), and has to say they know this lets an outsider into it.
+    let privateChannelIds: string[] = [];
+    if (body.guest.privateChannelIds.length > 0) {
+      if (!body.guest.confirmPrivate) {
+        return problem(422, "confirm_private", "This link would let a guest into private channels. Confirm that you mean to.");
+      }
+      const mine = await invitesRepo.privateChannelsOf(workspaceId, user.id, body.guest.privateChannelIds);
+      if (mine.length !== new Set(body.guest.privateChannelIds).size) {
+        return problem(422, "unknown_channels", "A guest link can only name private channels that you are a member of.");
+      }
+      privateChannelIds = mine.map((channel) => channel.id);
+    }
+    guest = { channelIds: found.map((channel) => channel.id), privateChannelIds, accessDays: body.guest.accessDays };
   }
 
   const { link, token } = await invitesRepo.create({
@@ -92,7 +105,7 @@ export const POST = handler(async (request: Request) => {
     action: "invite.link_created",
     category: "user",
     severity: "warning",
-    target: `${link.tokenPrefix}… · ${body.expiresInDays}d · ${body.maxUses ?? "unlimited"} uses · ${emailed.length} emailed${guest ? ` · GUEST ${guest.accessDays}d in ${link.channelNames.join(", ") || "no channels"}` : ""}`,
+    target: `${link.tokenPrefix}… · ${body.expiresInDays}d · ${body.maxUses ?? "unlimited"} uses · ${emailed.length} emailed${guest ? ` · GUEST ${guest.accessDays}d in ${link.channelNames.join(", ") || "no channels"}${link.privateChannelNames.length ? ` (PRIVATE: ${link.privateChannelNames.join(", ")})` : ""}` : ""}`,
     request,
   });
 

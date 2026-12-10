@@ -628,6 +628,8 @@ export interface InviteLink {
   guest: boolean;
   accessDays: number | null;
   channelNames: string[];
+  /** Of those, the private ones the maker chose to let this link into. */
+  privateChannelNames: string[];
 }
 
 /** What someone opening an invite link sees before joining. */
@@ -639,6 +641,8 @@ export interface InvitePreview {
   guest: boolean;
   accessDays: number | null;
   channelNames: string[];
+  /** Of those, the private ones. */
+  privateChannelNames: string[];
 }
 
 export interface LegalHold {

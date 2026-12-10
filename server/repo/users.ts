@@ -75,6 +75,8 @@ export interface CreateUserInput {
   timezone?: string;
   /** Public channels to join, by name. */
   channels?: string[];
+  /** Private channels to join, by id: only for a caller that has already decided they may (see the invite link). */
+  privateChannelIds?: string[];
 }
 
 /** Why a create was refused, so the caller can say which field to fix. */
@@ -175,6 +177,15 @@ export const usersRepo = {
           : [];
     const missing = wanted.filter((name) => !channels.some((channel) => channel.name === name));
     if (missing.length) return { ok: false, reason: "unknown_channels", names: missing };
+    // Private channels are only ever joined by id, from a caller that has already checked who may let whom in (an invite link
+    // that names them on purpose); a name in `channels` never reaches a private one.
+    const privateChannels = input.privateChannelIds?.length
+      ? await query<{ id: string; name: string }>(
+          `SELECT id, name FROM channels WHERE workspace_id = $1 AND kind = 'private' AND NOT is_archived AND id = ANY($2::text[])`,
+          [input.workspaceId, input.privateChannelIds],
+        )
+      : [];
+    channels.push(...privateChannels);
 
     const id = `u_${randomUUID()}`;
     const passwordHash = await hashPassword(input.password);

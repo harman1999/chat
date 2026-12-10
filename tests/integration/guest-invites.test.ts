@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { api, db, newIp, owner, signIn, unique, type Client } from "./helpers";
+import { api, createUser, db, newIp, owner, signIn, unique, type Client } from "./helpers";
 
 /**
  * Guest invite links: a link that makes a guest, in named public channels only, whose access ends by
@@ -86,6 +86,76 @@ describe("guest invite links", () => {
 
     const inChannels = (await db().query(`SELECT channel_id FROM channel_members WHERE user_id = $1`, [person.id])).rows.map((r) => r.channel_id);
     expect(inChannels).toEqual([open]); // not #general, nothing else
+  });
+
+  describe("private channels, named on purpose", () => {
+    const inChannels = async (id: string) => (await db().query(`SELECT channel_id FROM channel_members WHERE user_id = $1`, [id])).rows.map((r) => r.channel_id as string);
+
+    // each test has its own maker: invite links are limited to 10 an hour per person
+    const maker = async () => (await createUser("admin", unique("Gi Maker"))).signIn();
+
+    it("needs the maker to say they know, and to be a member of each private channel", async () => {
+      const boss = await maker();
+      const mine = (await boss.post("/channels", { name: unique("gi-mine"), kind: "private", memberIds: [] })).data.id as string;
+      const stranger = await createUser("member", "Gi Stranger");
+      const theirs = (await (await stranger.signIn()).post("/channels", { name: unique("gi-theirs"), kind: "private", memberIds: [] })).data.id as string;
+      const guest = { channelIds: [open], accessDays: 7 };
+      // not confirmed
+      const unconfirmed = await boss.post("/invites", { guest: { ...guest, privateChannelIds: [mine] } });
+      expect([unconfirmed.status, unconfirmed.data.code]).toEqual([422, "confirm_private"]);
+      // confirmed, but a channel the maker is not in
+      const notIn = await boss.post("/invites", { guest: { ...guest, privateChannelIds: [theirs], confirmPrivate: true } });
+      expect([notIn.status, notIn.data.code]).toEqual([422, "unknown_channels"]);
+      expect((await boss.post("/invites", { guest: { ...guest, privateChannelIds: [mine, theirs], confirmPrivate: true } })).status).toBe(422);
+      // a public channel passed as private, and a missing one
+      expect((await boss.post("/invites", { guest: { ...guest, privateChannelIds: [open], confirmPrivate: true } })).status).toBe(422);
+      expect((await boss.post("/invites", { guest: { ...guest, privateChannelIds: ["ch_nope"], confirmPrivate: true } })).status).toBe(422);
+      // allowed
+      const ok = await boss.post("/invites", { guest: { ...guest, privateChannelIds: [mine], confirmPrivate: true } });
+      expect(ok.status, JSON.stringify(ok.data)).toBe(201);
+      expect(ok.data.link.privateChannelNames).toHaveLength(1);
+      const audit = await db().query(`SELECT 1 FROM audit_log WHERE action = 'invite.link_created' AND target LIKE '%PRIVATE:%' ORDER BY created_at DESC LIMIT 1`);
+      expect(audit.rowCount).toBe(1);
+    });
+
+    it("brings the guest into the public and the named private channels, and says so before they join", async () => {
+      const boss = await maker();
+      const mine = (await boss.post("/channels", { name: unique("gi-in"), kind: "private", memberIds: [] })).data.id as string;
+      const other = (await boss.post("/channels", { name: unique("gi-other"), kind: "private", memberIds: [] })).data.id as string;
+      const made = await boss.post("/invites", { guest: { channelIds: [open], privateChannelIds: [mine], confirmPrivate: true, accessDays: 7 }, maxUses: 2 });
+      const token = tokenOf(made.data.url);
+      const preview = await api("GET", `/join/${token}`, { ip: newIp() });
+      expect(preview.data.privateChannelNames).toHaveLength(1);
+      expect(preview.data.channelNames).toHaveLength(2);
+      // the joiner cannot add a channel of their own choosing
+      const { reply, email } = await join(token, { privateChannelIds: [other], channelIds: [other] });
+      expect(reply.status).toBe(201);
+      const person = await row(email);
+      expect((await inChannels(person.id)).sort()).toEqual([open, mine].sort());
+    });
+
+    it("stops working for a private channel the moment its maker is no longer in it", async () => {
+      const boss = await maker();
+      const mine = (await boss.post("/channels", { name: unique("gi-left"), kind: "private", memberIds: [] })).data.id as string;
+      const made = await boss.post("/invites", { guest: { channelIds: [open], privateChannelIds: [mine], confirmPrivate: true, accessDays: 7 }, maxUses: 5 });
+      const token = tokenOf(made.data.url);
+      await db().query(`DELETE FROM channel_members WHERE channel_id = $1`, [mine]); // the maker has left
+      const preview = await api("GET", `/join/${token}`, { ip: newIp() });
+      expect(preview.data.privateChannelNames).toHaveLength(0);
+      const { reply, email } = await join(token);
+      expect(reply.status).toBe(201);
+      expect(await inChannels((await row(email)).id)).toEqual([open]);
+    });
+
+    it("never turns a channel that was public when the link was made into a way into a private one", async () => {
+      const boss = await maker();
+      const later = (await boss.post("/channels", { name: unique("gi-flip"), kind: "public" })).data.id as string;
+      const made = await boss.post("/invites", { guest: { channelIds: [later], accessDays: 7 }, maxUses: 1 });
+      await db().query(`UPDATE channels SET kind = 'private' WHERE id = $1`, [later]);
+      const { reply, email } = await join(tokenOf(made.data.url));
+      expect(reply.status).toBe(201);
+      expect(await inChannels((await row(email)).id)).toEqual([]);
+    });
   });
 
   it("takes the role from the server, whatever the request says", async () => {
