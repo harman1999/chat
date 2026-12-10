@@ -547,9 +547,11 @@ const workflowTrigger = z.discriminatedUnion("type", [
   z.object({ type: z.literal("reaction_added"), channelId: wfId, emoji: z.string().trim().min(1).max(40).optional() }),
   z.object({
     type: z.literal("schedule"),
-    every: z.enum(["hour", "day", "weekday", "week"]),
-    /** HH:MM; for an hourly schedule only the minutes count. */
-    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    every: z.enum(["minutes", "hour", "day", "weekday", "week"]),
+    /** HH:MM; for an hourly schedule only the minutes count, for "every N minutes" nothing does. */
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default("00:00"),
+    /** For "minutes" only: 5, 10, 15 or 30. */
+    interval: z.number().int().optional(),
     /** 0 = Sunday; only with a weekly schedule. */
     weekday: z.number().int().min(0).max(6).optional(),
     timeZone: z.string().min(1).max(64),

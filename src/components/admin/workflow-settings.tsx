@@ -17,6 +17,7 @@ import { isApiError } from "@/services/http";
 
 const EMPTY_ACTION: WorkflowAction = { type: "post_message", channelId: "", text: "" };
 const MAX_CONDITIONS = 3;
+const MINUTE_CHOICES = [5, 10, 15, 30];
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const zones = (): string[] => (typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : []);
@@ -110,7 +111,8 @@ export function WorkflowSettings() {
   const [triggerEmoji, setTriggerEmoji] = useState("");
   const [conditions, setConditions] = useState<WorkflowCondition[]>([]);
   // For a schedule: how often, at what time (for hourly, only the minutes count), on which day (weekly), in which time zone.
-  const [every, setEvery] = useState<"hour" | "day" | "weekday" | "week">("day");
+  const [every, setEvery] = useState<"minutes" | "hour" | "day" | "weekday" | "week">("day");
+  const [everyMinutes, setEveryMinutes] = useState(15); // for "every N minutes"
   const [time, setTime] = useState("09:00");
   const [weekday, setWeekday] = useState(1);
   const [timeZone, setTimeZone] = useState(browserZone);
@@ -129,14 +131,14 @@ export function WorkflowSettings() {
   const fail = (title: string) => (error: unknown) => toast.error(title, { description: isApiError(error) ? error.message : undefined });
   const actionReady = (action: WorkflowAction) => (action.type === "call_url" ? Boolean(action.url.trim() && action.text.trim()) : Boolean(action.channelId) && (action.type === "post_message" ? action.text.trim() : action.columnId && action.title.trim()));
   const hasChannel = kind !== "schedule" && kind !== "webhook";
-  const triggerReady = (hasChannel ? Boolean(triggerChannel) : true) && (kind === "message_keyword" ? Boolean(keyword.trim()) : kind === "card_moved" ? Boolean(triggerColumn) : kind === "schedule" ? /^([01]\d|2[0-3]):[0-5]\d$/.test(time) && Boolean(timeZone) : true);
+  const triggerReady = (hasChannel ? Boolean(triggerChannel) : true) && (kind === "message_keyword" ? Boolean(keyword.trim()) : kind === "card_moved" ? Boolean(triggerColumn) : kind === "schedule" ? (every === "minutes" || /^([01]\d|2[0-3]):[0-5]\d$/.test(time)) && Boolean(timeZone) : true);
   const conditionReady = (condition: WorkflowCondition) => (condition.type === "person_is" || condition.type === "person_is_not" ? Boolean(condition.userId) : Boolean(condition.value.trim()));
   const canAdd = Boolean(name.trim() && triggerReady && conditions.every(conditionReady) && actions.every((action) => actionReady(action)) && elseActions.every((action) => actionReady(action)));
   const setCondition = (index: number, next: WorkflowCondition) => setConditions((all) => all.map((condition, i) => (i === index ? next : condition)));
 
   const clearForm = () => {
     setEditingId(null);
-    setName(""); setKind("message_keyword"); setTriggerChannel(""); setKeyword(""); setTriggerColumn(""); setTriggerEmoji(""); setConditions([]); setElseActions([]); setEvery("day"); setTime("09:00"); setWeekday(1); setTimeZone(browserZone()); setActions([{ ...EMPTY_ACTION }]);
+    setName(""); setKind("message_keyword"); setTriggerChannel(""); setKeyword(""); setTriggerColumn(""); setTriggerEmoji(""); setConditions([]); setElseActions([]); setEvery("day"); setEveryMinutes(15); setTime("09:00"); setWeekday(1); setTimeZone(browserZone()); setActions([{ ...EMPTY_ACTION }]);
   };
 
   /** Puts a saved workflow into the form, to be changed. */
@@ -145,7 +147,7 @@ export function WorkflowSettings() {
     setName(workflow.name);
     setKind(workflow.trigger.type);
     setTriggerChannel("channelId" in workflow.trigger ? workflow.trigger.channelId : "");
-    if (workflow.trigger.type === "schedule") { setEvery(workflow.trigger.every); setTime(workflow.trigger.time); setWeekday(workflow.trigger.weekday ?? 1); setTimeZone(workflow.trigger.timeZone); }
+    if (workflow.trigger.type === "schedule") { setEvery(workflow.trigger.every); setEveryMinutes(workflow.trigger.interval ?? 15); setTime(workflow.trigger.time); setWeekday(workflow.trigger.weekday ?? 1); setTimeZone(workflow.trigger.timeZone); }
     setElseActions((workflow.elseActions ?? []).map((action) => ({ ...action })));
     setKeyword(workflow.trigger.type === "message_keyword" ? workflow.trigger.keyword : "");
     setTriggerColumn(workflow.trigger.type === "card_moved" ? workflow.trigger.columnId : "");
@@ -162,7 +164,7 @@ export function WorkflowSettings() {
         kind === "message_keyword" ? { type: kind, channelId: triggerChannel, keyword: keyword.trim() }
         : kind === "card_moved" ? { type: kind, channelId: triggerChannel, columnId: triggerColumn }
         : kind === "member_joined" ? { type: kind, channelId: triggerChannel }
-        : kind === "schedule" ? { type: kind, every, time, timeZone, ...(every === "week" ? { weekday } : {}) }
+        : kind === "schedule" ? { type: kind, every, time, timeZone, ...(every === "week" ? { weekday } : {}), ...(every === "minutes" ? { interval: everyMinutes } : {}) }
         : kind === "webhook" ? { type: kind }
         : { type: kind, channelId: triggerChannel, ...(triggerEmoji.trim() ? { emoji: triggerEmoji.trim() } : {}) };
       const only = conditions.map((condition) => (condition.type === "text_contains" || condition.type === "text_excludes" ? { ...condition, value: condition.value.trim() } : condition));
@@ -188,7 +190,7 @@ export function WorkflowSettings() {
     const trigger = workflow.trigger;
     const where = "channelId" in trigger ? channelName(trigger.channelId) : "";
     const when =
-      trigger.type === "schedule" ? `${{ hour: "every hour", day: "every day", weekday: "every weekday", week: `every ${WEEKDAYS[trigger.weekday ?? 0]}` }[trigger.every]} at ${trigger.every === "hour" ? `:${trigger.time.slice(3)} past` : trigger.time} (${trigger.timeZone})`
+      trigger.type === "schedule" ? `${{ minutes: `every ${trigger.interval ?? 15} minutes`, hour: "every hour", day: "every day", weekday: "every weekday", week: `every ${WEEKDAYS[trigger.weekday ?? 0]}` }[trigger.every]} ${trigger.every === "minutes" ? `(${trigger.timeZone})` : `at ${trigger.every === "hour" ? `:${trigger.time.slice(3)} past` : trigger.time} (${trigger.timeZone})`}`
       : trigger.type === "webhook" ? `its web address is called${workflow.webhookPrefix ? ` (${workflow.webhookPrefix}…)` : ""}`
       : trigger.type === "message_keyword" ? `a message in ${where} says “${trigger.keyword}”`
       : trigger.type === "card_moved" ? `a card in ${where} moves to a chosen column`
@@ -232,7 +234,12 @@ export function WorkflowSettings() {
         } />}
       {kind === "schedule" && (
         <div className="grid max-w-2xl gap-3 sm:grid-cols-2">
-          <SettingSelect aria-label="How often" value={every} onChange={(event) => setEvery(event.target.value as typeof every)}>
+          <SettingSelect aria-label="How often" value={every === "minutes" ? `minutes-${everyMinutes}` : every}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value.startsWith("minutes-")) { setEvery("minutes"); setEveryMinutes(Number(value.slice(8))); } else setEvery(value as typeof every);
+            }}>
+            {MINUTE_CHOICES.map((n) => <option key={n} value={`minutes-${n}`}>Every {n} minutes</option>)}
             <option value="hour">Every hour</option>
             <option value="day">Every day</option>
             <option value="weekday">Every weekday (Monday to Friday)</option>
@@ -243,10 +250,10 @@ export function WorkflowSettings() {
               {WEEKDAYS.map((day, index) => <option key={day} value={index}>{day}</option>)}
             </SettingSelect>
           )}
-          <Input aria-label={every === "hour" ? "Minutes past the hour (HH:MM, only the minutes count)" : "At what time (HH:MM)"} value={time} maxLength={5} placeholder="09:30" onChange={(event) => setTime(event.target.value)} />
+          {every !== "minutes" && <Input aria-label={every === "hour" ? "Minutes past the hour (HH:MM, only the minutes count)" : "At what time (HH:MM)"} value={time} maxLength={5} placeholder="09:30" onChange={(event) => setTime(event.target.value)} />}
           <Input aria-label="Time zone" list="wf-zones" value={timeZone} maxLength={64} onChange={(event) => setTimeZone(event.target.value)} />
           <datalist id="wf-zones">{zones().map((zone) => <option key={zone} value={zone} />)}</datalist>
-          <p className="text-xs text-fg-muted sm:col-span-2">Runs as you, at that time by the clocks of that zone (daylight saving included). If the server is not running at the time, a run more than an hour late is skipped. {"{{date}}"} is the day. A schedule has no “only if”.</p>
+          <p className="text-xs text-fg-muted sm:col-span-2">Runs as you, at that time by the clocks of that zone (daylight saving included); “every N minutes” keeps to the clock (:00, :15, …), and is not offered more often than every 5 minutes. If the server is not running at the time, a run more than an hour late is skipped. {"{{date}}"} is the day. A schedule has no “only if”.</p>
         </div>
       )}
       {kind === "webhook" && (

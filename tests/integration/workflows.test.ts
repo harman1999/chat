@@ -450,6 +450,28 @@ describe("workflows", () => {
     expect((await bodies(side)).filter((b) => b.startsWith("Standup ")).length).toBe(1);
   });
 
+  it("runs every N minutes on the clock — only 5, 10, 15 or 30 — and not more often", async () => {
+    const actions = [{ type: "post_message", channelId: side, text: "Tick {{date}}" }];
+    const every = (interval?: number) => ({ type: "schedule", every: "minutes", ...(interval === undefined ? {} : { interval }), timeZone: "UTC" });
+    for (const bad of [undefined, 1, 2, 7, 60, 0, -5]) expect([bad, (await make({ trigger: every(bad), actions })).status]).toEqual([bad, 422]);
+    expect((await make({ trigger: { type: "schedule", every: "day", time: "09:00", timeZone: "UTC", interval: 5 }, actions })).status).toBe(422); // only with minutes
+    const wf = await make({ trigger: every(15), actions });
+    expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+    const next = new Date(await until(async () => (await db().query(`SELECT next_run_at FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].next_run_at, "its next time"));
+    expect(next.getUTCMinutes() % 15).toBe(0); // :00, :15, :30 or :45
+    expect(next.getUTCSeconds()).toBe(0);
+    expect(next.getTime() - Date.now()).toBeGreaterThan(0);
+    expect(next.getTime() - Date.now()).toBeLessThanOrEqual(15 * 60_000);
+    // when it is due it runs once and moves on to the next quarter-hour
+    await db().query(`UPDATE workflows SET next_run_at = now() - interval '1 minute' WHERE id = $1`, [wf.data.id]);
+    await until(async () => (await runs(wf.data.id)).length === 1, "the run");
+    await sleep(2500);
+    expect((await runs(wf.data.id)).length).toBe(1);
+    const after = new Date((await db().query(`SELECT next_run_at FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].next_run_at);
+    expect(after.getUTCMinutes() % 15).toBe(0);
+    expect(after.getTime()).toBeGreaterThan(Date.now());
+  });
+
   it("starts from its own secret address: shown once, a bare call or some text, with the text in the template and in the only-if", async () => {
     const wf = await make({
       trigger: { type: "webhook" },

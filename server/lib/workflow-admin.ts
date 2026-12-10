@@ -1,7 +1,7 @@
 import { query, queryOne } from "../db/client";
 import { channelsRepo } from "../repo/channels";
 import { assertSafeUrl, OutboundError } from "./outbound";
-import { hasChannel, hasStepChannel, isHiddenUrl, MAX_ACTIONS, validTime, validTimeZone, type Action, type Condition, type Trigger } from "./workflows";
+import { hasChannel, hasStepChannel, isHiddenUrl, MAX_ACTIONS, MINUTE_INTERVALS, validTime, validTimeZone, type Action, type Condition, type Trigger } from "./workflows";
 
 /**
  * What is wrong with a workflow, in words for an administrator, or null. Every channel it names must be a
@@ -30,6 +30,9 @@ export async function workflowProblem(workspaceId: string, userId: string, trigg
   } else if (trigger.type === "schedule") {
     if (!validTime(trigger.time)) return "When: the time must be like 09:30.";
     if (!validTimeZone(trigger.timeZone)) return "When: that time zone is not known.";
+    if (trigger.every === "minutes" ? !(MINUTE_INTERVALS as readonly number[]).includes(trigger.interval ?? 0) : trigger.interval !== undefined) {
+      return trigger.every === "minutes" ? `When: choose every ${MINUTE_INTERVALS.join(", ")} minutes (not more often: that would flood a channel).` : "When: an interval only goes with “every N minutes”.";
+    }
     if (trigger.every === "week" && (trigger.weekday === undefined || trigger.weekday < 0 || trigger.weekday > 6)) return "When: choose a day of the week.";
     if (trigger.every !== "week" && trigger.weekday !== undefined) return "When: a day of the week only goes with a weekly schedule.";
     // Nothing happens that a condition could look at, so there is nothing to choose between.

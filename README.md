@@ -1583,7 +1583,7 @@ Administration → System → **Workflows**: "when this happens in a channel, do
 - **When:** a message in a channel contains a word or phrase (any case, anywhere in the message); a board card in a channel is moved to a chosen
   column (moving it within its own column does nothing); **someone joins the channel**; or **someone reacts to a message** in it (to any emoji, or
   only the one named: an emoji, or `:custom_name:`, which must exist); **at a set time**; or **when something outside calls its web address**.
-- **At a set time:** every hour (at the minutes you give), every day, every weekday (Monday to Friday) or one day a week, at `HH:MM` by the clocks of a
+- **At a set time:** every 5, 10, 15 or 30 minutes (on the clock: every 15 is :00, :15, :30, :45; never more often, which would flood a channel), every hour (at the minutes you give), every day, every weekday (Monday to Friday) or one day a week, at `HH:MM` by the clocks of a
   time zone you choose (daylight saving followed; the form offers your browser's zone). It runs as the person who saved it. The gateway checks every
   30 seconds (`WORKFLOW_SCHEDULE_SECONDS`; `WORKFLOW_SCHEDULE=off` stops it). Saving, switching on or changing the trigger works out the next time afresh
   without running anything, so switching one on at 09:05 does not run the 09:00 one. A run more than an hour late (the gateway was down) is not made up:
@@ -1631,7 +1631,7 @@ Administration → System → **Workflows**: "when this happens in a channel, do
 | `POST /api/v1/admin/workflows` `{name, trigger, conditions?, actions, elseActions?, enabled?}` (an action may be `{type: "call_url", url, text}`; `GET` hides its `url`) | Make one (triggers `message_keyword` / `card_moved` / `member_joined` / `reaction_added` / `schedule` / `webhook` — a webhook answers with its one-time `webhookUrl`; conditions `text_contains` / `text_excludes` / `person_is` / `person_is_not`, actions `post_message` / `create_card`) |
 | `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; change any of `name`, `enabled`, `trigger`, `conditions`, `actions`, `elseActions` (each replaced whole); delete. `POST /api/v1/admin/workflows/{id}/webhook` makes a new address for a webhook one |
 
-Not included: more than one level of branching (a single "otherwise"), conditions beyond text and person, schedules more often than hourly, and steps that need a login or a signature on the outside call.
+Not included: more than one level of branching (a single "otherwise"), conditions beyond text and person, schedules more often than every 5 minutes, and steps that need a login or a signature on the outside call.
 
 ## Calls, huddles and screen sharing
 

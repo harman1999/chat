@@ -7,12 +7,14 @@ export type Trigger =
   | { type: "member_joined"; channelId: string }
   /** Someone reacts to a message in the channel; `emoji` (an emoji, or `:custom_name:`) limits it to that one. */
   | { type: "reaction_added"; channelId: string; emoji?: string }
-  /** At a set time: every hour (at `time`'s minutes), every day, Monday to Friday, or one `weekday` (0 = Sunday), in `timeZone`. */
-  | { type: "schedule"; every: ScheduleEvery; time: string; weekday?: number; timeZone: string }
+  /** At a set time: every 5, 10, 15 or 30 minutes (`interval`, on the clock: :00, :05, …), every hour (at `time`'s minutes), every day, Monday to Friday, or one `weekday` (0 = Sunday), in `timeZone`. */
+  | { type: "schedule"; every: ScheduleEvery; time: string; weekday?: number; timeZone: string; interval?: number }
   /** When something outside calls the workflow's own secret address; the call may carry some `text`. */
   | { type: "webhook" };
 
-export type ScheduleEvery = "hour" | "day" | "weekday" | "week";
+export type ScheduleEvery = "minutes" | "hour" | "day" | "weekday" | "week";
+/** For "every N minutes": the choices. Not every minute: a post that often is a flood. */
+export const MINUTE_INTERVALS = [5, 10, 15, 30] as const;
 /** Triggers with no channel of their own: they do not wait for anything that happens in one. */
 export const hasChannel = (trigger: Trigger): trigger is Extract<Trigger, { channelId: string }> => trigger.type !== "schedule" && trigger.type !== "webhook";
 
@@ -182,6 +184,12 @@ export function dayIn(at: Date, timeZone: string): string {
 /** The first time after `after` that a schedule trigger is due. */
 export function nextRun(trigger: Extract<Trigger, { type: "schedule" }>, after: Date): Date {
   const [hours, minutes] = trigger.time.split(":").map(Number);
+  if (trigger.every === "minutes") {
+    // On the clock, not counted from when it was saved: every 15 minutes is :00, :15, :30, :45 (by UTC, which every zone's whole
+    // quarter-hours line up with).
+    const step = (trigger.interval ?? 15) * 60_000;
+    return new Date((Math.floor(after.getTime() / step) + 1) * step);
+  }
   if (trigger.every === "hour") {
     const next = new Date(Math.floor(after.getTime() / 3_600_000) * 3_600_000 + minutes * 60_000);
     return next.getTime() > after.getTime() ? next : new Date(next.getTime() + 3_600_000);

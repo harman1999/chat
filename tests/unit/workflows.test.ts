@@ -144,6 +144,15 @@ describe("schedules", () => {
     expect(nextRun(sched("week", "09:00", "UTC", 4), at("2026-12-10T09:00:00Z")).toISOString()).toBe("2026-12-17T09:00:00.000Z");
   });
 
+  it("every N minutes: on the clock (:00, :15, …), strictly after now, in any zone", () => {
+    const every = (interval: number, timeZone = "UTC") => ({ type: "schedule" as const, every: "minutes" as const, interval, time: "00:00", timeZone });
+    expect(nextRun(every(15), at("2026-12-10T09:07:30Z")).toISOString()).toBe("2026-12-10T09:15:00.000Z");
+    expect(nextRun(every(15), at("2026-12-10T09:15:00Z")).toISOString()).toBe("2026-12-10T09:30:00.000Z");
+    expect(nextRun(every(5), at("2026-12-10T09:59:59Z")).toISOString()).toBe("2026-12-10T10:00:00.000Z");
+    expect(nextRun(every(30), at("2026-12-10T23:45:00Z")).toISOString()).toBe("2026-12-11T00:00:00.000Z");
+    expect(nextRun(every(10, "Asia/Kolkata"), at("2026-12-10T09:01:00Z")).toISOString()).toBe("2026-12-10T09:10:00.000Z");
+  });
+
   it("the day in the zone is the zone's day, not UTC's", () => {
     expect(dayIn(at("2026-12-10T23:30:00Z"), "Asia/Kolkata")).toBe("2026-12-11");
     expect(dayIn(at("2026-12-10T23:30:00Z"), "UTC")).toBe("2026-12-10");

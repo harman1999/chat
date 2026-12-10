@@ -241,4 +241,27 @@ test.describe("schedule, webhook and otherwise", () => {
     await list.getByRole("button", { name: "Remove" }).last().click();
     watch.expectNone();
   });
+
+  test("a schedule can run every few minutes, with no time to type", async ({ browser }) => {
+    const admin = await makePerson("admin");
+    const { page, watch } = await newPerson(browser);
+    await signInUi(page, admin.email, admin.password);
+    await page.goto("/admin/system");
+    const name = unique("Often");
+    await page.locator("#wf-name").fill(name);
+    await page.getByLabel("When", { exact: true }).selectOption("schedule");
+    await page.getByLabel("How often").selectOption("minutes-10");
+    await expect(page.getByLabel("At what time (HH:MM)")).toHaveCount(0);
+    await expect(page.getByLabel("How often").locator("option").first()).toHaveText("Every 5 minutes"); // never more often
+    await page.getByLabel("Step 1 channel").selectOption({ index: 1 });
+    await page.getByLabel("Step 1 message").fill("tick");
+    await page.getByRole("button", { name: "Save workflow" }).click();
+    const list = page.getByRole("list", { name: "Workflows" });
+    await expect(list).toContainText("every 10 minutes (");
+    await list.getByRole("button", { name: "Edit" }).last().click();
+    await expect(page.getByLabel("How often")).toHaveValue("minutes-10");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await list.getByRole("button", { name: "Remove" }).last().click();
+    watch.expectNone();
+  });
 });

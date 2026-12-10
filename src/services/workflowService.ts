@@ -6,7 +6,7 @@ export type WorkflowTrigger =
   | { type: "card_moved"; channelId: ID; columnId: ID }
   | { type: "member_joined"; channelId: ID }
   | { type: "reaction_added"; channelId: ID; emoji?: string }
-  | { type: "schedule"; every: "hour" | "day" | "weekday" | "week"; time: string; weekday?: number; timeZone: string }
+  | { type: "schedule"; every: "minutes" | "hour" | "day" | "weekday" | "week"; time: string; weekday?: number; timeZone: string; interval?: number }
   | { type: "webhook" };
 /** "Only if": all of them have to hold. */
 export type WorkflowCondition =
