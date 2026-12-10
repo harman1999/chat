@@ -11,6 +11,14 @@ import { buildPageCsp } from "@/lib/csp";
  * that lets nothing run.
  */
 export function proxy(request: NextRequest) {
+  // The front door sends everyone on to the app. A bare redirect: the page-level redirect it
+  // replaces carried a 10 KB document along. Done here (not in next.config) so the security
+  // headers of the config still apply to it.
+  if (request.nextUrl.pathname === "/") {
+    const target = request.nextUrl.clone();
+    target.pathname = "/workspace";
+    return NextResponse.redirect(target, 307);
+  }
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const policy = buildPageCsp({
     nonce,

@@ -60,6 +60,17 @@ describe("page security headers", () => {
   });
 });
 
+describe("the front door", () => {
+  it("sends people on to the app with a bare redirect, not a page that carries a document along", async () => {
+    const response = await fetch(`${BASE_URL}/`, { redirect: "manual" });
+    expect(response.status).toBe(307);
+    expect(new URL(response.headers.get("location") ?? "", BASE_URL).pathname).toBe("/workspace");
+    expect((await response.text()).length).toBeLessThan(400);
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+  });
+});
+
 describe("API response headers", () => {
   it("are never cached and cannot run anything if a browser ever rendered one", async () => {
     const reply = await api("GET", "/health");
