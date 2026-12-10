@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { query, queryOne } from "../db/client";
 import { announceBoardChange } from "./board-notify";
 import { postMessage } from "./post-message";
-import { matches, MAX_RUNS_PER_MINUTE, render, type Action, type Trigger, type WorkflowEvent } from "./workflows";
+import { conditionsHold, matches, MAX_RUNS_PER_MINUTE, render, type Action, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
 import { boardsRepo } from "../repo/boards";
 import { channelsRepo } from "../repo/channels";
 import { usersRepo } from "../repo/users";
 
-interface Row { id: string; name: string; trigger: Trigger; actions: Action[]; created_by: string | null }
+interface Row { id: string; name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; created_by: string | null }
 
 const KEEP_RUNS = 50;
 
@@ -55,13 +55,13 @@ async function perform(workflow: Row, event: WorkflowEvent): Promise<void> {
  */
 export async function runWorkflows(event: WorkflowEvent): Promise<void> {
   try {
-    const type = event.kind === "message" ? "message_keyword" : "card_moved";
+    const type = { message: "message_keyword", card_moved: "card_moved", member_joined: "member_joined", reaction: "reaction_added" }[event.kind];
     const rows = await query<Row>(
-      `SELECT id, name, trigger, actions, created_by FROM workflows
+      `SELECT id, name, trigger, conditions, actions, created_by FROM workflows
         WHERE workspace_id = $1 AND enabled AND trigger->>'type' = $2 AND trigger->>'channelId' = $3`,
       [event.workspaceId, type, event.channelId],
     );
-    for (const workflow of rows.filter((row) => matches(row.trigger, event))) {
+    for (const workflow of rows.filter((row) => matches(row.trigger, event) && conditionsHold(row.conditions ?? [], event))) {
       try {
         const recent = await queryOne<{ n: number; skipped: number }>(
           `SELECT count(*) FILTER (WHERE status <> 'skipped')::int AS n, count(*) FILTER (WHERE status = 'skipped')::int AS skipped
@@ -88,9 +88,17 @@ export async function runWorkflows(event: WorkflowEvent): Promise<void> {
 }
 
 /** For a card moved to a column: finds the names the templates may use, then runs the workflows. */
-export async function runCardMovedWorkflows(input: { workspaceId: string; channelId: string; columnId: string; cardTitle: string; userName: string }): Promise<void> {
+export async function runCardMovedWorkflows(input: { workspaceId: string; channelId: string; columnId: string; cardTitle: string; userName: string; userId: string }): Promise<void> {
   const column = await queryOne<{ name: string }>(`SELECT name FROM board_columns WHERE id = $1 AND channel_id = $2`, [input.columnId, input.channelId]);
   const channel = await queryOne<{ name: string }>(`SELECT name FROM channels WHERE id = $1`, [input.channelId]);
   if (!column) return;
-  await runWorkflows({ kind: "card_moved", workspaceId: input.workspaceId, channelId: input.channelId, channelName: channel?.name ?? "", columnId: input.columnId, columnName: column.name, cardTitle: input.cardTitle, userName: input.userName });
+  await runWorkflows({ kind: "card_moved", workspaceId: input.workspaceId, channelId: input.channelId, channelName: channel?.name ?? "", columnId: input.columnId, columnName: column.name, cardTitle: input.cardTitle, userName: input.userName, userId: input.userId });
+}
+
+/** For a reaction: the words of the message reacted to are what the text condition and {{text}} see. */
+export async function runReactionWorkflows(input: { workspaceId: string; channelId: string; messageId: string; emoji: string; userName: string; userId: string }): Promise<void> {
+  const message = await queryOne<{ body: string }>(`SELECT body FROM messages WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL`, [input.messageId, input.channelId]);
+  const channel = await queryOne<{ name: string }>(`SELECT name FROM channels WHERE id = $1`, [input.channelId]);
+  if (!message) return;
+  await runWorkflows({ kind: "reaction", workspaceId: input.workspaceId, channelId: input.channelId, channelName: channel?.name ?? "", emoji: input.emoji, text: message.body, userName: input.userName, userId: input.userId });
 }

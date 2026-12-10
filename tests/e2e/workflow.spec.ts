@@ -81,3 +81,53 @@ test.describe("workflows (administration)", () => {
     await expect(save).toBeEnabled();
   });
 });
+
+test.describe("workflow triggers and conditions", () => {
+  test("a reaction trigger with an emoji and an only-if condition is saved, described, and loaded back for editing", async ({ browser }) => {
+    const admin = await makePerson("admin");
+    const { page, watch } = await newPerson(browser);
+    await signInUi(page, admin.email, admin.password);
+    await page.goto("/admin/system");
+
+    const name = unique("Cheer");
+    await page.locator("#wf-name").fill(name);
+    await page.getByLabel("When", { exact: true }).selectOption("reaction_added");
+    await page.getByLabel("In channel").selectOption({ index: 1 });
+    await page.getByLabel("Emoji").fill("🎉");
+    await page.getByRole("button", { name: "Only if…" }).click();
+    await page.getByLabel("Condition 1 text").fill("release");
+    await page.getByLabel("Step 1 channel").selectOption({ index: 1 });
+    await page.getByLabel("Step 1 message").fill("{{user}} cheered {{emoji}} for {{text}}");
+    await page.getByRole("button", { name: "Save workflow" }).click();
+
+    const list = page.getByRole("list", { name: "Workflows" });
+    await expect(list.getByText(name)).toBeVisible();
+    await expect(list).toContainText("someone reacts with 🎉");
+    await expect(list).toContainText("only if the text has “release”");
+
+    // loaded back into the form for changing, with the emoji and the condition
+    await list.getByRole("button", { name: "Edit" }).last().click();
+    await expect(page.getByLabel("Emoji")).toHaveValue("🎉");
+    await expect(page.getByLabel("Condition 1 text")).toHaveValue("release");
+    await page.getByRole("button", { name: "Remove condition 1" }).click();
+    await page.getByRole("button", { name: "Update workflow" }).click();
+    await expect(page.getByText("Workflow saved")).toBeVisible();
+    await expect(list).not.toContainText("only if the text has");
+    await list.getByRole("button", { name: "Remove" }).last().click();
+    watch.expectNone();
+  });
+
+  test("a join trigger offers only conditions about who, and drops text conditions it cannot use", async ({ browser }) => {
+    const admin = await makePerson("admin");
+    const { page } = await newPerson(browser);
+    await signInUi(page, admin.email, admin.password);
+    await page.goto("/admin/system");
+    await page.getByRole("button", { name: "Only if…" }).click(); // for a keyword trigger: a text condition
+    await expect(page.getByLabel("Condition 1 text")).toBeVisible();
+    await page.getByLabel("When", { exact: true }).selectOption("member_joined");
+    await expect(page.getByLabel("Condition 1 text")).toHaveCount(0); // dropped: a join has no text
+    await page.getByRole("button", { name: "Only if…" }).click();
+    const options = await page.getByLabel("Condition 1", { exact: true }).locator("option").allTextContents();
+    expect(options).toEqual(["It was done by", "It was not done by"]);
+  });
+});

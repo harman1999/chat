@@ -538,7 +538,20 @@ const wfId = z.string().min(1).max(100);
 const workflowTrigger = z.discriminatedUnion("type", [
   z.object({ type: z.literal("message_keyword"), channelId: wfId, keyword: z.string().trim().min(1).max(60) }),
   z.object({ type: z.literal("card_moved"), channelId: wfId, columnId: wfId }),
+  z.object({ type: z.literal("member_joined"), channelId: wfId }),
+  // An emoji, or `:custom_name:`; left out for any reaction.
+  z.object({ type: z.literal("reaction_added"), channelId: wfId, emoji: z.string().trim().min(1).max(40).optional() }),
 ]);
+const workflowConditions = z
+  .array(
+    z.discriminatedUnion("type", [
+      z.object({ type: z.literal("text_contains"), value: z.string().trim().min(1).max(60) }),
+      z.object({ type: z.literal("text_excludes"), value: z.string().trim().min(1).max(60) }),
+      z.object({ type: z.literal("person_is"), userId: wfId }),
+      z.object({ type: z.literal("person_is_not"), userId: wfId }),
+    ]),
+  )
+  .max(3);
 const workflowActions = z
   .array(
     z.discriminatedUnion("type", [
@@ -551,12 +564,14 @@ const workflowActions = z
 export const workflowSchema = z.object({
   name: z.string().trim().min(1).max(80),
   trigger: workflowTrigger,
+  /** Only run if all of these hold; none means every time. */
+  conditions: workflowConditions.default([]),
   actions: workflowActions,
   enabled: z.boolean().default(true),
 });
 /** Any of these may be changed: the trigger and the steps are each replaced whole. */
 export const workflowPatchSchema = z
-  .object({ name: z.string().trim().min(1).max(80).optional(), enabled: z.boolean().optional(), trigger: workflowTrigger.optional(), actions: workflowActions.optional() })
+  .object({ name: z.string().trim().min(1).max(80).optional(), enabled: z.boolean().optional(), trigger: workflowTrigger.optional(), conditions: workflowConditions.optional(), actions: workflowActions.optional() })
   .refine((value) => Object.values(value).some((field) => field !== undefined), { message: "Nothing to change" });
 export const boardCommentSchema = z.object({ body: z.string().trim().min(1).max(2000) });
 export const boardColumnSchema = z.object({ name: z.string().trim().min(1).max(60) });

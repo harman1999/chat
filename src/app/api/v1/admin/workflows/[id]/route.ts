@@ -5,13 +5,13 @@ import { requirePermission } from "@server/lib/permissions";
 import { workflowPatchSchema } from "@server/lib/schemas";
 import { requireUserSession } from "@server/lib/session";
 import { recentRuns, workflowProblem } from "@server/lib/workflow-admin";
-import type { Action, Trigger } from "@server/lib/workflows";
+import type { Action, Condition, Trigger } from "@server/lib/workflows";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 async function own(workspaceId: string, id: string) {
-  return queryOne<{ name: string; trigger: Trigger; actions: Action[]; created_by: string | null }>(
-    `SELECT name, trigger, actions, created_by FROM workflows WHERE id = $1 AND workspace_id = $2`,
+  return queryOne<{ name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; created_by: string | null }>(
+    `SELECT name, trigger, conditions, actions, created_by FROM workflows WHERE id = $1 AND workspace_id = $2`,
     [id, workspaceId],
   );
 }
@@ -40,17 +40,17 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
   const existing = await own(workspaceId, id);
   if (!existing) return problem(404, "not_found", "Not found");
 
-  const changesWhatItDoes = body.trigger !== undefined || body.actions !== undefined;
+  const changesWhatItDoes = body.trigger !== undefined || body.actions !== undefined || body.conditions !== undefined;
   if (changesWhatItDoes) {
-    const bad = await workflowProblem(workspaceId, user.id, body.trigger ?? existing.trigger, body.actions ?? existing.actions);
+    const bad = await workflowProblem(workspaceId, user.id, body.trigger ?? existing.trigger, body.actions ?? existing.actions, body.conditions ?? existing.conditions ?? []);
     if (bad) return problem(422, "invalid_workflow", bad);
   }
   await query(
     `UPDATE workflows SET name = COALESCE($3, name), enabled = COALESCE($4, enabled),
-            trigger = COALESCE($5::jsonb, trigger), actions = COALESCE($6::jsonb, actions),
+            trigger = COALESCE($5::jsonb, trigger), actions = COALESCE($6::jsonb, actions), conditions = COALESCE($9::jsonb, conditions),
             created_by = CASE WHEN $7 THEN $8 ELSE created_by END
       WHERE id = $1 AND workspace_id = $2`,
-    [id, workspaceId, body.name ?? null, body.enabled ?? null, body.trigger ? JSON.stringify(body.trigger) : null, body.actions ? JSON.stringify(body.actions) : null, changesWhatItDoes, user.id],
+    [id, workspaceId, body.name ?? null, body.enabled ?? null, body.trigger ? JSON.stringify(body.trigger) : null, body.actions ? JSON.stringify(body.actions) : null, changesWhatItDoes, user.id, body.conditions ? JSON.stringify(body.conditions) : null],
   );
   const handedOver = changesWhatItDoes && existing.created_by !== user.id;
   await audit({

@@ -160,7 +160,7 @@ export async function postMessage(input: {
   });
 
   if (!input.viaWorkflow) {
-    void runWorkflows({ kind: "message", workspaceId, channelId: id, channelName: channel?.name ?? "", text, userName: user.displayName });
+    void runWorkflows({ kind: "message", workspaceId, channelId: id, channelName: channel?.name ?? "", text, userName: user.displayName, userId: user.id });
   }
 
   return { ok: true, message };

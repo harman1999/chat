@@ -1574,8 +1574,13 @@ A playbook is a named list of steps (up to 30) that anyone in the workspace can 
 
 Administration → System → **Workflows**: "when this happens in a channel, do this".
 
-- **When:** a message in a channel contains a word or phrase (any case, anywhere in the message), or a board card in a channel is moved to a chosen column (moving it within its own column does nothing).
-- **Then** (1 to 5 steps, in order): post a message in a channel, or add a card to a channel's board column. Text can use `{{user}}` (who sent the message or moved the card), `{{channel}}`, `{{text}}` (the message, up to 300 characters), `{{card}}` and `{{column}}`. What is filled in is never searched for more placeholders.
+- **When:** a message in a channel contains a word or phrase (any case, anywhere in the message); a board card in a channel is moved to a chosen
+  column (moving it within its own column does nothing); **someone joins the channel**; or **someone reacts to a message** in it (to any emoji, or
+  only the one named: an emoji, or `:custom_name:`, which must exist).
+- **Only if** (up to 3, all of which must hold; none means every time): *the text contains* / *does not contain* a word or phrase, *it was done by* /
+  *was not done by* a chosen person. "The text" is the message, the message that was reacted to, or the card's title (a join has no text, so text
+  conditions are refused there); "done by" is whoever wrote, reacted, moved the card or joined.
+- **Then** (1 to 5 steps, in order): post a message in a channel, or add a card to a channel's board column. Text can use `{{user}}` (who sent the message, reacted, moved the card or joined), `{{channel}}`, `{{text}}` (the message, or the message reacted to, up to 300 characters), `{{card}}`, `{{column}}` and `{{emoji}}` (the reaction). What is filled in is never searched for more placeholders.
 - **Who does it:** the person who saved the workflow. Steps can only reach channels that person is in (checked when saving, and again each time it runs), the channels must be public or private channels (not direct messages), and a card's column must be on that channel's board. If that person is deactivated or has left a channel, the run is recorded as failed, with the reason, and nothing after the failing step is done.
 - **Safety:** what a workflow posts or adds never starts another workflow, so there are no loops. One workflow runs at most 30 times a minute; after that runs are skipped (once noted in its history). Posted messages go through the same checks as any message, including data-loss rules and archived channels.
 - **Changing one:** **Edit** on a workflow loads it into the form (the trigger can become a different kind, steps can be added and removed);
@@ -1583,15 +1588,20 @@ Administration → System → **Workflows**: "when this happens in a channel, do
   steps are done as a person and may only reach that person's channels, **whoever saves a new trigger or new steps becomes the person it
   runs as** (checked against their channels, not the previous maker's), and the audit log says who it was before; renaming and switching
   on or off change nobody.
+- **How a join is noticed:** a database trigger notes every new channel membership while an enabled "someone joins" workflow waits on that channel,
+  whatever added the person (someone adding them, an invite, a team, the directory sync, a new account), and the gateway runs the workflows within
+  about 5 seconds (`WORKFLOW_JOINS_SECONDS`; `WORKFLOW_JOINS=off` stops it). It is not retried; a note older than an hour (the gateway was down) is dropped
+  rather than welcoming someone long after they arrived, and so is one for someone who is no longer a member or no longer active. It is not
+  retroactive: people already in the channel are not welcomed when the workflow is made.
 - **Limits:** 50 workflows per workspace; the last 50 runs of each are kept, the last 20 shown under **History**. Turning one off keeps it. Creating, changing and deleting are audited. Needs the "change workspace settings" permission.
 
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/admin/workflows` | The workflows, each with how its last run went |
-| `POST /api/v1/admin/workflows` `{name, trigger, actions, enabled?}` | Make one (triggers `message_keyword` / `card_moved`, actions `post_message` / `create_card`) |
-| `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; change any of `name`, `enabled`, `trigger`, `actions` (each replaced whole); delete |
+| `POST /api/v1/admin/workflows` `{name, trigger, conditions?, actions, enabled?}` | Make one (triggers `message_keyword` / `card_moved` / `member_joined` / `reaction_added`, conditions `text_contains` / `text_excludes` / `person_is` / `person_is_not`, actions `post_message` / `create_card`) |
+| `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; change any of `name`, `enabled`, `trigger`, `conditions`, `actions` (each replaced whole); delete |
 
-Not included: triggers on schedules, new members, reactions or webhooks, conditions, branching, and steps that call outside services.
+Not included: triggers on schedules or webhooks, branching ("otherwise do this"), conditions beyond text and person, and steps that call outside services.
 
 ## Calls, huddles and screen sharing
 

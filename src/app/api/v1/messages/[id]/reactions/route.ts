@@ -4,6 +4,7 @@ import { publish } from "@server/lib/events";
 import { reactionSchema } from "@server/lib/schemas";
 import { requireSession } from "@server/lib/session";
 import { emojiRepo } from "@server/repo/emoji";
+import { runReactionWorkflows } from "@server/lib/workflow-engine";
 import { messagesRepo } from "@server/repo/messages";
 
 export const POST = handler(async (request: Request, ctx: { params: Promise<{ id: string }> }) => {
@@ -24,5 +25,6 @@ export const POST = handler(async (request: Request, ctx: { params: Promise<{ id
     { messageId: id, emoji: body.emoji, name: body.name ?? body.emoji, userId: user.id },
     { channelId: channelId ?? undefined },
   );
+  if (channelId) void runReactionWorkflows({ workspaceId, channelId, messageId: id, emoji: body.emoji, userName: user.displayName, userId: user.id });
   return noContent();
 });

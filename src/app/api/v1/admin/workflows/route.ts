@@ -13,7 +13,7 @@ export const GET = handler(async () => {
   const { user, workspaceId } = await requireUserSession();
   await requirePermission(user.id, "p_admin_settings");
   const items = await query(
-    `SELECT w.id, w.name, w.enabled, w.trigger, w.actions, w.created_by AS "createdBy", w.created_at AS "createdAt",
+    `SELECT w.id, w.name, w.enabled, w.trigger, w.conditions, w.actions, w.created_by AS "createdBy", w.created_at AS "createdAt",
             u.display_name AS "creatorName",
             (SELECT r.status FROM workflow_runs r WHERE r.workflow_id = w.id ORDER BY r.ran_at DESC, r.id LIMIT 1) AS "lastStatus",
             (SELECT r.detail FROM workflow_runs r WHERE r.workflow_id = w.id ORDER BY r.ran_at DESC, r.id LIMIT 1) AS "lastDetail",
@@ -32,11 +32,11 @@ export const POST = handler(async (request: Request) => {
   const input = await parseBody(request, workflowSchema);
   const count = await queryOne<{ n: number }>(`SELECT count(*)::int AS n FROM workflows WHERE workspace_id = $1`, [workspaceId]);
   if ((count?.n ?? 0) >= MAX_WORKFLOWS) return problem(409, "too_many", `A workspace can have at most ${MAX_WORKFLOWS} workflows.`);
-  const bad = await workflowProblem(workspaceId, user.id, input.trigger, input.actions);
+  const bad = await workflowProblem(workspaceId, user.id, input.trigger, input.actions, input.conditions);
   if (bad) return problem(422, "invalid_workflow", bad);
   const id = `wf_${randomUUID()}`;
-  await query(`INSERT INTO workflows (id, workspace_id, name, enabled, trigger, actions, created_by) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)`,
-    [id, workspaceId, input.name, input.enabled, JSON.stringify(input.trigger), JSON.stringify(input.actions), user.id]);
+  await query(`INSERT INTO workflows (id, workspace_id, name, enabled, trigger, conditions, actions, created_by) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8)`,
+    [id, workspaceId, input.name, input.enabled, JSON.stringify(input.trigger), JSON.stringify(input.conditions), JSON.stringify(input.actions), user.id]);
   await audit({ actorId: user.id, action: "workflow.created", category: "system", severity: "warning", target: input.name, request });
   return json({ id }, { status: 201 });
 });

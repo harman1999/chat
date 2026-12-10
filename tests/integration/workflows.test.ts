@@ -241,6 +241,127 @@ describe("workflows", () => {
     await db().query(`DELETE FROM channels WHERE id = $1`, [room]);
   });
 
+  it("welcomes someone who joins a channel — however they were added — once, and only while a workflow waits on it", async () => {
+    const room = (await boss.post("/channels", { name: unique("wfjoin"), kind: "public" })).data.id as string;
+    const quiet = (await boss.post("/channels", { name: unique("wfquiet"), kind: "public" })).data.id as string;
+    const wf = await make({ trigger: { type: "member_joined", channelId: room }, actions: [{ type: "post_message", channelId: room, text: "Welcome {{user}} to #{{channel}}!" }] });
+    expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+    const newcomer = await createUser("member", "Wf Newcomer");
+
+    expect((await boss.post(`/channels/${room}/members`, { userIds: [newcomer.id] })).status).toBe(200);
+    await until(async () => (await bodies(room)).some((b) => b.startsWith("Welcome Wf Newcomer")), "the welcome");
+    await sleep(2500); // a duplicate would have come by now
+    expect((await bodies(room)).filter((b) => b.startsWith("Welcome Wf Newcomer")).length).toBe(1);
+    expect((await runs(wf.data.id))[0].status).toBe("ok");
+
+    // a join in another channel, where nothing waits, is not even noted
+    await boss.post(`/channels/${quiet}/members`, { userIds: [newcomer.id] });
+    expect((await db().query(`SELECT 1 FROM workflow_joins WHERE channel_id = $1`, [quiet])).rowCount).toBe(0);
+    // the same person joining again is not a join
+    await boss.post(`/channels/${room}/members`, { userIds: [newcomer.id] });
+    await sleep(1800);
+    expect((await bodies(room)).filter((b) => b.startsWith("Welcome Wf Newcomer")).length).toBe(1);
+
+    // switched off, it notes nothing
+    await boss.patch(`/admin/workflows/${wf.data.id}`, { enabled: false });
+    const later = await createUser("member", "Wf Latecomer");
+    await boss.post(`/channels/${room}/members`, { userIds: [later.id] });
+    await sleep(1800);
+    expect((await bodies(room)).some((b) => b.includes("Wf Latecomer"))).toBe(false);
+    await db().query(`DELETE FROM channels WHERE id = ANY($1)`, [[room, quiet]]);
+  });
+
+  it("also catches a brand-new account being put into #general, which no add-a-member call is involved in", async () => {
+    const spaces = (await boss.get("/workspaces")).data as { id: string }[];
+    const general = ((await boss.get(`/workspaces/${spaces[0].id}/channels`)).data as { id: string; name: string }[]).find((c) => c.name === "general")!;
+    const wf = await make({ trigger: { type: "member_joined", channelId: general.id }, actions: [{ type: "post_message", channelId: side, text: "New here: {{user}} in #{{channel}}" }] });
+    expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+    await createUser("member", "Wf Brand New");
+    await until(async () => (await bodies(side)).includes("New here: Wf Brand New in #general"), "the welcome for the new account");
+  });
+
+  it("does not welcome a join that is over an hour old (the gateway was down), or someone who is no longer in the channel", async () => {
+    const room = (await boss.post("/channels", { name: unique("wfstale"), kind: "public" })).data.id as string;
+    const wf = await make({ trigger: { type: "member_joined", channelId: room }, actions: [{ type: "post_message", channelId: room, text: "Hello {{user}}" }] });
+    expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+    const stale = await createUser("member", "Wf Stale Join");
+    const gone = await createUser("member", "Wf Gone Join");
+    const fresh = await createUser("member", "Wf Fresh Join");
+    await db().query(`INSERT INTO channel_members (channel_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [room, stale.id]); // this noted a join...
+    await db().query(`UPDATE workflow_joins SET joined_at = now() - interval '2 hours' WHERE channel_id = $1 AND user_id = $2`, [room, stale.id]); // ...two hours ago
+    await db().query(`INSERT INTO workflow_joins (channel_id, user_id) VALUES ($1,$2)`, [room, gone.id]); // a note for someone who is not a member
+    await db().query(`INSERT INTO channel_members (channel_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [room, fresh.id]); // and one that is current
+    await until(async () => (await bodies(room)).includes("Hello Wf Fresh Join"), "the current welcome");
+    await sleep(1500);
+    const said = await bodies(room);
+    expect(said.some((b) => b.includes("Wf Stale Join"))).toBe(false);
+    expect(said.some((b) => b.includes("Wf Gone Join"))).toBe(false);
+    expect((await db().query(`SELECT 1 FROM workflow_joins WHERE channel_id = $1`, [room])).rowCount).toBe(0); // all three were taken off the queue
+    await db().query(`DELETE FROM channels WHERE id = $1`, [room]);
+  });
+
+  it("answers a reaction — to any emoji or one it names — with the message reacted to in the template", async () => {
+    const wf = await make({
+      trigger: { type: "reaction_added", channelId: channel, emoji: "🎉" },
+      actions: [{ type: "post_message", channelId: side, text: "{{user}} cheered {{emoji}} for: {{text}}" }],
+    });
+    expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+    const posted = (await memberClient.post(`/channels/${channel}/messages`, { body: "Shipped the release" })).data.id as string;
+    await memberClient.post(`/messages/${posted}/reactions`, { emoji: "👍", name: "thumbsup" }); // another emoji: nothing
+    await sleep(700);
+    expect((await runs(wf.data.id)).length).toBe(0);
+    expect((await memberClient.post(`/messages/${posted}/reactions`, { emoji: "🎉", name: "tada" })).status).toBe(204);
+    await until(async () => (await bodies(side)).includes(`${member.name} cheered 🎉 for: Shipped the release`), "the answer");
+    expect((await runs(wf.data.id))[0].status).toBe("ok");
+  });
+
+  it("only runs when its conditions hold: text, and who did it — all of them", async () => {
+    const other = await createUser("member", "Wf Other Writer");
+    const otherClient = await other.signIn();
+    await boss.post(`/channels/${channel}/members`, { userIds: [other.id] });
+    const wf = await make({
+      trigger: { type: "message_keyword", channelId: channel, keyword: "release" },
+      conditions: [{ type: "text_excludes", value: "draft" }, { type: "person_is_not", userId: other.id }],
+      actions: [{ type: "post_message", channelId: side, text: "cond-ok: {{text}}" }],
+    });
+    expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+    await memberClient.post(`/channels/${channel}/messages`, { body: "release draft is ready" }); // has "draft": no
+    await otherClient.post(`/channels/${channel}/messages`, { body: "release is out" }); // the excluded person: no
+    await sleep(900);
+    expect((await runs(wf.data.id)).length).toBe(0);
+    await memberClient.post(`/channels/${channel}/messages`, { body: "release is out" }); // both hold: yes
+    await until(async () => (await bodies(side)).includes("cond-ok: release is out"), "the run");
+    expect((await runs(wf.data.id)).length).toBe(1);
+
+    // the conditions are listed, and changed in place
+    const listed = ((await boss.get("/admin/workflows")).data.items as { id: string; conditions: unknown[] }[]).find((w) => w.id === wf.data.id)!;
+    expect(listed.conditions).toHaveLength(2);
+    expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { conditions: [] })).status).toBe(204);
+    await otherClient.post(`/channels/${channel}/messages`, { body: "release again" });
+    await until(async () => (await runs(wf.data.id)).length === 2, "a run once the conditions were removed");
+  });
+
+  it("checks the new triggers and conditions when saved", async () => {
+    const trigger = { type: "message_keyword", channelId: channel, keyword: "deploy" };
+    const actions = [{ type: "post_message", channelId: side, text: "x" }];
+    const joinTrigger = { type: "member_joined", channelId: channel };
+    expect((await make({ trigger, actions, conditions: [{ type: "person_is", userId: "u_nobody" }] })).status).toBe(422); // not in this workspace
+    expect((await make({ trigger: joinTrigger, actions, conditions: [{ type: "text_contains", value: "x" }] })).status).toBe(422); // a join has no text
+    expect((await make({ trigger, actions, conditions: Array.from({ length: 4 }, () => ({ type: "text_contains", value: "x" })) })).status).toBe(400);
+    expect((await make({ trigger, actions, conditions: [{ type: "text_contains", value: "  " }] })).status).toBe(400);
+    expect((await make({ trigger, actions, conditions: [{ type: "mood_is", value: "happy" }] })).status).toBe(400);
+    expect((await make({ trigger: { type: "reaction_added", channelId: channel, emoji: ":not_an_emoji:" }, actions })).status).toBe(422); // a custom emoji that does not exist
+    expect((await make({ trigger: { type: "reaction_added", channelId: channel, emoji: "x".repeat(41) }, actions })).status).toBe(400);
+    expect((await make({ trigger: { type: "member_joined", channelId: "nope" }, actions })).status).toBe(422);
+    expect((await make({ trigger: joinTrigger, actions })).status).toBe(201);
+    expect((await make({ trigger: { type: "reaction_added", channelId: channel }, actions })).status).toBe(201); // any emoji
+    // a change that would leave text conditions on a join is refused, and changes nothing
+    const wf = await make({ trigger, actions, conditions: [{ type: "text_contains", value: "x" }] });
+    expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { trigger: joinTrigger })).status).toBe(422);
+    const now = ((await boss.get("/admin/workflows")).data.items as { id: string; trigger: { type: string } }[]).find((w) => w.id === wf.data.id)!;
+    expect(now.trigger.type).toBe("message_keyword");
+  });
+
   it("can be deleted, taking its history with it", async () => {
     const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "bye" }, actions: [{ type: "post_message", channelId: side, text: "bye" }] });
     expect((await boss.delete(`/admin/workflows/${wf.data.id}`)).status).toBe(204);

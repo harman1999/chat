@@ -22,7 +22,7 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
   if (!result.ok) return boardProblem(result);
   await announceBoardChange(id);
   if (columnId && columnId !== result.value.previousColumnId) {
-    void runCardMovedWorkflows({ workspaceId, channelId: id, columnId, cardTitle: result.value.title, userName: user.displayName });
+    void runCardMovedWorkflows({ workspaceId, channelId: id, columnId, cardTitle: result.value.title, userName: user.displayName, userId: user.id });
   }
   if (fields.assigneeId && fields.assigneeId !== result.value.previousAssigneeId) {
     await notifyCardAssigned({ assigneeId: fields.assigneeId, actor: user, channelId: id, cardTitle: result.value.title });
