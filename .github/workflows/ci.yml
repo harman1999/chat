@@ -156,6 +156,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          # Downloaded build tools are kept between runs, so a run asks Maven Central for far less. (The Android project is made
+          # during the run, so the key is the mobile app's own lock file, not a Gradle file.)
+          cache: gradle
+          cache-dependency-path: mobile/package-lock.json
       - name: Configure and add the Android project
         working-directory: mobile
         env:
@@ -167,7 +171,15 @@ jobs:
           npm run sync
       - name: Build the debug app
         working-directory: mobile/android
-        run: ./gradlew assembleDebug --no-daemon
+        # Maven Central sometimes answers "429 Too Many Requests" to shared runners; that is not a fault in the app, so try again
+        # (after a wait) before calling the build failed. A real build error fails all three tries the same way.
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew assembleDebug --no-daemon && exit 0
+            echo "Attempt $attempt failed."
+            [ "$attempt" -lt 3 ] && sleep $((attempt * 60))
+          done
+          exit 1
       - name: The app is there and is the right one
         run: |
           APK=$(ls mobile/android/app/build/outputs/apk/debug/*.apk)
