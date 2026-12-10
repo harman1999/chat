@@ -70,6 +70,7 @@ const PUBLIC: Record<string, string> = {
   "/auth/two-factor/enrol": "forced setup during sign-in; authenticated by the sign-in challenge",
   "/join/[token]": "invitation link; authenticated by the token in the address",
   "/hooks/[secret]": "incoming webhook; authenticated by the secret in the address",
+  "/hooks/workflow/[secret]": "starts a workflow; authenticated by the secret in the address (a wrong one gets the same 404 as a switched-off one)",
   "/oauth/token": "OAuth token endpoint; authenticated by the client credentials / code",
 };
 

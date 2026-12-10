@@ -39,6 +39,7 @@ jobs:
       # Both are yours to set: Settings → Secrets and variables → Actions → Variables.
       HELIX_URL: ${{ github.event.inputs.url || vars.HELIX_URL }}
       HELIX_APP_ID: ${{ vars.HELIX_APP_ID }}
+      HELIX_MAINTAINER_EMAIL: ${{ vars.HELIX_MAINTAINER_EMAIL }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false" # no signing certificate: build unsigned instead of searching for one
     steps:
       - uses: actions/checkout@v5
