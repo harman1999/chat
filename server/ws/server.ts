@@ -473,8 +473,8 @@ async function main() {
     }
   }, HEARTBEAT_MS);
 
-  httpServer.listen(env.wsPort, () => {
-    console.log(`[ws] listening on :${env.wsPort}`);
+  httpServer.listen(env.wsPort, env.wsHost, () => {
+    console.log(`[ws] listening on ${env.wsHost ?? ""}:${env.wsPort}`);
   });
 
   // The only long-running process besides the web server, so scheduled work

@@ -132,3 +132,13 @@ _Done 2026-12-08 as a mesh of up to 8 people. Tested with two real browsers on o
 4. Mobile apps
 5. Calls
 6. Workflows and the rest
+
+## Server hardening (2026-12-10, done on the host, not part of the code)
+
+- [x] Gateway bound to `127.0.0.1` (`WS_HOST`), no longer reachable on the public address.
+- [x] `helix-web` / `helix-ws` run as the unprivileged `helix` user with systemd sandboxing (`/etc/systemd/system/helix-*.service.d/hardening.conf`).
+- [x] SSH: root by key only, 3 tries, no forwarding (`/etc/ssh/sshd_config.d/01-helix-hardening.conf`); `fail2ban` on.
+- [x] Postgres and Redis restart with Docker; the Mailpit test container stopped.
+- [ ] **Turn the host firewall on** (`ufw`: allow 22, 80, 443; deny the rest). Was refused by the auto-mode guard; run it yourself: `! ufw default deny incoming && ufw allow 22/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable`
+- [ ] **Reboot** for the pending kernel update (about a minute of downtime); then re-check `systemctl is-active helix-web helix-ws caddy` and `docker ps`.
+- [ ] Turn on two-factor for the Owner account (Settings), keep the recovery codes.

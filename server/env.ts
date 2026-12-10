@@ -57,6 +57,8 @@ export const env = {
   /** Public origin, used to build webhook URLs shown to administrators. */
   publicUrl: process.env.PUBLIC_URL ?? "http://localhost:3000",
   wsPort: Number(process.env.WS_PORT ?? 3101),
+  /** The address the gateway listens on. Unset: every interface (inside a container, where only the proxy can reach it). On a host with a proxy on the same machine set 127.0.0.1, so the gateway is not reachable around the proxy. */
+  wsHost: process.env.WS_HOST || undefined,
   /**
    * How many reverse proxies sit between the internet and this app, each adding
    * the address it saw to X-Forwarded-For. The client's address is the entry

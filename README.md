@@ -66,6 +66,7 @@ so the copy is enough to start. What each one does:
 | `REDIS_URL` | `redis://localhost:6381` | Sessions, presence, pub/sub, rate limits |
 | `STORAGE_DIR` | `./.storage` | Uploaded files on disk |
 | `WS_PORT` | `3101` | The WebSocket gateway's own port |
+| `WS_HOST` | every interface | The address the gateway listens on. With the reverse proxy on the same machine set `127.0.0.1`, so the gateway cannot be reached around the proxy (a systemd unit that does this is below). |
 | `ENCRYPTION_SECRET` | dev fallback; **required in production** | AES-256-GCM key for stored credentials (outgoing OAuth, single sign-on, directory and two-factor secrets) |
 | `ENCRYPTION_SECRET_PREVIOUS` | empty | Old secret(s), comma-separated, kept only while rotating the key; see *Rotating ENCRYPTION_SECRET* |
 | `PUBLIC_URL` | `http://localhost:3000`; **https required in production** | Webhook URLs, invite and reset links, single sign-on addresses |
