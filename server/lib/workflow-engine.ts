@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { query, queryOne } from "../db/client";
 import { announceBoardChange } from "./board-notify";
 import { postMessage } from "./post-message";
-import { chooseSteps, dayIn, matches, MAX_RUNS_PER_MINUTE, render, type Action, type Branch, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
+import { chooseSteps, dayIn, matches, MAX_RUNS_PER_MINUTE, openHeaders, render, type Action, type Branch, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
 import { decryptSecret, hashSecret, signPayload } from "./secrets";
 import { safeFetch } from "./outbound";
 import { boardsRepo } from "../repo/boards";
@@ -37,6 +37,8 @@ async function callUrl(workflow: Row, action: Extract<Action, { type: "call_url"
     const response = await safeFetch(action.url, {
       method: "POST",
       headers: {
+        // The login headers come first so nothing they say can replace the ones below (their names are not allowed anyway).
+        ...openHeaders(action),
         "content-type": "application/json",
         "user-agent": "Helix-Workflows/1.0",
         "x-helix-workflow": workflow.id,

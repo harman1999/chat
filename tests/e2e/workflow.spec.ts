@@ -319,4 +319,37 @@ test.describe("schedule, webhook and otherwise", () => {
     await list.getByRole("button", { name: "Remove" }).last().click();
     watch.expectNone();
   });
+
+  test("an outside step takes login headers, hides their values once saved, and asks for them again", async ({ browser }) => {
+    const admin = await makePerson("admin");
+    const { page, watch } = await newPerson(browser);
+    await signInUi(page, admin.email, admin.password);
+    await page.goto("/admin/system");
+    await page.locator("#wf-name").fill(unique("Logged in"));
+    await page.getByLabel("In channel").selectOption({ index: 1 });
+    await page.getByLabel("Word or phrase").fill("login");
+    await page.getByLabel("Step 1 does").selectOption("call_url");
+    await page.getByLabel("Step 1 web address").fill("http://127.0.0.1:9/path/secret");
+    await page.getByLabel("Step 1 message").fill("hello {{text}}");
+    const save = page.getByRole("button", { name: "Save workflow" });
+    await page.getByRole("button", { name: "Add a login header" }).click();
+    await expect(save).toBeDisabled(); // a header needs a name and a value
+    await page.getByLabel("Step 1 header 1 name").fill("Authorization");
+    await page.getByLabel("Step 1 header 1 value").fill("Bearer e2e-secret-value");
+    await expect(page.getByLabel("Step 1 header 1 value")).toHaveAttribute("type", "password");
+    await expect(save).toBeEnabled();
+    await save.click();
+    await page.getByRole("status", { name: "Signing secret" }).getByRole("button", { name: "Done" }).click();
+    const list = page.getByRole("list", { name: "Workflows" });
+    await list.getByRole("button", { name: "Edit" }).last().click();
+    await expect(page.getByLabel("Step 1 header 1 name")).toHaveValue("Authorization");
+    await expect(page.getByLabel("Step 1 header 1 value")).toHaveValue("(hidden)"); // the secret is not given back
+    await expect(page.locator("body")).not.toContainText("e2e-secret-value");
+    await page.getByRole("button", { name: "Remove step 1 header 1" }).click();
+    await expect(page.getByLabel("Step 1 header 1 name")).toHaveCount(0);
+    await page.getByRole("button", { name: "Update workflow" }).click();
+    await expect(page.getByText("Workflow saved")).toBeVisible();
+    await list.getByRole("button", { name: "Remove" }).last().click();
+    watch.expectNone();
+  });
 });

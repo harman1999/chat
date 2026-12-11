@@ -1,7 +1,7 @@
 import { query, queryOne } from "../db/client";
 import { channelsRepo } from "../repo/channels";
 import { assertSafeUrl, OutboundError } from "./outbound";
-import { hasChannel, hasStepChannel, isHiddenUrl, MAX_ACTIONS, MAX_BRANCHES, MAX_CONDITIONS, MINUTE_INTERVALS, validTime, validTimeZone, type Action, type Branch, type Condition, type Trigger } from "./workflows";
+import { hasChannel, hasStepChannel, headerNameProblem, HIDDEN_VALUE, isHiddenUrl, MAX_ACTIONS, MAX_BRANCHES, MAX_CONDITIONS, MINUTE_INTERVALS, validTime, validTimeZone, type Action, type Branch, type Condition, type Trigger } from "./workflows";
 
 /**
  * What is wrong with a workflow, in words for an administrator, or null. Every channel it names must be a
@@ -74,6 +74,15 @@ export async function workflowProblem(workspaceId: string, userId: string, trigg
       if (!hasStepChannel(action)) {
         // An address outside. One still hidden here means it was not carried over: it has to be typed again.
         if (isHiddenUrl(action.url)) return `${label}: type the web address again (it is not shown once saved).`;
+        const seen = new Set<string>();
+        for (const header of action.headers ?? []) {
+          const why = headerNameProblem(header.name);
+          if (why) return `${label}: ${why}.`;
+          if (seen.has(header.name.toLowerCase())) return `${label}: the header “${header.name}” is there twice.`;
+          seen.add(header.name.toLowerCase());
+          // Still hidden here: it was not carried over (a new address, a new place, or another name), so it has to be typed again.
+          if (header.value === HIDDEN_VALUE) return `${label}: type the value of “${header.name}” again (it is not shown once saved, and it is not kept if the address changes host).`;
+        }
         try {
           const url = await assertSafeUrl(action.url);
           if (url.search.length > 0 && /\{\{/.test(url.search)) return `${label}: the web address cannot contain {{…}}.`;

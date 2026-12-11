@@ -585,13 +585,13 @@ describe("workflows", () => {
     let service: Server;
     let base = "";
     let status = 200;
-    const received: { path: string; raw: string; body: { text?: string; content?: string; workflow?: string }; workflowHeader: string | undefined; agent: string | undefined; timestamp: string | undefined; signature: string | undefined }[] = [];
+    const received: { sent: IncomingMessage["headers"]; path: string; raw: string; body: { text?: string; content?: string; workflow?: string }; workflowHeader: string | undefined; agent: string | undefined; timestamp: string | undefined; signature: string | undefined }[] = [];
     beforeAll(async () => {
       service = createServer((request: IncomingMessage, response) => {
         const chunks: Buffer[] = [];
         request.on("data", (chunk) => chunks.push(chunk));
         request.on("end", () => {
-          received.push({ path: request.url ?? "", raw: Buffer.concat(chunks).toString(), body: JSON.parse(Buffer.concat(chunks).toString() || "{}"), timestamp: request.headers["x-helix-timestamp"] as string | undefined, signature: request.headers["x-helix-signature"] as string | undefined, workflowHeader: request.headers["x-helix-workflow"] as string | undefined, agent: request.headers["user-agent"] });
+          received.push({ sent: request.headers, path: request.url ?? "", raw: Buffer.concat(chunks).toString(), body: JSON.parse(Buffer.concat(chunks).toString() || "{}"), timestamp: request.headers["x-helix-timestamp"] as string | undefined, signature: request.headers["x-helix-signature"] as string | undefined, workflowHeader: request.headers["x-helix-workflow"] as string | undefined, agent: request.headers["user-agent"] });
           if (status === 302) response.writeHead(302, { location: "http://127.0.0.1:1/elsewhere" });
           else response.writeHead(status);
           response.end("ok");
@@ -681,6 +681,75 @@ describe("workflows", () => {
       expect((await make({ trigger: keyword, actions: [{ type: "call_url", url: `${base}/x`, text: "" }] })).status).toBe(400);
       // works as an otherwise step, too
       expect((await make({ trigger: keyword, conditions: [{ type: "text_contains", value: "x" }], actions: [call("yes")], elseActions: [call("no")] })).status).toBe(201);
+    });
+
+    it("sends login headers, keeps their values encrypted and hidden, and never carries them to another host", async () => {
+      status = 200;
+      const login = (value = "Bearer super-secret-token-1") => ({ type: "call_url", url: `${base}${hookPath}`, text: "login {{text}}", headers: [{ name: "Authorization", value }, { name: "X-Api-Key", value: "key-abc-123" }] });
+      const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "loginping" }, actions: [login()] });
+      expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+      // sealed in the database, hidden in the list and the log of changes
+      const stored = JSON.stringify((await db().query(`SELECT actions FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].actions);
+      expect(stored).not.toContain("super-secret-token-1");
+      expect(stored).not.toContain("key-abc-123");
+      expect(stored).toContain("Authorization"); // the names are not secret
+      const listed = JSON.stringify((await boss.get("/admin/workflows")).data);
+      expect(listed).not.toContain("super-secret-token-1");
+      const shownHeaders = ((await boss.get("/admin/workflows")).data.items as { id: string; actions: { headers?: { name: string; value: string }[] }[] }[]).find((w) => w.id === wf.data.id)!.actions[0].headers;
+      expect(shownHeaders).toEqual([{ name: "Authorization", value: "(hidden)" }, { name: "X-Api-Key", value: "(hidden)" }]); // not even the sealed form
+      expect(JSON.stringify((await db().query(`SELECT target FROM audit_log WHERE action = 'workflow.created' ORDER BY created_at DESC LIMIT 1`)).rows)).not.toContain("super-secret");
+      // the service gets them, next to our own headers
+      const before = received.length;
+      await memberClient.post(`/channels/${channel}/messages`, { body: "loginping one" });
+      await until(async () => received.length > before, "the logged-in call");
+      let got = received[received.length - 1];
+      expect(got.sent.authorization).toBe("Bearer super-secret-token-1");
+      expect(got.sent["x-api-key"]).toBe("key-abc-123");
+      expect(got.sent["x-helix-workflow"]).toBe(wf.data.id);
+      // a change that leaves the values hidden keeps them
+      const hidden = { type: "call_url", url: `${base}/(hidden)`, text: "login again {{text}}", headers: [{ name: "Authorization", value: "(hidden)" }, { name: "X-Api-Key", value: "(hidden)" }] };
+      expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [hidden] })).status).toBe(204);
+      let next = received.length;
+      await memberClient.post(`/channels/${channel}/messages`, { body: "loginping two" });
+      await until(async () => received.length > next, "the call after a change");
+      got = received[received.length - 1];
+      expect(got.sent.authorization).toBe("Bearer super-secret-token-1");
+      expect(got.body.text).toBe("login again loginping two");
+      // one value replaced, the other kept
+      expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [{ ...hidden, headers: [{ name: "Authorization", value: "Bearer second-token" }, { name: "X-Api-Key", value: "(hidden)" }] }] })).status).toBe(204);
+      next = received.length;
+      await memberClient.post(`/channels/${channel}/messages`, { body: "loginping three" });
+      await until(async () => received.length > next, "the call with a replaced value");
+      got = received[received.length - 1];
+      expect([got.sent.authorization, got.sent["x-api-key"]]).toEqual(["Bearer second-token", "key-abc-123"]);
+      // a secret is never carried to another host: the same hidden value with a different address is refused
+      const elsewhere = await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [{ ...hidden, url: `http://localhost:${new URL(base).port}/new-place` }] });
+      expect(elsewhere.status).toBe(422);
+      expect(elsewhere.data.error?.message ?? JSON.stringify(elsewhere.data)).toMatch(/type the value/);
+      // nor to a different name or place
+      expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [{ ...hidden, headers: [{ name: "X-Other", value: "(hidden)" }] }] })).status).toBe(422);
+      expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [{ type: "post_message", channelId: side, text: "x" }, hidden] })).status).toBe(422);
+      // dropping the headers drops the secrets
+      expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [{ ...hidden, headers: undefined }] })).status).toBe(204);
+      next = received.length;
+      await memberClient.post(`/channels/${channel}/messages`, { body: "loginping four" });
+      await until(async () => received.length > next, "the call without a login");
+      expect(received[received.length - 1].sent.authorization).toBeUndefined();
+    });
+
+    it("checks login headers when saved", async () => {
+      const keyword = { type: "message_keyword", channelId: channel, keyword: "headcheck" };
+      const withHeaders = (headers: unknown) => make({ trigger: keyword, actions: [{ type: "call_url", url: `${base}${hookPath}`, text: "x", headers }] });
+      expect((await withHeaders([{ name: "Authorization", value: "Bearer ok" }])).status).toBe(201);
+      for (const name of ["Host", "content-type", "Content-Length", "X-Helix-Signature", "X-Helix-Workflow", "Cookie", "Proxy-Authorization", "User-Agent", "X-Forwarded-For"]) {
+        expect((await withHeaders([{ name, value: "v" }])).status, name).toBe(422); // set by the system
+      }
+      expect((await withHeaders([{ name: "bad name", value: "v" }])).status).toBe(422);
+      expect((await withHeaders([{ name: "Authorization", value: "a" }, { name: "authorization", value: "b" }])).status).toBe(422); // twice, whatever the case
+      expect((await withHeaders([{ name: "A", value: "(hidden)" }])).status).toBe(422); // nothing to restore on a new step
+      expect((await withHeaders([{ name: "A", value: "line\r\nInjected: yes" }])).status).toBe(400); // no line breaks
+      expect((await withHeaders([{ name: "A", value: "" }])).status).toBe(400);
+      expect((await withHeaders(Array.from({ length: 4 }, (_, i) => ({ name: `H${i}`, value: "v" })))).status).toBe(400);
     });
 
     it("signs what it sends with a secret shown once, kept encrypted, and replaceable", async () => {

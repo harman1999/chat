@@ -18,7 +18,7 @@ export type WorkflowAction =
   | { type: "post_message"; channelId: ID; text: string }
   | { type: "create_card"; channelId: ID; columnId: ID; title: string }
   /** Sends the text as JSON to an address outside. Once saved the address comes back hidden (`https://host/(hidden)`); sending that back unchanged keeps it. */
-  | { type: "call_url"; url: string; text: string };
+  | { type: "call_url"; url: string; text: string; headers?: { name: string; value: string }[] };
 
 /** "Otherwise if": tried in order after the main conditions fail; the first whose conditions all hold has its steps done. */
 export interface WorkflowBranch { conditions: WorkflowCondition[]; actions: WorkflowAction[] }

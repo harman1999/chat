@@ -1,4 +1,5 @@
 /** The parts of workflows that need no database: what a trigger matches, and how a template is filled in. */
+import { decryptSecret, encryptSecret } from "./secrets";
 
 export type Trigger =
   | { type: "message_keyword"; channelId: string; keyword: string }
@@ -31,7 +32,23 @@ export type Action =
   | { type: "post_message"; channelId: string; text: string }
   | { type: "create_card"; channelId: string; columnId: string; title: string }
   /** Sends `text` (filled in) as JSON to a web address outside: `{"text": …, "content": …}`, which Slack, Discord and Teams accept. */
-  | { type: "call_url"; url: string; text: string };
+  | { type: "call_url"; url: string; text: string; headers?: Header[] };
+
+/**
+ * A header sent with an outside call, for a service that wants a login (`Authorization: Bearer …`, `X-Api-Key: …`). The value is a
+ * secret: as typed it is plain text, kept sealed (encrypted) in the database, and never given back (the list shows HIDDEN_VALUE).
+ */
+export interface Header { name: string; value: string }
+export const MAX_HEADERS = 3;
+export const HIDDEN_VALUE = "(hidden)";
+const RESERVED_HEADERS = new Set(["host", "content-type", "content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "upgrade", "te", "trailer", "expect", "user-agent", "accept-encoding", "cookie", "set-cookie", "forwarded", "via", "origin", "referer"]);
+/** Why a header name cannot be used (words for the form), or null. Ours (`X-Helix-…`) and the ones that shape the request are not allowed. */
+export function headerNameProblem(name: string): string | null {
+  if (!/^[A-Za-z0-9-]{1,40}$/.test(name)) return "a header name is letters, digits and dashes only";
+  const lower = name.toLowerCase();
+  if (RESERVED_HEADERS.has(lower) || lower.startsWith("x-helix-") || lower.startsWith("proxy-") || lower.startsWith("sec-") || lower.startsWith("x-forwarded-")) return `the header “${name}” is set by the system and cannot be chosen`;
+  return null;
+}
 
 /** The steps that reach a channel of this workspace (a web call does not). */
 export const hasStepChannel = (action: Action): action is Exclude<Action, { type: "call_url" }> => action.type !== "call_url";
@@ -54,15 +71,42 @@ export const isHiddenUrl = (url: string) => url.endsWith(HIDDEN);
 export function restoreUrls(existing: Action[], incoming: Action[]): Action[] {
   return incoming.map((action, index) => {
     const before = existing[index];
-    return action.type === "call_url" && isHiddenUrl(action.url) && before?.type === "call_url" && hideUrl(before.url) === action.url ? { ...action, url: before.url } : action;
+    if (action.type !== "call_url") return action;
+    const same = before?.type === "call_url" && isHiddenUrl(action.url) && hideUrl(before.url) === action.url;
+    const url = same ? before.url : action.url;
+    return { ...action, url, ...(action.headers ? { headers: restoreHeaders(before?.type === "call_url" ? before : undefined, action.headers, url) } : {}) };
   });
 }
+
+const hostOf = (url: string) => { try { return new URL(url).host; } catch { return null; } };
+/**
+ * A header value that came back hidden gets its secret back (opened from the sealed one): the same place, the same name, and the
+ * address still goes to the same host. A secret is never carried to a new host: whoever points the step elsewhere has to type it again.
+ */
+function restoreHeaders(before: Extract<Action, { type: "call_url" }> | undefined, incoming: Header[], url: string): Header[] {
+  return incoming.map((header, index) => {
+    const old = before?.headers?.[index];
+    if (header.value !== HIDDEN_VALUE || !old || old.name.toLowerCase() !== header.name.toLowerCase() || !before || hostOf(before.url) !== hostOf(url)) return header;
+    try {
+      return { name: header.name, value: decryptSecret(old.value) };
+    } catch {
+      return header;
+    }
+  });
+}
+
+/** Seals every header value (before saving); the other steps are left as they are. */
+export const sealHeaders = (actions: Action[]): Action[] => actions.map((action) => (action.type === "call_url" && action.headers?.length ? { ...action, headers: action.headers.map((header) => ({ name: header.name, value: encryptSecret(header.value) })) } : action));
+/** A step's headers, opened, to send. */
+export const openHeaders = (action: Extract<Action, { type: "call_url" }>): Record<string, string> => Object.fromEntries((action.headers ?? []).map((header) => [header.name, decryptSecret(header.value)]));
 
 /** Whether any step sends to an outside address (which is then signed). */
 export const callsOutside = (...lists: Action[][]): boolean => lists.some((list) => list.some((action) => action.type === "call_url"));
 /** Every step of a workflow's "otherwise if" branches, as one list. */
 export const branchSteps = (branches: Branch[] | undefined): Action[] => (branches ?? []).flatMap((branch) => branch.actions);
 
+/** Seals the header values of every step of the branches. */
+export const sealBranchHeaders = (branches: Branch[]): Branch[] => branches.map((branch) => ({ ...branch, actions: sealHeaders(branch.actions) }));
 /** The branches with web addresses hidden, for listing. */
 export const hideBranchUrls = (branches: Branch[] | undefined): Branch[] => (branches ?? []).map((branch) => ({ ...branch, actions: hideUrls(branch.actions) }));
 /** Puts back hidden addresses in branches, matched by the same place in the same branch. */
@@ -80,7 +124,7 @@ export function chooseSteps(workflow: { conditions: Condition[]; actions: Action
 }
 
 /** The same steps with web addresses hidden, for listing. */
-export const hideUrls = (actions: Action[]): Action[] => actions.map((action) => (action.type === "call_url" ? { ...action, url: hideUrl(action.url) } : action));
+export const hideUrls = (actions: Action[]): Action[] => actions.map((action) => (action.type === "call_url" ? { ...action, url: hideUrl(action.url), ...(action.headers?.length ? { headers: action.headers.map((header) => ({ name: header.name, value: HIDDEN_VALUE })) } : {}) } : action));
 
 /** "Otherwise if": tried in order after the main conditions fail; the first whose conditions all hold has its steps done. */
 export interface Branch { conditions: Condition[]; actions: Action[] }

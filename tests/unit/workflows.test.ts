@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseSteps, conditionsHold, dayIn, eventText, matches, nextRun, render, validTime, validTimeZone, type WorkflowEvent } from "../../server/lib/workflows";
+import { chooseSteps, conditionsHold, dayIn, headerNameProblem, hideUrls, eventText, matches, nextRun, render, validTime, validTimeZone, type WorkflowEvent } from "../../server/lib/workflows";
 
 const message = (text: string, channelId = "c1", userId = "u1"): WorkflowEvent => ({ kind: "message", workspaceId: "w", channelId, channelName: "ops", text, userName: "Ada", userId });
 const moved = (columnId = "col1", channelId = "c1"): WorkflowEvent => ({ kind: "card_moved", workspaceId: "w", channelId, channelName: "ops", columnId, columnName: "Done", cardTitle: "Ship it", userName: "Ada", userId: "u1" });
@@ -215,6 +215,20 @@ describe("which steps a workflow does (chooseSteps)", () => {
     expect(chooseSteps(old, message("paid"))?.steps).toEqual(flow.actions);
     expect(chooseSteps(old, message("x"))?.steps).toEqual(flow.else_actions);
     expect(chooseSteps({ conditions: [], actions: flow.actions }, message("anything"))?.steps).toEqual(flow.actions);
+  });
+});
+
+describe("login headers on an outside step", () => {
+  it("refuses names the system sets, or that are not plain header names", () => {
+    for (const name of ["Authorization", "X-Api-Key", "api-key", "X-Custom-1"]) expect(headerNameProblem(name), name).toBeNull();
+    for (const name of ["Host", "HOST", "Content-Type", "content-length", "Cookie", "User-Agent", "X-Helix-Signature", "x-helix-anything", "Proxy-Authorization", "Sec-Fetch-Mode", "X-Forwarded-For", "Connection", "Transfer-Encoding"]) expect(headerNameProblem(name), name).not.toBeNull();
+    for (const name of ["", "has space", "with:colon", "ünï", "x".repeat(41)]) expect(headerNameProblem(name), name).not.toBeNull();
+  });
+
+  it("shows no value when listed", () => {
+    const [step] = hideUrls([{ type: "call_url", url: "https://h.example/secret", text: "t", headers: [{ name: "Authorization", value: "sealed-or-not" }] }]);
+    expect(JSON.stringify(step)).not.toContain("sealed-or-not");
+    expect(step).toMatchObject({ url: "https://h.example/(hidden)", headers: [{ name: "Authorization", value: "(hidden)" }] });
   });
 });
 

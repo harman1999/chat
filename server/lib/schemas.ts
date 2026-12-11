@@ -572,7 +572,13 @@ const workflowAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("post_message"), channelId: wfId, text: z.string().trim().min(1).max(2000) }),
   z.object({ type: z.literal("create_card"), channelId: wfId, columnId: wfId, title: z.string().trim().min(1).max(200) }),
   // An address outside; checked (and kept hidden afterwards) by the workflow routes.
-  z.object({ type: z.literal("call_url"), url: z.string().trim().min(1).max(600), text: z.string().trim().min(1).max(2000) }),
+  z.object({
+    type: z.literal("call_url"),
+    url: z.string().trim().min(1).max(600),
+    text: z.string().trim().min(1).max(2000),
+    // For a service that wants a login. Names are checked (with words) by the workflow routes; a value never holds a line break.
+    headers: z.array(z.object({ name: z.string().trim().min(1).max(40), value: z.string().min(1).max(500).regex(/^[\x20-\x7e]+$/, "a header value is plain printable text") })).max(3).optional(),
+  }),
 ]);
 const workflowActions = z.array(workflowAction).min(1).max(5);
 /** "Otherwise": steps for when the trigger fired but the "only if" did not hold (none: do nothing). */

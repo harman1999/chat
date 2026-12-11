@@ -73,6 +73,21 @@ function StepsEditor({ label, prefix, steps, setSteps, min, channels }: { label:
               <>
                 <Input aria-label={`${n} web address`} value={action.url} maxLength={600} autoComplete="off" spellCheck={false} placeholder="https://hooks.slack.com/services/…" onChange={(event) => set(index, { ...action, url: event.target.value })} />
                 <Input aria-label={`${n} message`} value={action.text} maxLength={2000} placeholder="Text to send, e.g. {{user}} said: {{text}}" onChange={(event) => set(index, { ...action, text: event.target.value })} />
+                {(action.headers ?? []).map((header, h) => (
+                  <div key={h} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-center">
+                    <Input aria-label={`${n} header ${h + 1} name`} value={header.name} maxLength={40} autoComplete="off" spellCheck={false} placeholder="Authorization"
+                      onChange={(event) => set(index, { ...action, headers: (action.headers ?? []).map((x, i) => (i === h ? { ...x, name: event.target.value } : x)) })} />
+                    <Input aria-label={`${n} header ${h + 1} value`} type="password" value={header.value} maxLength={500} autoComplete="new-password" spellCheck={false} placeholder="Bearer …"
+                      onChange={(event) => set(index, { ...action, headers: (action.headers ?? []).map((x, i) => (i === h ? { ...x, value: event.target.value } : x)) })} />
+                    <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${n.toLowerCase()} header ${h + 1}`} onClick={() => set(index, { ...action, headers: (action.headers ?? []).filter((_, i) => i !== h) })}><X /></Button>
+                  </div>
+                ))}
+                {(action.headers ?? []).length < 3 && (
+                  <Button type="button" variant="secondary" size="sm" className="justify-self-start" onClick={() => set(index, { ...action, headers: [...(action.headers ?? []), { name: "", value: "" }] })}><Plus /> Add a login header</Button>
+                )}
+                <p className="text-xs text-fg-muted">
+                  For a service that wants a login, add a header such as Authorization with the value Bearer … . Its value is kept encrypted and never shown again (leave it as shown to keep it; if you change the address to another site you must type it again).
+                </p>
                 <p className="text-xs text-fg-muted">
                   Sent as JSON ({`{"text": …, "content": …}`}), which Slack, Discord and Teams accept. The address is the key to that service, so it is hidden once saved
                   (leave it as shown to keep it). Only public addresses work; what you send leaves this workspace. Calls are signed: you get a signing secret once, when you save.
@@ -170,7 +185,7 @@ export function WorkflowSettings() {
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin-workflows"] });
   const fail = (title: string) => (error: unknown) => toast.error(title, { description: isApiError(error) ? error.message : undefined });
-  const actionReady = (action: WorkflowAction) => (action.type === "call_url" ? Boolean(action.url.trim() && action.text.trim()) : Boolean(action.channelId) && (action.type === "post_message" ? action.text.trim() : action.columnId && action.title.trim()));
+  const actionReady = (action: WorkflowAction) => (action.type === "call_url" ? Boolean(action.url.trim() && action.text.trim() && (action.headers ?? []).every((header) => header.name.trim() && header.value)) : Boolean(action.channelId) && (action.type === "post_message" ? action.text.trim() : action.columnId && action.title.trim()));
   const hasChannel = kind !== "schedule" && kind !== "webhook";
   const triggerReady = (hasChannel ? Boolean(triggerChannel) : true) && (kind === "message_keyword" ? Boolean(keyword.trim()) : kind === "card_moved" ? Boolean(triggerColumn) : kind === "schedule" ? (every === "minutes" || /^([01]\d|2[0-3]):[0-5]\d$/.test(time)) && Boolean(timeZone) : true);
   const conditionReady = (condition: WorkflowCondition) => (condition.type === "person_is" || condition.type === "person_is_not" ? Boolean(condition.userId) : Boolean(condition.value.trim()));
@@ -209,7 +224,7 @@ export function WorkflowSettings() {
         : kind === "webhook" ? { type: kind }
         : { type: kind, channelId: triggerChannel, ...(triggerEmoji.trim() ? { emoji: triggerEmoji.trim() } : {}) };
       const only = conditions.map((condition) => (condition.type === "text_contains" || condition.type === "text_excludes" ? { ...condition, value: condition.value.trim() } : condition));
-      const tidy = (action: WorkflowAction): WorkflowAction => (action.type === "create_card" ? { ...action, title: action.title.trim() } : action.type === "call_url" ? { ...action, url: action.url.trim(), text: action.text.trim() } : { ...action, text: action.text.trim() });
+      const tidy = (action: WorkflowAction): WorkflowAction => (action.type === "create_card" ? { ...action, title: action.title.trim() } : action.type === "call_url" ? { ...action, url: action.url.trim(), text: action.text.trim(), ...(action.headers?.length ? { headers: action.headers.map((header) => ({ ...header, name: header.name.trim() })) } : { headers: undefined }) } : { ...action, text: action.text.trim() });
       const steps = actions.map(tidy);
       const otherwise = conditions.length > 0 ? elseActions.map(tidy) : [];
       const chain = conditions.length > 0 ? branches.map((branch) => ({ conditions: branch.conditions.map((c) => (c.type === "text_contains" || c.type === "text_excludes" ? { ...c, value: c.value.trim() } : c)), actions: branch.actions.map(tidy) })) : [];
