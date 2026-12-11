@@ -20,18 +20,25 @@ describe("workflows", () => {
   let boss: Client;
   let member: TestUser;
   let memberClient: Client;
+  // Reads (messages, history, boards) go through a second administrator, so they do not use up the 300-a-minute allowance of the one that makes the workflows.
+  let watcher: Client;
   let channel = "";
   let side = "";
   const made: string[] = [];
 
-  const bodies = async (channelId: string) => ((await boss.get(`/channels/${channelId}/messages`)).data.items as { body: string }[]).map((m) => m.body);
-  const cards = async (channelId: string) => ((await boss.get(`/channels/${channelId}/board`)).data.columns as { id: string; name: string; cards: { title: string; description: string }[] }[]);
+  const bodies = async (channelId: string) => {
+    // The watcher reads what it can see; a channel a test made for itself (which the watcher is not in) is read by the administrator.
+    const seen = await watcher.get(`/channels/${channelId}/messages`);
+    const reply = seen.status === 200 ? seen : await boss.get(`/channels/${channelId}/messages`);
+    return (reply.data.items as { body: string }[]).map((m) => m.body);
+  };
+  const cards = async (channelId: string) => ((await watcher.get(`/channels/${channelId}/board`)).data.columns as { id: string; name: string; cards: { title: string; description: string }[] }[]);
   const make = async (body: Record<string, unknown>, client: Client = boss) => {
     const reply = await client.post("/admin/workflows", { name: unique("wf"), ...body });
     if (reply.status === 201) made.push(reply.data.id);
     return reply;
   };
-  const runs = async (id: string) => (await boss.get(`/admin/workflows/${id}`)).data.runs as { status: string; detail: string }[];
+  const runs = async (id: string) => (await watcher.get(`/admin/workflows/${id}`)).data.runs as { status: string; detail: string }[];
 
   beforeAll(async () => {
     await clearPasswordLimits();
@@ -40,7 +47,10 @@ describe("workflows", () => {
     memberClient = await member.signIn();
     channel = (await boss.post("/channels", { name: unique("wf"), kind: "public" })).data.id;
     side = (await boss.post("/channels", { name: unique("wfside"), kind: "public" })).data.id;
-    await boss.post(`/channels/${channel}/members`, { userIds: [member.id] });
+    const observer = await createUser("admin");
+    watcher = await observer.signIn();
+    await boss.post(`/channels/${channel}/members`, { userIds: [member.id, observer.id] });
+    await boss.post(`/channels/${side}/members`, { userIds: [observer.id] });
   });
   afterAll(async () => {
     if (made.length) await db().query(`DELETE FROM workflows WHERE id = ANY($1)`, [made]);
