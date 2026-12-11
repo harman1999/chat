@@ -1,7 +1,7 @@
 import { query, queryOne } from "../db/client";
 import { channelsRepo } from "../repo/channels";
 import { assertSafeUrl, OutboundError } from "./outbound";
-import { hasChannel, hasStepChannel, headerNameProblem, HIDDEN_VALUE, isHiddenUrl, usesReply, MAX_ACTIONS, MAX_BRANCHES, MAX_CONDITIONS, MINUTE_INTERVALS, validTime, validTimeZone, type Action, type Branch, type Condition, type Trigger } from "./workflows";
+import { hasChannel, hasStepChannel, headerNameProblem, HIDDEN_VALUE, isHiddenUrl, loginFieldNameProblem, TOKEN_PATH, usesReply, MAX_ACTIONS, MAX_BRANCHES, MAX_CONDITIONS, MINUTE_INTERVALS, validTime, validTimeZone, type Action, type Branch, type Condition, type Trigger } from "./workflows";
 
 /**
  * What is wrong with a workflow, in words for an administrator, or null. Every channel it names must be a
@@ -86,6 +86,27 @@ export async function workflowProblem(workspaceId: string, userId: string, trigg
           // Still hidden here: it was not carried over (a new address, a new place, or another name), so it has to be typed again.
           if (header.value === HIDDEN_VALUE) return `${label}: type the value of “${header.name}” again (it is not shown once saved, and it is not kept if the address changes host).`;
         }
+        if (action.login) {
+          const login = action.login;
+          if (isHiddenUrl(login.url)) return `${label}: type the login address again (it is not shown once saved).`;
+          try {
+            await assertSafeUrl(login.url);
+          } catch (error) {
+            return `${label}: the login address: ${error instanceof OutboundError ? error.message : "that web address cannot be used"}.`;
+          }
+          const names = new Set<string>();
+          for (const field of login.fields) {
+            const why = loginFieldNameProblem(field.name);
+            if (why) return `${label}: ${why}.`;
+            if (names.has(field.name)) return `${label}: the login field “${field.name}” is there twice.`;
+            names.add(field.name);
+            if (field.value === HIDDEN_VALUE) return `${label}: type the value of the login field “${field.name}” again (it is not shown once saved, and it is not kept if the login address changes host).`;
+          }
+          if (!TOKEN_PATH.test(login.tokenField)) return `${label}: say where the token is in the login's answer, like access_token or data.token.`;
+          const headerProblem = headerNameProblem(login.header);
+          if (headerProblem) return `${label}: the header the token is sent in: ${headerProblem}.`;
+          if ((action.headers ?? []).some((header) => header.name.toLowerCase() === login.header.toLowerCase())) return `${label}: “${login.header}” is already one of this step's headers; the login sends it.`;
+        }
         try {
           const url = await assertSafeUrl(action.url);
           if (url.search.length > 0 && /\{\{/.test(url.search)) return `${label}: the web address cannot contain {{…}}.`;
@@ -105,11 +126,14 @@ export async function workflowProblem(workspaceId: string, userId: string, trigg
 export function callsOf(actions: Action[]): string {
   const hosts = actions.flatMap((action) => {
     if (action.type !== "call_url") return [];
-    try {
-      return [new URL(action.url).host];
-    } catch {
-      return [];
-    }
+    const host = (url: string) => {
+      try {
+        return new URL(url).host;
+      } catch {
+        return null;
+      }
+    };
+    return [host(action.url), ...(action.login ? [host(action.login.url)] : [])].filter((one): one is string => one !== null);
   });
   return hosts.length ? ` (sends to ${[...new Set(hosts)].join(", ")})` : "";
 }

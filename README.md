@@ -1637,6 +1637,14 @@ Administration → System → **Workflows**: "when this happens in a channel, do
   cannot repeat, and a value is one line of plain text (up to 500 characters). Values are **encrypted in the database**, never given back (the list shows
   `(hidden)`), and kept out of history, errors and the log of changes. Leaving a value as shown keeps it, but only at the same place, with the same name and
   while the address still goes to the **same host**; point the step at another site and the value has to be typed again, so a saved login cannot be sent somewhere else.
+- **Logging in first.** For a service that hands out a token, a step has **Log in to another service first**: a login address, a format (a form, which most token
+  addresses want, or JSON), up to 5 fields (for example `client_id` and `client_secret`), where the token is in the JSON answer (`access_token`, or a dotted path
+  like `data.token`), and the header and prefix to send it with (default `Authorization: Bearer …`). Before **each** call the fields are sent to the login address, the
+  token is taken from its answer and sent with the call (a token is not kept between runs). The field values are **encrypted**, never given back (`(hidden)`), and
+  kept through a change only at the same place, with the same name, while the login address stays on the **same host**. The login address is hidden like the call's, must
+  pass the same safe-address rules, and the header cannot be one the system sets or one the step already sends. A failed login says why in words ("logging in failed
+  (the service answered 401)", "its answer has no “access_token”") and **never** shows the address, the credentials or the token; the login's answer is not kept and
+  is not `{{reply}}` (that is the call's own answer). Not supported: logins that need Basic credentials in a header, or more than one step.
 - **Using the service's answer.** Steps after an outside step can use `{{reply}}` (what the service answered, as text) and `{{reply.field}}` (a field of a JSON
   answer; dots go deeper and a number picks from a list: `{{reply.items.0.title}}`). It is the answer of the **latest** outside step before it, in the same run and the
   same list of steps (using it with no earlier outside step is refused when saved). Each value is one line of at most 500 characters, an `@` in it is made
@@ -1662,7 +1670,7 @@ Administration → System → **Workflows**: "when this happens in a channel, do
 | `POST /api/v1/admin/workflows` `{name, trigger, conditions?, actions, branches?: [{conditions, actions}], elseActions?, enabled?}` (an action may be `{type: "call_url", url, text}`; `GET` hides its `url`) | Make one (triggers `message_keyword` / `card_moved` / `member_joined` / `reaction_added` / `schedule` / `webhook` — a webhook answers with its one-time `webhookUrl`; conditions `text_contains` / `text_excludes` / `person_is` / `person_is_not`, actions `post_message` / `create_card`) |
 | `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; change any of `name`, `enabled`, `trigger`, `conditions`, `actions`, `elseActions` (each replaced whole); delete. `POST /api/v1/admin/workflows/{id}/webhook` makes a new address for a webhook one |
 
-Not included: "and"/"or" mixed inside one condition list (use branches for "or"), conditions beyond text and person, schedules more often than every 5 minutes, and outside calls that need to log in first (a fixed header is supported; fetching a token by calling another service is not).
+Not included: "and"/"or" mixed inside one condition list (use branches for "or"), conditions beyond text and person, schedules more often than every 5 minutes, and outside calls whose login needs more than one request or HTTP Basic credentials.
 
 ## Calls, huddles and screen sharing
 

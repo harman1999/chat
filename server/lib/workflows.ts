@@ -32,13 +32,24 @@ export type Action =
   | { type: "post_message"; channelId: string; text: string }
   | { type: "create_card"; channelId: string; columnId: string; title: string }
   /** Sends `text` (filled in) as JSON to a web address outside: `{"text": …, "content": …}`, which Slack, Discord and Teams accept. */
-  | { type: "call_url"; url: string; text: string; headers?: Header[] };
+  | { type: "call_url"; url: string; text: string; headers?: Header[]; login?: Login };
 
 /**
  * A header sent with an outside call, for a service that wants a login (`Authorization: Bearer …`, `X-Api-Key: …`). The value is a
  * secret: as typed it is plain text, kept sealed (encrypted) in the database, and never given back (the list shows HIDDEN_VALUE).
  */
 export interface Header { name: string; value: string }
+
+/**
+ * "Log in first": before the call, send these `fields` (as JSON or as a form) to the service's login address, take the token out of
+ * its JSON answer (`tokenField`, a dotted path such as `access_token`), and send it with the call as `header: prefix + token`
+ * (`Authorization: Bearer …`). The field values are secrets like header values: sealed in the database, never given back, kept only
+ * while the login address stays on the same host. The login's own answer is never shown, kept or put in a message.
+ */
+export interface Login { url: string; format: "json" | "form"; fields: Header[]; tokenField: string; header: string; prefix: string }
+export const MAX_LOGIN_FIELDS = 5;
+export const loginFieldNameProblem = (name: string): string | null => (/^[A-Za-z0-9_.-]{1,40}$/.test(name) ? null : "a login field name is letters, digits, dots, dashes and underscores only");
+export const TOKEN_PATH = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
 export const MAX_HEADERS = 3;
 export const HIDDEN_VALUE = "(hidden)";
 const RESERVED_HEADERS = new Set(["host", "content-type", "content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "upgrade", "te", "trailer", "expect", "user-agent", "accept-encoding", "cookie", "set-cookie", "forwarded", "via", "origin", "referer"]);
@@ -74,7 +85,8 @@ export function restoreUrls(existing: Action[], incoming: Action[]): Action[] {
     if (action.type !== "call_url") return action;
     const same = before?.type === "call_url" && isHiddenUrl(action.url) && hideUrl(before.url) === action.url;
     const url = same ? before.url : action.url;
-    return { ...action, url, ...(action.headers ? { headers: restoreHeaders(before?.type === "call_url" ? before : undefined, action.headers, url) } : {}) };
+    const old = before?.type === "call_url" ? before : undefined;
+    return { ...action, url, ...(action.headers ? { headers: restoreHeaders(old, action.headers, url) } : {}), ...(action.login ? { login: restoreLogin(old, action.login) } : {}) };
   });
 }
 
@@ -95,8 +107,30 @@ function restoreHeaders(before: Extract<Action, { type: "call_url" }> | undefine
   });
 }
 
-/** Seals every header value (before saving); the other steps are left as they are. */
-export const sealHeaders = (actions: Action[]): Action[] => actions.map((action) => (action.type === "call_url" && action.headers?.length ? { ...action, headers: action.headers.map((header) => ({ name: header.name, value: encryptSecret(header.value) })) } : action));
+/** The login part of a step as it came back from the form: a hidden address gets its real one, and a hidden field its secret (same place, same name, same host). */
+function restoreLogin(before: Extract<Action, { type: "call_url" }> | undefined, incoming: Login): Login {
+  const old = before?.login;
+  const url = old && isHiddenUrl(incoming.url) && hideUrl(old.url) === incoming.url ? old.url : incoming.url;
+  const fields = incoming.fields.map((field, index) => {
+    const was = old?.fields[index];
+    if (field.value !== HIDDEN_VALUE || !old || !was || was.name !== field.name || hostOf(old.url) !== hostOf(url)) return field;
+    try {
+      return { name: field.name, value: decryptSecret(was.value) };
+    } catch {
+      return field;
+    }
+  });
+  return { ...incoming, url, fields };
+}
+
+/** Seals every header value and login field value (before saving); the other steps are left as they are. */
+const sealList = (list: Header[]): Header[] => list.map((entry) => ({ name: entry.name, value: encryptSecret(entry.value) }));
+export const sealSecrets = (actions: Action[]): Action[] =>
+  actions.map((action) =>
+    action.type === "call_url" && (action.headers?.length || action.login)
+      ? { ...action, ...(action.headers?.length ? { headers: sealList(action.headers) } : {}), ...(action.login ? { login: { ...action.login, fields: sealList(action.login.fields) } } : {}) }
+      : action,
+  );
 /** A step's headers, opened, to send. */
 export const openHeaders = (action: Extract<Action, { type: "call_url" }>): Record<string, string> => Object.fromEntries((action.headers ?? []).map((header) => [header.name, decryptSecret(header.value)]));
 
@@ -106,7 +140,7 @@ export const callsOutside = (...lists: Action[][]): boolean => lists.some((list)
 export const branchSteps = (branches: Branch[] | undefined): Action[] => (branches ?? []).flatMap((branch) => branch.actions);
 
 /** Seals the header values of every step of the branches. */
-export const sealBranchHeaders = (branches: Branch[]): Branch[] => branches.map((branch) => ({ ...branch, actions: sealHeaders(branch.actions) }));
+export const sealBranchSecrets = (branches: Branch[]): Branch[] => branches.map((branch) => ({ ...branch, actions: sealSecrets(branch.actions) }));
 /** The branches with web addresses hidden, for listing. */
 export const hideBranchUrls = (branches: Branch[] | undefined): Branch[] => (branches ?? []).map((branch) => ({ ...branch, actions: hideUrls(branch.actions) }));
 /** Puts back hidden addresses in branches, matched by the same place in the same branch. */
@@ -124,7 +158,17 @@ export function chooseSteps(workflow: { conditions: Condition[]; actions: Action
 }
 
 /** The same steps with web addresses hidden, for listing. */
-export const hideUrls = (actions: Action[]): Action[] => actions.map((action) => (action.type === "call_url" ? { ...action, url: hideUrl(action.url), ...(action.headers?.length ? { headers: action.headers.map((header) => ({ name: header.name, value: HIDDEN_VALUE })) } : {}) } : action));
+export const hideUrls = (actions: Action[]): Action[] =>
+  actions.map((action) =>
+    action.type === "call_url"
+      ? {
+          ...action,
+          url: hideUrl(action.url),
+          ...(action.headers?.length ? { headers: action.headers.map((header) => ({ name: header.name, value: HIDDEN_VALUE })) } : {}),
+          ...(action.login ? { login: { ...action.login, url: hideUrl(action.login.url), fields: action.login.fields.map((field) => ({ name: field.name, value: HIDDEN_VALUE })) } } : {}),
+        }
+      : action,
+  );
 
 /** "Otherwise if": tried in order after the main conditions fail; the first whose conditions all hold has its steps done. */
 export interface Branch { conditions: Condition[]; actions: Action[] }
@@ -215,16 +259,28 @@ export const usesReply = (template: string) => /\{\{\s*reply[\s.}]/.test(templat
 const REPLY_MAX = 500;
 /** An answer's text as a value: one line, short, and with @ made inert (an outside service must not be able to ping people as the workflow's maker). */
 const replyText = (value: string) => clip(value.replace(/\s+/g, " ").trim(), REPLY_MAX).replace(/@/g, "@\u200b");
+/** A value inside parsed JSON by a dotted path (`a.b.0.c`): only the data's own fields, so `__proto__` or `constructor` find nothing. */
+export function pickPath(json: unknown, path: string): unknown {
+  let at = json;
+  for (const key of path.split(".")) {
+    if (at === null || typeof at !== "object" || !Object.hasOwn(at, key)) return undefined;
+    at = (at as Record<string, unknown>)[key];
+  }
+  return at;
+}
 function replyValue(reply: Reply | undefined, dotted: string | undefined): string {
   if (!reply) return "";
   if (!dotted) return replyText(reply.text);
-  let at: unknown = reply.json;
-  for (const key of dotted.slice(1).split(".")) {
-    if (at === null || typeof at !== "object" || !Object.hasOwn(at, key)) return "";
-    at = (at as Record<string, unknown>)[key];
-  }
+  const at = pickPath(reply.json, dotted.slice(1));
   if (at === null || at === undefined) return "";
   return replyText(typeof at === "string" ? at : JSON.stringify(at));
+}
+/** What to send for a login: the fields as JSON or as a form, opened. */
+export function loginRequest(login: Login): { body: string; contentType: string } {
+  const values = Object.fromEntries(login.fields.map((field) => [field.name, decryptSecret(field.value)]));
+  return login.format === "json"
+    ? { body: JSON.stringify(values), contentType: "application/json" }
+    : { body: new URLSearchParams(values).toString(), contentType: "application/x-www-form-urlencoded" };
 }
 
 /* ------------------------------------------------------------------ schedules */

@@ -353,4 +353,46 @@ test.describe("schedule, webhook and otherwise", () => {
     await list.getByRole("button", { name: "Remove" }).last().click();
     watch.expectNone();
   });
+
+  test("an outside step can log in first: its credentials are hidden once saved and asked for again", async ({ browser }) => {
+    const admin = await makePerson("admin");
+    const { page, watch } = await newPerson(browser);
+    await signInUi(page, admin.email, admin.password);
+    await page.goto("/admin/system");
+    await page.locator("#wf-name").fill(unique("Token"));
+    await page.getByLabel("In channel").selectOption({ index: 1 });
+    await page.getByLabel("Word or phrase").fill("tokenping");
+    await page.getByLabel("Step 1 does").selectOption("call_url");
+    await page.getByLabel("Step 1 web address").fill("http://127.0.0.1:9/api");
+    await page.getByLabel("Step 1 message").fill("hello {{text}}");
+    const save = page.getByRole("button", { name: "Save workflow" });
+    await expect(save).toBeEnabled();
+    await page.getByRole("button", { name: "Log in to another service first" }).click();
+    await expect(save).toBeDisabled(); // the login needs an address and its fields
+    await page.getByLabel("Step 1 login address").fill("http://127.0.0.1:9/oauth/token");
+    await page.getByLabel("Step 1 login field 1 name").fill("client_id");
+    await page.getByLabel("Step 1 login field 1 value").fill("e2e-client");
+    await page.getByRole("button", { name: "Add a login field" }).click();
+    await page.getByLabel("Step 1 login field 2 name").fill("client_secret");
+    await page.getByLabel("Step 1 login field 2 value").fill("e2e-login-secret");
+    await expect(page.getByLabel("Step 1 login field 2 value")).toHaveAttribute("type", "password");
+    await expect(page.getByLabel("Step 1 token field")).toHaveValue("access_token");
+    await expect(page.getByLabel("Step 1 token header")).toHaveValue("Authorization");
+    await expect(page.getByLabel("Step 1 token prefix")).toHaveValue("Bearer ");
+    await expect(save).toBeEnabled();
+    await save.click();
+    await page.getByRole("status", { name: "Signing secret" }).getByRole("button", { name: "Done" }).click();
+    const list = page.getByRole("list", { name: "Workflows" });
+    await list.getByRole("button", { name: "Edit" }).last().click();
+    await expect(page.getByLabel("Step 1 login address")).toHaveValue("http://127.0.0.1:9/(hidden)");
+    await expect(page.getByLabel("Step 1 login field 2 name")).toHaveValue("client_secret");
+    await expect(page.getByLabel("Step 1 login field 2 value")).toHaveValue("(hidden)"); // not given back
+    await expect(page.locator("body")).not.toContainText("e2e-login-secret");
+    await page.getByRole("button", { name: "Remove step 1 login", exact: true }).click(); // take the login away
+    await expect(page.getByLabel("Step 1 login address")).toHaveCount(0);
+    await page.getByRole("button", { name: "Update workflow" }).click();
+    await expect(page.getByText("Workflow saved")).toBeVisible();
+    await list.getByRole("button", { name: "Remove" }).last().click();
+    watch.expectNone();
+  });
 });

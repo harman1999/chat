@@ -24,5 +24,5 @@ export type { Playbook } from "./playbookService";
 export { sharedChannelService } from "./sharedChannelService";
 export type { ChannelShare } from "./sharedChannelService";
 export { workflowService } from "./workflowService";
-export type { Workflow, WorkflowAction, WorkflowBranch, WorkflowCondition, WorkflowRun, WorkflowTrigger } from "./workflowService";
+export type { Workflow, WorkflowAction, WorkflowBranch, WorkflowLogin, WorkflowCondition, WorkflowRun, WorkflowTrigger } from "./workflowService";
 export { callManager, callService } from "./callService";

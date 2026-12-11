@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseSteps, conditionsHold, dayIn, headerNameProblem, hideUrls, usesReply, eventText, matches, nextRun, render, validTime, validTimeZone, type WorkflowEvent } from "../../server/lib/workflows";
+import { chooseSteps, conditionsHold, dayIn, headerNameProblem, hideUrls, pickPath, TOKEN_PATH, usesReply, eventText, matches, nextRun, render, validTime, validTimeZone, type WorkflowEvent } from "../../server/lib/workflows";
 
 const message = (text: string, channelId = "c1", userId = "u1"): WorkflowEvent => ({ kind: "message", workspaceId: "w", channelId, channelName: "ops", text, userName: "Ada", userId });
 const moved = (columnId = "col1", channelId = "c1"): WorkflowEvent => ({ kind: "card_moved", workspaceId: "w", channelId, channelName: "ops", columnId, columnName: "Done", cardTitle: "Ship it", userName: "Ada", userId: "u1" });
@@ -262,6 +262,26 @@ describe("using what a service answered ({{reply}})", () => {
   it("knows which text uses the answer", () => {
     for (const t of ["{{reply}}", "a {{ reply }} b", "{{reply.x}}", "{{reply.a.0}}"]) expect(usesReply(t), t).toBe(true);
     for (const t of ["{{text}}", "reply", "{{replyx}}", "{{user}}"]) expect(usesReply(t), t).toBe(false);
+  });
+});
+
+describe("finding a token in a login's answer", () => {
+  const answer = { access_token: "abc", data: { token: "deep", list: [{ t: "first" }, { t: "second" }] }, n: 7, empty: "", nothing: null };
+  it("follows a dotted path through the answer's own fields", () => {
+    expect(pickPath(answer, "access_token")).toBe("abc");
+    expect(pickPath(answer, "data.token")).toBe("deep");
+    expect(pickPath(answer, "data.list.1.t")).toBe("second");
+    expect(pickPath(answer, "n")).toBe(7);
+  });
+  it("finds nothing for a missing field, a non-object, or anything inherited", () => {
+    for (const path of ["missing", "data.nope", "access_token.deeper", "data.list.9.t", "__proto__", "constructor", "data.__proto__.x", "toString"]) expect(pickPath(answer, path), path).toBeUndefined();
+    expect(pickPath(undefined, "a")).toBeUndefined();
+    expect(pickPath("text", "a")).toBeUndefined();
+    expect(pickPath(null, "a")).toBeUndefined();
+  });
+  it("accepts only plain dotted names as a token path", () => {
+    for (const ok of ["access_token", "data.token", "a-b.c_d.0"]) expect(TOKEN_PATH.test(ok), ok).toBe(true);
+    for (const bad of ["", "a..b", ".a", "a.", "a b", "a[0]", "a/b", "$.a"]) expect(TOKEN_PATH.test(bad), bad).toBe(false);
   });
 });
 

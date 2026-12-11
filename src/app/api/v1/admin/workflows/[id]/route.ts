@@ -5,7 +5,7 @@ import { requirePermission } from "@server/lib/permissions";
 import { workflowPatchSchema } from "@server/lib/schemas";
 import { requireUserSession } from "@server/lib/session";
 import { callsOf, recentRuns, workflowProblem } from "@server/lib/workflow-admin";
-import { branchSteps, callsOutside, restoreBranchUrls, restoreUrls, sealBranchHeaders, sealHeaders, type Action, type Branch, type Condition, type Trigger } from "@server/lib/workflows";
+import { branchSteps, callsOutside, restoreBranchUrls, restoreUrls, sealBranchSecrets, sealSecrets, type Action, type Branch, type Condition, type Trigger } from "@server/lib/workflows";
 import { env } from "@server/env";
 import { encryptSecret, generateSecret } from "@server/lib/secrets";
 
@@ -72,7 +72,7 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
             webhook_prefix = CASE WHEN $12 THEN NULL WHEN $14::text IS NOT NULL THEN $14 ELSE webhook_prefix END,
             signing_secret_enc = CASE WHEN $15 THEN NULL WHEN $16::text IS NOT NULL THEN $16 ELSE signing_secret_enc END
       WHERE id = $1 AND workspace_id = $2`,
-    [id, workspaceId, body.name ?? null, body.enabled ?? null, body.trigger ? JSON.stringify(body.trigger) : null, newActions ? JSON.stringify(sealHeaders(newActions)) : null, changesWhatItDoes, user.id, body.conditions ? JSON.stringify(body.conditions) : null, newElse ? JSON.stringify(sealHeaders(newElse)) : null, rescheduled, dropHook, secret?.hash ?? null, secret?.prefix ?? null, dropSigning, signing ? encryptSecret(signing.plaintext) : null, newBranches ? JSON.stringify(sealBranchHeaders(newBranches)) : null],
+    [id, workspaceId, body.name ?? null, body.enabled ?? null, body.trigger ? JSON.stringify(body.trigger) : null, newActions ? JSON.stringify(sealSecrets(newActions)) : null, changesWhatItDoes, user.id, body.conditions ? JSON.stringify(body.conditions) : null, newElse ? JSON.stringify(sealSecrets(newElse)) : null, rescheduled, dropHook, secret?.hash ?? null, secret?.prefix ?? null, dropSigning, signing ? encryptSecret(signing.plaintext) : null, newBranches ? JSON.stringify(sealBranchSecrets(newBranches)) : null],
   );
   const handedOver = changesWhatItDoes && existing.created_by !== user.id;
   await audit({

@@ -580,6 +580,17 @@ const workflowAction = z.discriminatedUnion("type", [
     text: z.string().trim().min(1).max(2000),
     // For a service that wants a login. Names are checked (with words) by the workflow routes; a value never holds a line break.
     headers: z.array(z.object({ name: z.string().trim().min(1).max(40), value: z.string().min(1).max(500).regex(/^[\x20-\x7e]+$/, "a header value is plain printable text") })).max(3).optional(),
+    // "Log in first": fetch a token from another address, then send it with the call. (Its rules are checked, with words, by the workflow routes.)
+    login: z
+      .object({
+        url: z.string().trim().min(1).max(600),
+        format: z.enum(["json", "form"]),
+        fields: z.array(z.object({ name: z.string().trim().min(1).max(40), value: z.string().min(1).max(500).regex(/^[\x20-\x7e]+$/, "a login value is plain printable text") })).min(1).max(5),
+        tokenField: z.string().trim().min(1).max(100),
+        header: z.string().trim().min(1).max(40).default("Authorization"),
+        prefix: z.string().max(20).regex(/^[\x20-\x7e]*$/, "a prefix is plain printable text").default("Bearer "),
+      })
+      .optional(),
   }),
 ]);
 const workflowActions = z.array(workflowAction).min(1).max(5);

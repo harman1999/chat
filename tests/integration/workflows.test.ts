@@ -596,16 +596,35 @@ describe("workflows", () => {
     let base = "";
     let status = 200;
     const answers: Record<string, string> = {}; // what the stand-in answers, by path
+    let tokenCalls = 0;
+    let lastLogin = { type: "", raw: "" };
     const received: { sent: IncomingMessage["headers"]; path: string; raw: string; body: { text?: string; content?: string; workflow?: string }; workflowHeader: string | undefined; agent: string | undefined; timestamp: string | undefined; signature: string | undefined }[] = [];
     beforeAll(async () => {
       service = createServer((request: IncomingMessage, response) => {
         const chunks: Buffer[] = [];
         request.on("data", (chunk) => chunks.push(chunk));
         request.on("end", () => {
-          received.push({ sent: request.headers, path: request.url ?? "", raw: Buffer.concat(chunks).toString(), body: JSON.parse(Buffer.concat(chunks).toString() || "{}"), timestamp: request.headers["x-helix-timestamp"] as string | undefined, signature: request.headers["x-helix-signature"] as string | undefined, workflowHeader: request.headers["x-helix-workflow"] as string | undefined, agent: request.headers["user-agent"] });
+          received.push({ sent: request.headers, path: request.url ?? "", raw: Buffer.concat(chunks).toString(), body: (() => { try { return JSON.parse(Buffer.concat(chunks).toString() || "{}"); } catch { return {}; } })(), timestamp: request.headers["x-helix-timestamp"] as string | undefined, signature: request.headers["x-helix-signature"] as string | undefined, workflowHeader: request.headers["x-helix-workflow"] as string | undefined, agent: request.headers["user-agent"] });
+          const path = request.url ?? "";
+          const raw = Buffer.concat(chunks).toString();
+          // A token address: answers a token only for the right secret (as JSON or as a form); an API that wants that token.
+          if (path === "/token") {
+            tokenCalls += 1;
+            lastLogin = { type: String(request.headers["content-type"]), raw };
+            const good = raw.includes("client-secret-xyz");
+            response.writeHead(good ? 200 : 401);
+            response.end(good ? (answers["/token"] ?? JSON.stringify({ access_token: "tok-abc-123", expires_in: 3600 })) : "denied");
+            return;
+          }
+          if (path === "/api") {
+            const ok = request.headers.authorization === "Bearer tok-abc-123" || request.headers["x-token"] === "tok-abc-123";
+            response.writeHead(ok ? 200 : 401);
+            response.end(ok ? JSON.stringify({ hello: "from the api" }) : "no token");
+            return;
+          }
           if (status === 302) response.writeHead(302, { location: "http://127.0.0.1:1/elsewhere" });
           else response.writeHead(status);
-          response.end(answers[request.url ?? ""] ?? "ok");
+          response.end(answers[path] ?? "ok");
         });
       });
       await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
@@ -745,6 +764,137 @@ describe("workflows", () => {
       expect(failed.status).toBe("failed");
       expect(failed.detail).toContain("Step 1");
       expect(failed.detail).not.toContain(base);
+    });
+
+    describe("logging in first", () => {
+      const login = (over: Record<string, unknown> = {}) => ({ url: `${base}/token`, format: "form", fields: [{ name: "client_id", value: "my-client" }, { name: "client_secret", value: "client-secret-xyz" }], tokenField: "access_token", header: "Authorization", prefix: "Bearer ", ...over });
+      const step = (over: Record<string, unknown> = {}, loginOver: Record<string, unknown> = {}) => ({ type: "call_url", url: `${base}/api`, text: "go {{text}}", login: login(loginOver), ...over });
+      const post = (text: string) => ({ type: "post_message", channelId: side, text });
+
+      it("gets a token first, sends it with the call, and keeps the credentials sealed and hidden", async () => {
+        const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "loginfirst" }, actions: [step(), post("API says {{reply.hello}}|")] });
+        expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+        const stored = JSON.stringify((await db().query(`SELECT actions FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].actions);
+        expect(stored).not.toContain("client-secret-xyz");
+        expect(stored).not.toContain("my-client");
+        expect(stored).toContain("client_id"); // names are not secret
+        const listed = JSON.stringify((await boss.get("/admin/workflows")).data);
+        expect(listed).not.toContain("client-secret-xyz");
+        const shown = ((await boss.get("/admin/workflows")).data.items as { id: string; actions: { login: { url: string; fields: { value: string }[] } }[] }[]).find((w) => w.id === wf.data.id)!.actions[0].login;
+        expect(shown.fields.map((f) => f.value)).toEqual(["(hidden)", "(hidden)"]);
+        expect(shown.url).toBe(`${base}/(hidden)`);
+        expect(JSON.stringify((await db().query(`SELECT target FROM audit_log WHERE action = 'workflow.created' ORDER BY created_at DESC LIMIT 1`)).rows)).not.toContain("secret-xyz");
+
+        const calls = tokenCalls;
+        const before = received.length;
+        await memberClient.post(`/channels/${channel}/messages`, { body: "loginfirst now" });
+        await until(async () => (await bodies(side)).includes("API says from the api|"), "the call that logged in first");
+        expect(tokenCalls).toBe(calls + 1); // logged in once for the call
+        expect(lastLogin.type).toContain("application/x-www-form-urlencoded");
+        expect(new URLSearchParams(lastLogin.raw).get("client_secret")).toBe("client-secret-xyz");
+        const api = received.slice(before).find((r) => r.path === "/api")!;
+        expect(api.sent.authorization).toBe("Bearer tok-abc-123");
+        expect(api.sent["x-helix-workflow"]).toBe(wf.data.id);
+        const detail = (await runs(wf.data.id))[0];
+        expect(detail.status).toBe("ok");
+        expect(JSON.stringify(await runs(wf.data.id))).not.toContain("tok-abc-123"); // the login's answer is not in the history
+        // {{reply}} is the call's answer, never the login's (which holds the token)
+        expect((await bodies(side)).join("|")).not.toContain("tok-abc-123");
+      });
+
+      it("can send the fields as JSON and the token in another header, with no prefix", async () => {
+        const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "loginjson" }, actions: [step({}, { format: "json", header: "X-Token", prefix: "" })] });
+        expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+        const before = received.length;
+        await memberClient.post(`/channels/${channel}/messages`, { body: "loginjson now" });
+        await until(async () => received.slice(before).some((r) => r.path === "/api"), "the call");
+        expect(lastLogin.type).toContain("application/json");
+        expect(JSON.parse(lastLogin.raw)).toEqual({ client_id: "my-client", client_secret: "client-secret-xyz" });
+        const api = received.slice(before).find((r) => r.path === "/api")!;
+        expect(api.sent["x-token"]).toBe("tok-abc-123");
+        expect(api.sent.authorization).toBeUndefined();
+      });
+
+      it("fails with words, and never shows the address, the credentials or the token", async () => {
+        // a wrong secret: the service answers 401
+        const wrong = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "loginbad" }, actions: [step({}, { fields: [{ name: "client_secret", value: "WRONG-secret-value" }] })] });
+        await memberClient.post(`/channels/${channel}/messages`, { body: "loginbad now" });
+        await until(async () => (await runs(wrong.data.id)).length === 1, "the failed run");
+        const failed = (await runs(wrong.data.id))[0];
+        expect(failed.status).toBe("failed");
+        expect(failed.detail).toContain("Step 1: logging in failed (the service answered 401).");
+        for (const secret of [base, "WRONG-secret-value", "/token"]) expect(failed.detail).not.toContain(secret);
+        // an answer without the token field, and one that is not JSON
+        const none = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "loginnone" }, actions: [step({}, { tokenField: "data.token" })] });
+        await memberClient.post(`/channels/${channel}/messages`, { body: "loginnone now" });
+        await until(async () => (await runs(none.data.id)).length === 1, "the run");
+        expect((await runs(none.data.id))[0].detail).toContain("no “data.token”");
+        answers["/token"] = "this is not json";
+        await memberClient.post(`/channels/${channel}/messages`, { body: "loginnone again" });
+        await until(async () => (await runs(none.data.id)).length === 2, "the second run");
+        expect((await runs(none.data.id))[0].detail).toContain("no “data.token”");
+        // the call itself refused after a good login: the error does not carry the token
+        delete answers["/token"];
+        const refused = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "loginrefused" }, actions: [step({ url: `${base}/other` })] });
+        status = 500;
+        await memberClient.post(`/channels/${channel}/messages`, { body: "loginrefused now" });
+        await until(async () => (await runs(refused.data.id)).length === 1, "the run");
+        status = 200;
+        const detail = (await runs(refused.data.id))[0].detail;
+        expect(detail).toContain("Step 1: the service answered 500.");
+        expect(detail).not.toContain("tok-abc-123");
+      });
+
+      it("keeps credentials through a change on the same host, and never carries them to another one", async () => {
+        const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "loginkeep" }, actions: [step()] });
+        const hidden = (over: Record<string, unknown> = {}) => ({ type: "call_url", url: `${base}/(hidden)`, text: "kept {{text}}", login: { url: `${base}/(hidden)`, format: "form", fields: [{ name: "client_id", value: "(hidden)" }, { name: "client_secret", value: "(hidden)" }], tokenField: "access_token", header: "Authorization", prefix: "Bearer ", ...over } });
+        // the hidden call address restores to /api, the hidden login address to /token (same place, same host)
+        expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [hidden()] })).status).toBe(204);
+        const row = (await db().query(`SELECT actions->0->'login'->>'url' AS login_url, actions->0->>'url' AS call_url FROM workflows WHERE id = $1`, [wf.data.id])).rows[0];
+        expect(row.login_url).toBe(`${base}/token`);
+        expect(row.call_url).toBe(`${base}/api`);
+        let before = received.length;
+        await memberClient.post(`/channels/${channel}/messages`, { body: "loginkeep one" });
+        await until(async () => received.slice(before).some((r) => r.path === "/api" && r.body.text === "kept loginkeep one"), "the call after a change");
+        expect(received.slice(before).find((r) => r.path === "/api")!.sent.authorization).toBe("Bearer tok-abc-123");
+        // one field replaced, the other kept
+        expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [hidden({ fields: [{ name: "client_id", value: "other-client" }, { name: "client_secret", value: "(hidden)" }] })] })).status).toBe(204);
+        before = received.length;
+        await memberClient.post(`/channels/${channel}/messages`, { body: "loginkeep two" });
+        await until(async () => received.slice(before).some((r) => r.path === "/api"), "the call after a replaced field");
+        expect(new URLSearchParams(lastLogin.raw).get("client_id")).toBe("other-client");
+        expect(new URLSearchParams(lastLogin.raw).get("client_secret")).toBe("client-secret-xyz");
+        // a login address on another host cannot take the saved secret along; nor can a different name or place
+        const other = `http://localhost:${new URL(base).port}/token`;
+        expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [hidden({ url: other })] })).status).toBe(422);
+        expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [hidden({ fields: [{ name: "renamed", value: "(hidden)" }] })] })).status).toBe(422);
+        expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [post("x"), hidden()] })).status).toBe(422);
+        // taking the login away takes the secrets away
+        expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { actions: [{ type: "call_url", url: `${base}/(hidden)`, text: "plain" }] })).status).toBe(204);
+        expect(JSON.stringify((await db().query(`SELECT actions FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].actions)).not.toContain("login");
+      });
+
+      it("is checked when saved", async () => {
+        const keyword = { type: "message_keyword", channelId: channel, keyword: "logincheck" };
+        const save = (loginOver: Record<string, unknown>, over: Record<string, unknown> = {}) => make({ trigger: keyword, actions: [step(over, loginOver)] });
+        expect((await save({})).status).toBe(201);
+        expect((await save({ url: "ftp://example.com/token" })).status).toBe(422); // the same safe-address rules as the call itself
+        expect((await save({ url: "not a web address" })).status).toBe(422);
+        expect((await save({ url: `${base}/(hidden)` })).status).toBe(422); // nothing to restore on a new step
+        expect((await save({ fields: [{ name: "bad name", value: "v" }] })).status).toBe(422);
+        expect((await save({ fields: [{ name: "a", value: "1" }, { name: "a", value: "2" }] })).status).toBe(422);
+        expect((await save({ fields: [{ name: "a", value: "(hidden)" }] })).status).toBe(422);
+        expect((await save({ fields: [] })).status).toBe(400);
+        expect((await save({ fields: Array.from({ length: 6 }, (_, i) => ({ name: `f${i}`, value: "v" })) })).status).toBe(400);
+        expect((await save({ fields: [{ name: "a", value: "line\r\nbreak" }] })).status).toBe(400);
+        expect((await save({ tokenField: "not a path" })).status).toBe(422);
+        expect((await save({ tokenField: "a..b" })).status).toBe(422);
+        expect((await save({ format: "xml" })).status).toBe(400);
+        for (const header of ["Host", "Content-Type", "X-Helix-Signature", "Cookie", "bad header"]) expect((await save({ header })).status, header).toBe(422);
+        expect((await save({ prefix: "x".repeat(21) })).status).toBe(400);
+        expect((await save({ header: "Authorization" }, { headers: [{ name: "authorization", value: "v" }] })).status).toBe(422); // the step already sends it
+        expect((await save({ header: "X-Token" }, { headers: [{ name: "Authorization", value: "v" }] })).status).toBe(201); // another one is fine
+      });
     });
 
     it("sends login headers, keeps their values encrypted and hidden, and never carries them to another host", async () => {

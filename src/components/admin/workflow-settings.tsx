@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useActiveWorkspace, useUsers } from "@/hooks";
 import { boardService, channelService, workflowService } from "@/services";
-import type { Workflow, WorkflowAction, WorkflowBranch, WorkflowCondition, WorkflowRun, WorkflowTrigger } from "@/services";
+import type { Workflow, WorkflowAction, WorkflowBranch, WorkflowLogin, WorkflowCondition, WorkflowRun, WorkflowTrigger } from "@/services";
 import { isApiError } from "@/services/http";
 
 const EMPTY_ACTION: WorkflowAction = { type: "post_message", channelId: "", text: "" };
@@ -43,6 +43,7 @@ function ColumnSelect({ id, channelId, value, onChange }: { id: string; channelI
 /** A list of up to 5 steps (post a message, or add a card). `prefix` names them for screen readers ("Step 1 channel"). */
 function StepsEditor({ label, prefix, steps, setSteps, min, channels }: { label: string; prefix: string; steps: WorkflowAction[]; setSteps: (next: (all: WorkflowAction[]) => WorkflowAction[]) => void; min: number; channels: { id: string; name: string }[] | undefined }) {
   const set = (index: number, next: WorkflowAction) => setSteps((all) => all.map((step, i) => (i === index ? next : step)));
+  const setLogin = (index: number, action: Extract<WorkflowAction, { type: "call_url" }>, next: Partial<WorkflowLogin>) => set(index, { ...action, login: { ...action.login!, ...next } });
   return (
     <div className="grid max-w-2xl gap-3" role="group" aria-label={label}>
       {steps.map((action, index) => {
@@ -84,6 +85,48 @@ function StepsEditor({ label, prefix, steps, setSteps, min, channels }: { label:
                 ))}
                 {(action.headers ?? []).length < 3 && (
                   <Button type="button" variant="secondary" size="sm" className="justify-self-start" onClick={() => set(index, { ...action, headers: [...(action.headers ?? []), { name: "", value: "" }] })}><Plus /> Add a login header</Button>
+                )}
+                {action.login ? (
+                  <fieldset className="grid gap-2 rounded-md border border-dashed border-border p-3" aria-label={`${n} log in first`}>
+                    <div className="flex items-center justify-between text-xs font-medium">
+                      Log in first
+                      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${n.toLowerCase()} login`} onClick={() => set(index, { ...action, login: undefined })}><X /></Button>
+                    </div>
+                    <Input aria-label={`${n} login address`} value={action.login.url} maxLength={600} autoComplete="off" spellCheck={false} placeholder="https://auth.example.com/oauth/token"
+                      onChange={(event) => setLogin(index, action, { url: event.target.value })} />
+                    <SettingSelect aria-label={`${n} login format`} value={action.login.format} onChange={(event) => setLogin(index, action, { format: event.target.value as WorkflowLogin["format"] })}>
+                      <option value="form">Send the fields as a form (most token addresses)</option>
+                      <option value="json">Send the fields as JSON</option>
+                    </SettingSelect>
+                    {action.login.fields.map((field, f) => (
+                      <div key={f} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-center">
+                        <Input aria-label={`${n} login field ${f + 1} name`} value={field.name} maxLength={40} autoComplete="off" spellCheck={false} placeholder="client_id"
+                          onChange={(event) => setLogin(index, action, { fields: action.login!.fields.map((x, i) => (i === f ? { ...x, name: event.target.value } : x)) })} />
+                        <Input aria-label={`${n} login field ${f + 1} value`} type="password" value={field.value} maxLength={500} autoComplete="new-password" spellCheck={false} placeholder="value"
+                          onChange={(event) => setLogin(index, action, { fields: action.login!.fields.map((x, i) => (i === f ? { ...x, value: event.target.value } : x)) })} />
+                        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${n.toLowerCase()} login field ${f + 1}`} disabled={action.login!.fields.length === 1}
+                          onClick={() => setLogin(index, action, { fields: action.login!.fields.filter((_, i) => i !== f) })}><X /></Button>
+                      </div>
+                    ))}
+                    {action.login.fields.length < 5 && (
+                      <Button type="button" variant="secondary" size="sm" className="justify-self-start" onClick={() => setLogin(index, action, { fields: [...action.login!.fields, { name: "", value: "" }] })}><Plus /> Add a login field</Button>
+                    )}
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      <Input aria-label={`${n} token field`} value={action.login.tokenField} maxLength={100} autoComplete="off" spellCheck={false} placeholder="access_token" onChange={(event) => setLogin(index, action, { tokenField: event.target.value })} />
+                      <Input aria-label={`${n} token header`} value={action.login.header} maxLength={40} autoComplete="off" spellCheck={false} placeholder="Authorization" onChange={(event) => setLogin(index, action, { header: event.target.value })} />
+                      <Input aria-label={`${n} token prefix`} value={action.login.prefix} maxLength={20} autoComplete="off" spellCheck={false} placeholder="Bearer " onChange={(event) => setLogin(index, action, { prefix: event.target.value })} />
+                    </div>
+                    <p className="text-xs text-fg-muted">
+                      Before each call, these fields are sent to the login address; the token is taken from its JSON answer (the first box: a name like access_token, or data.token) and sent with the
+                      call as the header in the second box, after the prefix in the third. The values are kept encrypted and never shown again (leave them as shown to keep them; if you change the login
+                      address to another site you must type them again). The login&apos;s answer is never shown or kept.
+                    </p>
+                  </fieldset>
+                ) : (
+                  <Button type="button" variant="secondary" size="sm" className="justify-self-start"
+                    onClick={() => set(index, { ...action, login: { url: "", format: "form", fields: [{ name: "", value: "" }], tokenField: "access_token", header: "Authorization", prefix: "Bearer " } })}>
+                    <Plus /> Log in to another service first
+                  </Button>
                 )}
                 <p className="text-xs text-fg-muted">
                   For a service that wants a login, add a header such as Authorization with the value Bearer … . Its value is kept encrypted and never shown again (leave it as shown to keep it; if you change the address to another site you must type it again).
@@ -188,7 +231,7 @@ export function WorkflowSettings() {
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin-workflows"] });
   const fail = (title: string) => (error: unknown) => toast.error(title, { description: isApiError(error) ? error.message : undefined });
-  const actionReady = (action: WorkflowAction) => (action.type === "call_url" ? Boolean(action.url.trim() && action.text.trim() && (action.headers ?? []).every((header) => header.name.trim() && header.value)) : Boolean(action.channelId) && (action.type === "post_message" ? action.text.trim() : action.columnId && action.title.trim()));
+  const actionReady = (action: WorkflowAction) => (action.type === "call_url" ? Boolean(action.url.trim() && action.text.trim() && (action.headers ?? []).every((header) => header.name.trim() && header.value) && (!action.login || Boolean(action.login.url.trim() && action.login.tokenField.trim() && action.login.header.trim() && action.login.fields.every((field) => field.name.trim() && field.value)))) : Boolean(action.channelId) && (action.type === "post_message" ? action.text.trim() : action.columnId && action.title.trim()));
   const hasChannel = kind !== "schedule" && kind !== "webhook";
   const triggerReady = (hasChannel ? Boolean(triggerChannel) : true) && (kind === "message_keyword" ? Boolean(keyword.trim()) : kind === "card_moved" ? Boolean(triggerColumn) : kind === "schedule" ? (every === "minutes" || /^([01]\d|2[0-3]):[0-5]\d$/.test(time)) && Boolean(timeZone) : true);
   const conditionReady = (condition: WorkflowCondition) => (condition.type === "person_is" || condition.type === "person_is_not" ? Boolean(condition.userId) : Boolean(condition.value.trim()));
@@ -227,7 +270,7 @@ export function WorkflowSettings() {
         : kind === "webhook" ? { type: kind }
         : { type: kind, channelId: triggerChannel, ...(triggerEmoji.trim() ? { emoji: triggerEmoji.trim() } : {}) };
       const only = conditions.map((condition) => (condition.type === "text_contains" || condition.type === "text_excludes" ? { ...condition, value: condition.value.trim() } : condition));
-      const tidy = (action: WorkflowAction): WorkflowAction => (action.type === "create_card" ? { ...action, title: action.title.trim() } : action.type === "call_url" ? { ...action, url: action.url.trim(), text: action.text.trim(), ...(action.headers?.length ? { headers: action.headers.map((header) => ({ ...header, name: header.name.trim() })) } : { headers: undefined }) } : { ...action, text: action.text.trim() });
+      const tidy = (action: WorkflowAction): WorkflowAction => (action.type === "create_card" ? { ...action, title: action.title.trim() } : action.type === "call_url" ? { ...action, url: action.url.trim(), text: action.text.trim(), ...(action.headers?.length ? { headers: action.headers.map((header) => ({ ...header, name: header.name.trim() })) } : { headers: undefined }), login: action.login ? { ...action.login, url: action.login.url.trim(), tokenField: action.login.tokenField.trim(), header: action.login.header.trim(), fields: action.login.fields.map((field) => ({ ...field, name: field.name.trim() })) } : undefined } : { ...action, text: action.text.trim() });
       const steps = actions.map(tidy);
       const otherwise = conditions.length > 0 ? elseActions.map(tidy) : [];
       const chain = conditions.length > 0 ? branches.map((branch) => ({ conditions: branch.conditions.map((c) => (c.type === "text_contains" || c.type === "text_excludes" ? { ...c, value: c.value.trim() } : c)), actions: branch.actions.map(tidy) })) : [];

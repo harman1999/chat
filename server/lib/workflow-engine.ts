@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { query, queryOne } from "../db/client";
 import { announceBoardChange } from "./board-notify";
 import { postMessage } from "./post-message";
-import { chooseSteps, dayIn, matches, MAX_RUNS_PER_MINUTE, openHeaders, render, type Action, type Reply, type Branch, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
+import { chooseSteps, dayIn, loginRequest, matches, MAX_RUNS_PER_MINUTE, openHeaders, pickPath, render, type Action, type Login, type Reply, type Branch, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
 import { decryptSecret, hashSecret, signPayload } from "./secrets";
 import { safeFetch } from "./outbound";
 import { boardsRepo } from "../repo/boards";
@@ -21,12 +21,50 @@ async function record(workflowId: string, status: "ok" | "failed" | "skipped", d
 }
 
 /**
+ * Logs in to the service a step names and gives back the header to send with the call (`Authorization: Bearer …`). Done on every call (a token is
+ * not kept). Only through `safeFetch`, with its own short wait; the address, the credentials, the answer and the token are never put in an error.
+ */
+async function logIn(login: Login, where: string): Promise<Record<string, string>> {
+  const { body, contentType } = loginRequest(login);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const response = await safeFetch(login.url, {
+      method: "POST",
+      headers: { "content-type": contentType, accept: "application/json", "user-agent": "Helix-Workflows/1.0" },
+      body,
+      signal: controller.signal,
+      maxBytes: 64 * 1024,
+    });
+    if (response.status < 200 || response.status >= 300) throw new Error(`${where}: logging in failed (the service answered ${response.status}).`);
+    let json: unknown;
+    try {
+      json = JSON.parse(await response.text());
+    } catch {
+      json = undefined;
+    }
+    const token = pickPath(json, login.tokenField);
+    if ((typeof token !== "string" && typeof token !== "number") || String(token) === "") throw new Error(`${where}: logging in worked but its answer has no “${login.tokenField}”.`);
+    const value = String(token);
+    if (!/^[\x21-\x7e]{1,2000}$/.test(value)) throw new Error(`${where}: the token in the login's answer cannot be sent in a header.`);
+    return { [login.header]: `${login.prefix}${value}` };
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith(where)) throw error;
+    const reason = error instanceof Error && error.name === "AbortError" ? "it did not answer in time" : error instanceof Error ? error.message.replace(/https?:\/\/\S+/g, "the address") : "it failed";
+    throw new Error(`${where}: could not log in (${reason}).`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Sends the step's text, as JSON, to an address outside. Only ever through `safeFetch` (public addresses only, checked at the moment
  * of connecting; no redirects; a short wait; a small answer), and the address itself is never put in a message or an error.
  */
 async function callUrl(workflow: Row, action: Extract<Action, { type: "call_url" }>, event: WorkflowEvent, where: string, earlier?: Reply): Promise<Reply> {
   const text = render(action.text, event, earlier).trim();
   if (!text) throw new Error(`${where}: the message came out empty.`);
+  const loggedIn = action.login ? await logIn(action.login, where) : {};
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8_000);
   const body = JSON.stringify({ text, content: text, workflow: workflow.name });
@@ -39,6 +77,7 @@ async function callUrl(workflow: Row, action: Extract<Action, { type: "call_url"
       headers: {
         // The login headers come first so nothing they say can replace the ones below (their names are not allowed anyway).
         ...openHeaders(action),
+        ...loggedIn,
         "content-type": "application/json",
         "user-agent": "Helix-Workflows/1.0",
         "x-helix-workflow": workflow.id,

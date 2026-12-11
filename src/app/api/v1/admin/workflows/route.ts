@@ -6,7 +6,7 @@ import { requirePermission } from "@server/lib/permissions";
 import { workflowSchema } from "@server/lib/schemas";
 import { requireUserSession } from "@server/lib/session";
 import { callsOf, workflowProblem } from "@server/lib/workflow-admin";
-import { branchSteps, callsOutside, hideBranchUrls, hideUrls, MAX_WORKFLOWS, sealBranchHeaders, sealHeaders, type Action, type Branch } from "@server/lib/workflows";
+import { branchSteps, callsOutside, hideBranchUrls, hideUrls, MAX_WORKFLOWS, sealBranchSecrets, sealSecrets, type Action, type Branch } from "@server/lib/workflows";
 import { env } from "@server/env";
 import { encryptSecret, generateSecret } from "@server/lib/secrets";
 
@@ -44,7 +44,7 @@ export const POST = handler(async (request: Request) => {
   // A workflow that sends to an outside address signs what it sends; the secret is shown now and never again.
   const signing = callsOutside(input.actions, input.elseActions, branchSteps(input.branches)) ? generateSecret("wfs") : null;
   await query(`INSERT INTO workflows (id, workspace_id, name, enabled, trigger, conditions, actions, else_actions, branches, created_by, webhook_hash, webhook_prefix, signing_secret_enc) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,$13::jsonb,$9,$10,$11,$12)`,
-    [id, workspaceId, input.name, input.enabled, JSON.stringify(input.trigger), JSON.stringify(input.conditions), JSON.stringify(sealHeaders(input.actions)), JSON.stringify(sealHeaders(input.elseActions)), user.id, secret?.hash ?? null, secret?.prefix ?? null, signing ? encryptSecret(signing.plaintext) : null, JSON.stringify(sealBranchHeaders(input.branches))]);
+    [id, workspaceId, input.name, input.enabled, JSON.stringify(input.trigger), JSON.stringify(input.conditions), JSON.stringify(sealSecrets(input.actions)), JSON.stringify(sealSecrets(input.elseActions)), user.id, secret?.hash ?? null, secret?.prefix ?? null, signing ? encryptSecret(signing.plaintext) : null, JSON.stringify(sealBranchSecrets(input.branches))]);
   await audit({ actorId: user.id, action: "workflow.created", category: "system", severity: "warning", target: `${input.name}${secret ? " (webhook)" : ""}${callsOf([...input.actions, ...input.elseActions, ...branchSteps(input.branches)])}`, request });
   return json({ id, ...(secret ? { webhookUrl: `${env.publicUrl}/api/v1/hooks/workflow/${secret.plaintext}` } : {}), ...(signing ? { signingSecret: signing.plaintext } : {}) }, { status: 201 });
 });
