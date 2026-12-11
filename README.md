@@ -19,7 +19,7 @@ TanStack Query.
 - [Deploying to production](#deploying-to-production) · [Backups](#backups-and-restore)
 - [Testing](#testing) · [Security](#security) · [Observability](#observability)
 - [Feature notes](#feature-notes) · [Design system](#design-system)
-- [Troubleshooting](#troubleshooting)
+- [Troubleshooting](#troubleshooting) · [Desktop apps (Windows, Linux, macOS)](#windows-linux-and-macos-installers)
 
 ---
 
@@ -1707,6 +1707,15 @@ Manage it in Administration → System → Shared channels (offer, accept, decli
 ## Desktop app
 
 A thin Electron shell in `desktop/` shows your server in a window of its own, with an unread badge, one instance only, and links opening in the system browser. The page runs sandboxed from your server as in a browser; only `https` servers (and localhost for testing), a few permissions (camera, microphone, notifications, screen share via the system picker) and navigation within your own server are allowed. The rules are in `desktop/policy.mjs` and tested in `tests/unit/desktop-policy.test.ts`. Run and build instructions, and what is still needed (signing certificates, auto-update), are in `desktop/README.md`. It has been run on a virtual display (`cd desktop && npm install && npm run smoke`); it has not been tried on a real desktop yet.
+
+### Windows, Linux and macOS installers
+
+1. Set your server's address once: repository variable `HELIX_URL` on GitHub (Settings → Secrets and variables → Actions → Variables), or type it when you run the workflow.
+2. GitHub → Actions → **Desktop apps** → Run workflow. It builds on GitHub's own machines, so you need no Mac or PC.
+3. Download from the finished run (kept 30 days): `helix-desktop-linux` (AppImage, .deb), `helix-desktop-windows` (installer .exe), `helix-desktop-macos` (.dmg, .zip).
+4. Install. They are **unsigned**: Windows SmartScreen says "unknown publisher" (More info → Run anyway); macOS says it cannot check the app (right-click → Open, once). Signing needs your own certificates.
+
+Status: Linux was built and run here; Windows and Linux builds pass in CI; the macOS build has not been confirmed in CI, and none of the three has been opened on a real machine. Workflow screens, including "otherwise if" branches, need no desktop update: the app shows your server's pages.
 
 ## Mobile apps
 
