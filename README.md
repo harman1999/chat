@@ -1711,11 +1711,11 @@ A thin Electron shell in `desktop/` shows your server in a window of its own, wi
 ### Windows, Linux and macOS installers
 
 1. Set your server's address once: repository variable `HELIX_URL` on GitHub (Settings → Secrets and variables → Actions → Variables), or type it when you run the workflow.
-2. GitHub → Actions → **Desktop apps** → Run workflow. It builds on GitHub's own machines, so you need no Mac or PC.
+2. Every CI run already builds all three (Actions → the run → Artifacts at the bottom). For an installer aimed at your own server, use Actions → **Desktop apps** → Run workflow. Both build on GitHub's own machines, so you need no Mac or PC.
 3. Download from the finished run (kept 30 days): `helix-desktop-linux` (AppImage, .deb), `helix-desktop-windows` (installer .exe), `helix-desktop-macos` (.dmg, .zip).
 4. Install. They are **unsigned**: Windows SmartScreen says "unknown publisher" (More info → Run anyway); macOS says it cannot check the app (right-click → Open, once). Signing needs your own certificates.
 
-Status: Linux was built and run here; Windows and Linux builds pass in CI; the macOS build has not been confirmed in CI, and none of the three has been opened on a real machine. Workflow screens, including "otherwise if" branches, need no desktop update: the app shows your server's pages.
+Status: Linux was built and run here; all three builds pass in CI (run #33, 2026-12-11, on every push), and none of the three has been opened on a real machine. Workflow screens, including "otherwise if" branches, need no desktop update: the app shows your server's pages.
 
 ## Mobile apps
 
