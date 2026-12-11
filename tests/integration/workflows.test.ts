@@ -11,7 +11,7 @@ async function until<T>(check: () => Promise<T | false | undefined>, what: strin
   while (Date.now() < end) {
     const found = await check();
     if (found) return found;
-    await sleep(60);
+    await sleep(150);
   }
   throw new Error(`timed out waiting for ${what}`);
 }
@@ -390,6 +390,69 @@ describe("workflows", () => {
     await memberClient.post(`/channels/${channel}/messages`, { body: "invoice 9 is late" });
     await sleep(900);
     expect((await runs(wf.data.id)).length).toBe(2); // no otherwise steps: nothing to do, nothing recorded
+  });
+
+  it("tries otherwise-if branches in order, the first that holds winning, then the final otherwise", async () => {
+    const post = (text: string) => ({ type: "post_message", channelId: side, text });
+    const wf = await make({
+      trigger: { type: "message_keyword", channelId: channel, keyword: "ticket" },
+      conditions: [{ type: "text_contains", value: "urgent" }],
+      actions: [post("URGENT: {{text}}")],
+      branches: [
+        { conditions: [{ type: "text_contains", value: "billing" }], actions: [post("BILLING: {{text}}")] },
+        { conditions: [{ type: "text_contains", value: "bug" }, { type: "person_is_not", userId: member.id }], actions: [post("BUG-by-someone-else: {{text}}")] },
+        { conditions: [{ type: "text_contains", value: "bug" }], actions: [post("BUG: {{text}}")] },
+      ],
+      elseActions: [post("OTHER: {{text}}")],
+    });
+    expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+    const say = (body: string, client = memberClient) => client.post(`/channels/${channel}/messages`, { body });
+    await say("ticket urgent billing"); // main wins although the billing branch would hold too
+    await say("ticket billing and bug"); // the first branch wins over the later ones
+    await say("ticket a bug"); // the member wrote it: branch 2 fails (person_is_not), branch 3 holds
+    await say("ticket a bug", boss); // anyone else: branch 2
+    await say("ticket nothing special"); // none: the final otherwise
+    const expected = ["URGENT: ticket urgent billing", "BILLING: ticket billing and bug", "BUG: ticket a bug", "BUG-by-someone-else: ticket a bug", "OTHER: ticket nothing special"];
+    await until(async () => { const said = await bodies(side); return expected.every((text) => said.includes(text)); }, "every branch");
+    await sleep(400);
+    expect((await runs(wf.data.id)).map((r) => r.detail).sort()).toEqual(["", "Did the “otherwise” steps.", "Did “otherwise if” branch 1.", "Did “otherwise if” branch 2.", "Did “otherwise if” branch 3."].sort());
+    // listed, changed whole, and removed
+    const listed = ((await boss.get("/admin/workflows")).data.items as { id: string; branches: { actions: unknown[] }[] }[]).find((w) => w.id === wf.data.id)!;
+    expect(listed.branches).toHaveLength(3);
+    expect((await boss.patch(`/admin/workflows/${wf.data.id}`, { branches: [] })).status).toBe(204);
+    await say("ticket billing now"); // no branches any more: straight to the otherwise
+    await until(async () => (await bodies(side)).includes("OTHER: ticket billing now"), "the otherwise");
+  });
+
+  it("checks the branches when saved, and keeps their outside addresses hidden and signed", async () => {
+    const post = (text: string) => ({ type: "post_message", channelId: side, text });
+    const keyword = { type: "message_keyword", channelId: channel, keyword: "k" };
+    const when = [{ type: "text_contains", value: "x" }];
+    const branch = (over: Record<string, unknown> = {}) => ({ conditions: [{ type: "text_contains", value: "y" }], actions: [post("b")], ...over });
+    expect((await make({ trigger: keyword, actions: [post("a")], branches: [branch()] })).status).toBe(422); // no main condition to fail
+    expect((await make({ trigger: keyword, conditions: when, actions: [post("a")], branches: [branch({ conditions: [] })] })).status).toBe(422); // a branch needs a condition
+    expect((await make({ trigger: keyword, conditions: when, actions: [post("a")], branches: [branch({ actions: [] })] })).status).toBe(422); // and a step
+    expect((await make({ trigger: keyword, conditions: when, actions: [post("a")], branches: Array.from({ length: 6 }, () => branch()) })).status).toBe(400);
+    expect((await make({ trigger: keyword, conditions: when, actions: [post("a")], branches: [branch({ conditions: Array.from({ length: 4 }, () => ({ type: "text_contains", value: "z" })) })] })).status).toBe(400);
+    expect((await make({ trigger: keyword, conditions: when, actions: [post("a")], branches: [branch({ conditions: [{ type: "person_is", userId: "u_nobody" }] })] })).status).toBe(422); // the same rules as the main conditions
+    expect((await make({ trigger: { type: "webhook" }, conditions: when, actions: [post("a")], branches: [branch({ conditions: [{ type: "person_is", userId: member.id }] })] })).status).toBe(422);
+    expect((await make({ trigger: { type: "member_joined", channelId: channel }, conditions: [{ type: "person_is_not", userId: member.id }], actions: [post("a")], branches: [branch()] })).status).toBe(422); // a join has no text
+    expect((await make({ trigger: { type: "schedule", every: "day", time: "09:00", timeZone: "UTC" }, actions: [post("a")], branches: [branch()] })).status).toBe(422);
+    expect((await make({ trigger: keyword, conditions: when, actions: [post("a")], branches: [branch({ actions: [{ type: "post_message", channelId: "nope", text: "x" }] })] })).status).toBe(422); // a channel that is not there
+    // a branch can send outside: the address is hidden, kept through a change, and the workflow is signed
+    const outside = { type: "call_url", url: "http://127.0.0.1:9/branch-secret-path", text: "hello" };
+    const wf = await make({ trigger: keyword, conditions: when, actions: [post("a")], branches: [branch({ actions: [outside] })] });
+    expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+    expect(wf.data.signingSecret).toMatch(/^hlx_wfs_/);
+    expect(JSON.stringify((await boss.get("/admin/workflows")).data)).not.toContain("branch-secret-path");
+    const kept = await boss.patch(`/admin/workflows/${wf.data.id}`, { branches: [branch({ actions: [{ type: "call_url", url: "http://127.0.0.1:9/(hidden)", text: "changed" }] })] });
+    expect(kept.status).toBe(204);
+    expect((await db().query(`SELECT branches->0->'actions'->0->>'url' AS url FROM workflows WHERE id = $1`, [wf.data.id])).rows[0].url).toBe("http://127.0.0.1:9/branch-secret-path");
+    // moved to another branch, a hidden address cannot be matched
+    const moved = await boss.patch(`/admin/workflows/${wf.data.id}`, { branches: [branch(), branch({ actions: [{ type: "call_url", url: "http://127.0.0.1:9/(hidden)", text: "x" }] })] });
+    expect(moved.status).toBe(422);
+    // and a workflow whose only outside step is in a branch still has a signing secret to renew
+    expect((await boss.post(`/admin/workflows/${wf.data.id}/signing-secret`, {})).status).toBe(200);
   });
 
   it("checks otherwise steps, and a schedule or webhook, when saved", async () => {

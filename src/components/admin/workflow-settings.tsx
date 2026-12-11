@@ -12,11 +12,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useActiveWorkspace, useUsers } from "@/hooks";
 import { boardService, channelService, workflowService } from "@/services";
-import type { Workflow, WorkflowAction, WorkflowCondition, WorkflowRun, WorkflowTrigger } from "@/services";
+import type { Workflow, WorkflowAction, WorkflowBranch, WorkflowCondition, WorkflowRun, WorkflowTrigger } from "@/services";
 import { isApiError } from "@/services/http";
 
 const EMPTY_ACTION: WorkflowAction = { type: "post_message", channelId: "", text: "" };
 const MAX_CONDITIONS = 3;
+const MAX_BRANCHES = 5;
 const MINUTE_CHOICES = [5, 10, 15, 30];
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -93,6 +94,43 @@ function StepsEditor({ label, prefix, steps, setSteps, min, channels }: { label:
   );
 }
 
+/** Up to 3 conditions (all must hold). `prefix` names them for screen readers ("Condition 1", "Otherwise if 1, condition 1"). */
+function ConditionsEditor({ label, prefix, addLabel, kind, conditions, setConditions, people }: { label: string; prefix: string; addLabel: string; kind: WorkflowTrigger["type"]; conditions: WorkflowCondition[]; setConditions: (next: (all: WorkflowCondition[]) => WorkflowCondition[]) => void; people: { id: string; displayName: string }[] | undefined }) {
+  const set = (index: number, next: WorkflowCondition) => setConditions((all) => all.map((condition, i) => (i === index ? next : condition)));
+  return (
+    <div className="grid max-w-2xl gap-3" role="group" aria-label={label}>
+      {conditions.map((condition, index) => (
+        <div key={index} className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-[12rem_1fr_auto] sm:items-center">
+          <SettingSelect aria-label={`${prefix} ${index + 1}`} value={condition.type}
+            onChange={(event) => {
+              const type = event.target.value as WorkflowCondition["type"];
+              set(index, type === "text_contains" || type === "text_excludes" ? { type, value: "" } : { type, userId: "" });
+            }}>
+            {kind !== "member_joined" && <option value="text_contains">The text contains</option>}
+            {kind !== "member_joined" && <option value="text_excludes">The text does not contain</option>}
+            {kind !== "webhook" && <option value="person_is">It was done by</option>}
+            {kind !== "webhook" && <option value="person_is_not">It was not done by</option>}
+          </SettingSelect>
+          {condition.type === "text_contains" || condition.type === "text_excludes" ? (
+            <Input aria-label={`${prefix} ${index + 1} text`} value={condition.value} maxLength={60} placeholder="A word or phrase" onChange={(event) => set(index, { ...condition, value: event.target.value })} />
+          ) : (
+            <SettingSelect aria-label={`${prefix} ${index + 1} person`} value={condition.userId} onChange={(event) => set(index, { ...condition, userId: event.target.value })}>
+              <option value="">Choose a person…</option>
+              {people?.map((person) => <option key={person.id} value={person.id}>{person.displayName}</option>)}
+            </SettingSelect>
+          )}
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${prefix.toLowerCase()} ${index + 1}`} onClick={() => setConditions((all) => all.filter((_, i) => i !== index))}><X /></Button>
+        </div>
+      ))}
+      {conditions.length < MAX_CONDITIONS && (
+        <Button type="button" variant="secondary" size="sm" className="justify-self-start" onClick={() => setConditions((all) => [...all, kind === "member_joined" ? { type: "person_is_not", userId: "" } : { type: "text_contains", value: "" }])}>
+          <Plus /> {addLabel}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function WorkflowSettings() {
   const queryClient = useQueryClient();
   const workspace = useActiveWorkspace();
@@ -117,6 +155,7 @@ export function WorkflowSettings() {
   const [weekday, setWeekday] = useState(1);
   const [timeZone, setTimeZone] = useState(browserZone);
   const [elseActions, setElseActions] = useState<WorkflowAction[]>([]);
+  const [branches, setBranches] = useState<WorkflowBranch[]>([]);
   // A webhook's address is shown once, when it is made (only its hash is kept).
   const [webhookUrl, setWebhookUrl] = useState<{ name: string; url: string } | null>(null);
   // Likewise a signing secret: what a receiver checks the signature of a call against.
@@ -135,12 +174,11 @@ export function WorkflowSettings() {
   const hasChannel = kind !== "schedule" && kind !== "webhook";
   const triggerReady = (hasChannel ? Boolean(triggerChannel) : true) && (kind === "message_keyword" ? Boolean(keyword.trim()) : kind === "card_moved" ? Boolean(triggerColumn) : kind === "schedule" ? (every === "minutes" || /^([01]\d|2[0-3]):[0-5]\d$/.test(time)) && Boolean(timeZone) : true);
   const conditionReady = (condition: WorkflowCondition) => (condition.type === "person_is" || condition.type === "person_is_not" ? Boolean(condition.userId) : Boolean(condition.value.trim()));
-  const canAdd = Boolean(name.trim() && triggerReady && conditions.every(conditionReady) && actions.every((action) => actionReady(action)) && elseActions.every((action) => actionReady(action)));
-  const setCondition = (index: number, next: WorkflowCondition) => setConditions((all) => all.map((condition, i) => (i === index ? next : condition)));
+  const canAdd = Boolean(name.trim() && triggerReady && conditions.every(conditionReady) && actions.every((action) => actionReady(action)) && elseActions.every((action) => actionReady(action)) && branches.every((branch) => branch.conditions.length > 0 && branch.conditions.every(conditionReady) && branch.actions.length > 0 && branch.actions.every(actionReady)));
 
   const clearForm = () => {
     setEditingId(null);
-    setName(""); setKind("message_keyword"); setTriggerChannel(""); setKeyword(""); setTriggerColumn(""); setTriggerEmoji(""); setConditions([]); setElseActions([]); setEvery("day"); setEveryMinutes(15); setTime("09:00"); setWeekday(1); setTimeZone(browserZone()); setActions([{ ...EMPTY_ACTION }]);
+    setName(""); setKind("message_keyword"); setTriggerChannel(""); setKeyword(""); setTriggerColumn(""); setTriggerEmoji(""); setConditions([]); setElseActions([]); setBranches([]); setEvery("day"); setEveryMinutes(15); setTime("09:00"); setWeekday(1); setTimeZone(browserZone()); setActions([{ ...EMPTY_ACTION }]);
   };
 
   /** Puts a saved workflow into the form, to be changed. */
@@ -151,6 +189,7 @@ export function WorkflowSettings() {
     setTriggerChannel("channelId" in workflow.trigger ? workflow.trigger.channelId : "");
     if (workflow.trigger.type === "schedule") { setEvery(workflow.trigger.every); setEveryMinutes(workflow.trigger.interval ?? 15); setTime(workflow.trigger.time); setWeekday(workflow.trigger.weekday ?? 1); setTimeZone(workflow.trigger.timeZone); }
     setElseActions((workflow.elseActions ?? []).map((action) => ({ ...action })));
+    setBranches((workflow.branches ?? []).map((branch) => ({ conditions: branch.conditions.map((c) => ({ ...c })), actions: branch.actions.map((a) => ({ ...a })) })));
     setKeyword(workflow.trigger.type === "message_keyword" ? workflow.trigger.keyword : "");
     setTriggerColumn(workflow.trigger.type === "card_moved" ? workflow.trigger.columnId : "");
     setTriggerEmoji(workflow.trigger.type === "reaction_added" ? (workflow.trigger.emoji ?? "") : "");
@@ -173,9 +212,10 @@ export function WorkflowSettings() {
       const tidy = (action: WorkflowAction): WorkflowAction => (action.type === "create_card" ? { ...action, title: action.title.trim() } : action.type === "call_url" ? { ...action, url: action.url.trim(), text: action.text.trim() } : { ...action, text: action.text.trim() });
       const steps = actions.map(tidy);
       const otherwise = conditions.length > 0 ? elseActions.map(tidy) : [];
+      const chain = conditions.length > 0 ? branches.map((branch) => ({ conditions: branch.conditions.map((c) => (c.type === "text_contains" || c.type === "text_excludes" ? { ...c, value: c.value.trim() } : c)), actions: branch.actions.map(tidy) })) : [];
       const made = editingId
-        ? await workflowService.update(editingId, { name: name.trim(), trigger, conditions: only, actions: steps, elseActions: otherwise })
-        : await workflowService.create({ name: name.trim(), trigger, conditions: only, actions: steps, elseActions: otherwise });
+        ? await workflowService.update(editingId, { name: name.trim(), trigger, conditions: only, actions: steps, elseActions: otherwise, branches: chain })
+        : await workflowService.create({ name: name.trim(), trigger, conditions: only, actions: steps, elseActions: otherwise, branches: chain });
       if (made?.webhookUrl) setWebhookUrl({ name: name.trim(), url: made.webhookUrl });
       if (made?.signingSecret) setSigning({ name: name.trim(), secret: made.signingSecret });
       toast.success(editingId ? "Workflow saved" : "Workflow created");
@@ -203,7 +243,7 @@ export function WorkflowSettings() {
       const who = (id: string) => people?.find((person) => person.id === id)?.displayName ?? "someone";
       return condition.type === "text_contains" ? `the text has “${condition.value}”` : condition.type === "text_excludes" ? `the text does not have “${condition.value}”` : condition.type === "person_is" ? `it is ${who(condition.userId)}` : `it is not ${who(condition.userId)}`;
     });
-    return `When ${when}${only.length ? `, and only if ${only.join(" and ")}` : ""}: ${workflow.actions.map((action) => (action.type === "call_url" ? `send to ${action.url.replace(/^https?:\/\//, "").replace(/\/\(hidden\)$/, "")}` : action.type === "post_message" ? `post in ${channelName(action.channelId)}` : `add a card in ${channelName(action.channelId)}`)).join(", then ")}.`;
+    return `When ${when}${only.length ? `, and only if ${only.join(" and ")}` : ""}${(workflow.branches ?? []).length ? ` (then ${workflow.branches.length} “otherwise if”${workflow.branches.length === 1 ? "" : "s"})` : ""}: ${workflow.actions.map((action) => (action.type === "call_url" ? `send to ${action.url.replace(/^https?:\/\//, "").replace(/\/\(hidden\)$/, "")}` : action.type === "post_message" ? `post in ${channelName(action.channelId)}` : `add a card in ${channelName(action.channelId)}`)).join(", then ")}.`;
   };
 
   return (
@@ -215,10 +255,12 @@ export function WorkflowSettings() {
             const next = event.target.value as WorkflowTrigger["type"];
             setKind(next);
             // Someone joining has no text, so conditions about text no longer apply.
-            if (next === "member_joined") setConditions((all) => all.filter((condition) => condition.type === "person_is" || condition.type === "person_is_not"));
+            const keepPeople = (all: WorkflowCondition[]) => all.filter((condition) => condition.type === "person_is" || condition.type === "person_is_not");
+            const keepText = (all: WorkflowCondition[]) => all.filter((condition) => condition.type === "text_contains" || condition.type === "text_excludes");
+            if (next === "member_joined") { setConditions(keepPeople); setBranches((all) => all.map((branch) => ({ ...branch, conditions: keepPeople(branch.conditions) }))); }
             // Nothing happens in a channel for these: a schedule has nothing to check, a webhook has only text.
-            if (next === "schedule") { setConditions([]); setElseActions([]); }
-            if (next === "webhook") setConditions((all) => all.filter((condition) => condition.type === "text_contains" || condition.type === "text_excludes"));
+            if (next === "schedule") { setConditions([]); setElseActions([]); setBranches([]); }
+            if (next === "webhook") { setConditions(keepText); setBranches((all) => all.map((branch) => ({ ...branch, conditions: keepText(branch.conditions) }))); }
           }}>
             <option value="message_keyword">A message contains a word</option>
             <option value="card_moved">A card is moved to a column</option>
@@ -278,41 +320,31 @@ export function WorkflowSettings() {
           control={<Input id="wf-emoji" value={triggerEmoji} maxLength={40} placeholder="🎉 or :party_parrot:" onChange={(event) => setTriggerEmoji(event.target.value)} />} />
       )}
 
-      <div className="grid max-w-2xl gap-3" role="group" aria-label="Only if">
-        {conditions.map((condition, index) => (
-          <div key={index} className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-[12rem_1fr_auto] sm:items-center">
-            <SettingSelect aria-label={`Condition ${index + 1}`} value={condition.type}
-              onChange={(event) => {
-                const type = event.target.value as WorkflowCondition["type"];
-                setCondition(index, type === "text_contains" || type === "text_excludes" ? { type, value: "" } : { type, userId: "" });
-              }}>
-              {kind !== "member_joined" && <option value="text_contains">The text contains</option>}
-              {kind !== "member_joined" && <option value="text_excludes">The text does not contain</option>}
-              {kind !== "webhook" && <option value="person_is">It was done by</option>}
-              {kind !== "webhook" && <option value="person_is_not">It was not done by</option>}
-            </SettingSelect>
-            {condition.type === "text_contains" || condition.type === "text_excludes" ? (
-              <Input aria-label={`Condition ${index + 1} text`} value={condition.value} maxLength={60} placeholder="A word or phrase" onChange={(event) => setCondition(index, { ...condition, value: event.target.value })} />
-            ) : (
-              <SettingSelect aria-label={`Condition ${index + 1} person`} value={condition.userId} onChange={(event) => setCondition(index, { ...condition, userId: event.target.value })}>
-                <option value="">Choose a person…</option>
-                {people?.map((person) => <option key={person.id} value={person.id}>{person.displayName}</option>)}
-              </SettingSelect>
-            )}
-            <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove condition ${index + 1}`} onClick={() => setConditions((all) => all.filter((_, i) => i !== index))}><X /></Button>
-          </div>
-        ))}
-        {kind !== "schedule" && conditions.length < MAX_CONDITIONS && (
-          <Button type="button" variant="secondary" size="sm" className="justify-self-start" onClick={() => setConditions((all) => [...all, kind === "member_joined" ? { type: "person_is_not", userId: "" } : { type: "text_contains", value: "" }])}>
-            <Plus /> Only if…
-          </Button>
-        )}
-      </div>
+      {kind !== "schedule" && <ConditionsEditor label="Only if" prefix="Condition" addLabel="Only if…" kind={kind} conditions={conditions} setConditions={setConditions} people={people} />}
 
       <StepsEditor label="Steps" prefix="Step" steps={actions} setSteps={setActions} min={1} channels={channels} />
+      {conditions.length > 0 && branches.map((branch, index) => {
+        const setBranch = (next: Partial<WorkflowBranch>) => setBranches((all) => all.map((b, i) => (i === index ? { ...b, ...next } : b)));
+        return (
+          <div key={index} className="grid max-w-2xl gap-3 rounded-md border border-dashed border-border p-3" role="group" aria-label={`Otherwise if ${index + 1}`}>
+            <div className="flex items-center justify-between text-sm font-medium">
+              Otherwise, if…
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove otherwise if ${index + 1}`} onClick={() => setBranches((all) => all.filter((_, i) => i !== index))}><X /></Button>
+            </div>
+            <ConditionsEditor label={`Otherwise if ${index + 1} conditions`} prefix={`Otherwise if ${index + 1}, condition`} addLabel="Add a condition" kind={kind} conditions={branch.conditions}
+              setConditions={(next) => setBranch({ conditions: next(branch.conditions) })} people={people} />
+            <StepsEditor label={`Otherwise if ${index + 1} steps`} prefix={`Otherwise if ${index + 1}, step`} steps={branch.actions} setSteps={(next) => setBranch({ actions: next(branch.actions) })} min={1} channels={channels} />
+          </div>
+        );
+      })}
+      {conditions.length > 0 && branches.length < MAX_BRANCHES && (
+        <Button type="button" variant="secondary" size="sm" className="justify-self-start" onClick={() => setBranches((all) => [...all, { conditions: [kind === "member_joined" ? { type: "person_is_not", userId: "" } : { type: "text_contains", value: "" }], actions: [{ ...EMPTY_ACTION }] }])}>
+          <Plus /> Add an “otherwise if”
+        </Button>
+      )}
       {conditions.length > 0 && (
         <>
-          <p className="max-w-2xl text-xs text-fg-muted">Otherwise: what to do when this happens but the “only if” does not hold. Leave empty to do nothing then.</p>
+          <p className="max-w-2xl text-xs text-fg-muted">Otherwise: what to do when this happens and none of the above holds. Leave empty to do nothing then.</p>
           <StepsEditor label="Otherwise" prefix="Otherwise, step" steps={elseActions} setSteps={setElseActions} min={0} channels={channels} />
         </>
       )}

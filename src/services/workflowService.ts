@@ -20,6 +20,9 @@ export type WorkflowAction =
   /** Sends the text as JSON to an address outside. Once saved the address comes back hidden (`https://host/(hidden)`); sending that back unchanged keeps it. */
   | { type: "call_url"; url: string; text: string };
 
+/** "Otherwise if": tried in order after the main conditions fail; the first whose conditions all hold has its steps done. */
+export interface WorkflowBranch { conditions: WorkflowCondition[]; actions: WorkflowAction[] }
+
 export interface Workflow {
   id: ID;
   name: string;
@@ -29,6 +32,7 @@ export interface Workflow {
   actions: WorkflowAction[];
   /** "Otherwise": done when the trigger fired but the "only if" did not hold. */
   elseActions: WorkflowAction[];
+  branches: WorkflowBranch[];
   /** Start of a webhook's secret address (the rest is shown once, when it is made). */
   webhookPrefix: string | null;
   /** Sends to an outside address and signs it (the secret is shown once, when made). */
@@ -49,9 +53,9 @@ export interface WorkflowRun {
 export const workflowService = {
   list: async () => (await request<{ items: Workflow[]; max: number }>("/admin/workflows")).items,
   /** `webhookUrl` comes back once, for a webhook trigger. */
-  create: (input: { name: string; trigger: WorkflowTrigger; conditions: WorkflowCondition[]; actions: WorkflowAction[]; elseActions: WorkflowAction[] }) => request<{ id: ID; webhookUrl?: string; signingSecret?: string }>("/admin/workflows", { method: "POST", body: input }),
+  create: (input: { name: string; trigger: WorkflowTrigger; conditions: WorkflowCondition[]; actions: WorkflowAction[]; elseActions: WorkflowAction[]; branches: WorkflowBranch[] }) => request<{ id: ID; webhookUrl?: string; signingSecret?: string }>("/admin/workflows", { method: "POST", body: input }),
   /** Any of these may be changed; a new trigger or new steps make the person saving it the one it runs as. */
-  update: (id: ID, input: { name?: string; trigger?: WorkflowTrigger; conditions?: WorkflowCondition[]; actions?: WorkflowAction[]; elseActions?: WorkflowAction[] }) =>
+  update: (id: ID, input: { name?: string; trigger?: WorkflowTrigger; conditions?: WorkflowCondition[]; actions?: WorkflowAction[]; elseActions?: WorkflowAction[]; branches?: WorkflowBranch[] }) =>
     request<{ webhookUrl?: string; signingSecret?: string } | undefined>(`/admin/workflows/${id}`, { method: "PATCH", body: input }),
   /** A new signing secret for a workflow with an outside step, shown once; the old one stops verifying at once. */
   renewSigningSecret: (id: ID) => request<{ signingSecret: string }>(`/admin/workflows/${id}/signing-secret`, { method: "POST", body: {} }),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conditionsHold, dayIn, eventText, matches, nextRun, render, validTime, validTimeZone, type WorkflowEvent } from "../../server/lib/workflows";
+import { chooseSteps, conditionsHold, dayIn, eventText, matches, nextRun, render, validTime, validTimeZone, type WorkflowEvent } from "../../server/lib/workflows";
 
 const message = (text: string, channelId = "c1", userId = "u1"): WorkflowEvent => ({ kind: "message", workspaceId: "w", channelId, channelName: "ops", text, userName: "Ada", userId });
 const moved = (columnId = "col1", channelId = "c1"): WorkflowEvent => ({ kind: "card_moved", workspaceId: "w", channelId, channelName: "ops", columnId, columnName: "Done", cardTitle: "Ship it", userName: "Ada", userId: "u1" });
@@ -178,3 +178,43 @@ describe("schedules", () => {
     expect(render("{{date}}", message)).toBe("");
   });
 });
+
+describe("which steps a workflow does (chooseSteps)", () => {
+  const post = (text: string) => ({ type: "post_message" as const, channelId: "c2", text });
+  const flow = {
+    conditions: [{ type: "text_contains" as const, value: "paid" }],
+    actions: [post("main")],
+    branches: [
+      { conditions: [{ type: "text_contains" as const, value: "late" }], actions: [post("late")] },
+      { conditions: [{ type: "text_contains" as const, value: "refund" }, { type: "person_is" as const, userId: "u1" }], actions: [post("refund")] },
+    ],
+    else_actions: [post("rest")],
+  };
+  const texts = (event: WorkflowEvent) => chooseSteps(flow, event)?.steps.map((step) => (step.type === "post_message" ? step.text : "?"));
+
+  it("does the main steps when the main conditions hold, whatever else would", () => {
+    expect(texts(message("paid but late"))).toEqual(["main"]);
+    expect(chooseSteps(flow, message("paid"))).toMatchObject({ did: "", label: "" });
+  });
+
+  it("then the first branch that holds, in order, and says which", () => {
+    expect(texts(message("it is late and a refund"))).toEqual(["late"]); // both would hold; the first wins
+    expect(chooseSteps(flow, message("so late"))).toMatchObject({ did: "“otherwise if” branch 1", label: "Otherwise if 1" });
+    expect(texts(message("a refund please", "c1", "u1"))).toEqual(["refund"]); // all of a branch's conditions have to hold
+    expect(chooseSteps(flow, message("a refund please", "c1", "u1"))?.label).toBe("Otherwise if 2");
+  });
+
+  it("then the otherwise steps, and nothing when there are none", () => {
+    expect(texts(message("a refund please", "c1", "u9"))).toEqual(["rest"]); // the person condition fails
+    expect(chooseSteps(flow, message("nothing"))).toMatchObject({ did: "the “otherwise” steps", label: "Otherwise" });
+    expect(chooseSteps({ ...flow, else_actions: [] }, message("nothing"))).toBeNull();
+  });
+
+  it("a workflow with no branches behaves as it did", () => {
+    const old = { conditions: flow.conditions, actions: flow.actions, else_actions: flow.else_actions };
+    expect(chooseSteps(old, message("paid"))?.steps).toEqual(flow.actions);
+    expect(chooseSteps(old, message("x"))?.steps).toEqual(flow.else_actions);
+    expect(chooseSteps({ conditions: [], actions: flow.actions }, message("anything"))?.steps).toEqual(flow.actions);
+  });
+});
+

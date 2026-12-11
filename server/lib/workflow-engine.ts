@@ -2,16 +2,16 @@ import { randomUUID } from "node:crypto";
 import { query, queryOne } from "../db/client";
 import { announceBoardChange } from "./board-notify";
 import { postMessage } from "./post-message";
-import { conditionsHold, dayIn, matches, MAX_RUNS_PER_MINUTE, render, type Action, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
+import { chooseSteps, dayIn, matches, MAX_RUNS_PER_MINUTE, render, type Action, type Branch, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
 import { decryptSecret, hashSecret, signPayload } from "./secrets";
 import { safeFetch } from "./outbound";
 import { boardsRepo } from "../repo/boards";
 import { channelsRepo } from "../repo/channels";
 import { usersRepo } from "../repo/users";
 
-interface Row { id: string; name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; else_actions: Action[]; created_by: string | null; signing_secret_enc?: string | null }
+interface Row { id: string; name: string; trigger: Trigger; conditions: Condition[]; actions: Action[]; else_actions: Action[]; branches?: Branch[]; created_by: string | null; signing_secret_enc?: string | null }
 type ChannelEvent = Exclude<WorkflowEvent, { kind: "schedule" | "webhook" }>;
-const COLUMNS = "id, name, trigger, conditions, actions, else_actions, created_by, signing_secret_enc";
+const COLUMNS = "id, name, trigger, conditions, actions, else_actions, branches, created_by, signing_secret_enc";
 
 const KEEP_RUNS = 50;
 
@@ -97,9 +97,9 @@ async function perform(workflow: Row, event: WorkflowEvent, steps: Action[]): Pr
  * has none). One workflow runs at most MAX_RUNS_PER_MINUTE times a minute; the rest are skipped, with one note saying so.
  */
 async function runOne(workflow: Row, event: WorkflowEvent): Promise<void> {
-  const holds = conditionsHold(workflow.conditions ?? [], event);
-  const steps = holds ? workflow.actions : (workflow.else_actions ?? []);
-  if (steps.length === 0) return;
+  const chosen = chooseSteps(workflow, event);
+  if (!chosen) return;
+  const { steps, did, label } = chosen;
   const recent = await queryOne<{ n: number; skipped: number }>(
     `SELECT count(*) FILTER (WHERE status <> 'skipped')::int AS n, count(*) FILTER (WHERE status = 'skipped')::int AS skipped
        FROM workflow_runs WHERE workflow_id = $1 AND ran_at > now() - interval '1 minute'`,
@@ -109,12 +109,11 @@ async function runOne(workflow: Row, event: WorkflowEvent): Promise<void> {
     if (!recent?.skipped) await record(workflow.id, "skipped", `More than ${MAX_RUNS_PER_MINUTE} runs in a minute; the rest were skipped.`);
     return;
   }
-  const note = holds ? "" : "Otherwise: ";
   try {
     await perform(workflow, event, steps);
-    await record(workflow.id, "ok", holds ? "" : "Did the “otherwise” steps.");
+    await record(workflow.id, "ok", did ? `Did ${did}.` : "");
   } catch (error) {
-    await record(workflow.id, "failed", `${note}${error instanceof Error ? error.message : String(error)}`);
+    await record(workflow.id, "failed", `${label ? `${label}: ` : ""}${error instanceof Error ? error.message : String(error)}`);
   }
 }
 

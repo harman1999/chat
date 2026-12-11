@@ -60,9 +60,31 @@ export function restoreUrls(existing: Action[], incoming: Action[]): Action[] {
 
 /** Whether any step sends to an outside address (which is then signed). */
 export const callsOutside = (...lists: Action[][]): boolean => lists.some((list) => list.some((action) => action.type === "call_url"));
+/** Every step of a workflow's "otherwise if" branches, as one list. */
+export const branchSteps = (branches: Branch[] | undefined): Action[] => (branches ?? []).flatMap((branch) => branch.actions);
+
+/** The branches with web addresses hidden, for listing. */
+export const hideBranchUrls = (branches: Branch[] | undefined): Branch[] => (branches ?? []).map((branch) => ({ ...branch, actions: hideUrls(branch.actions) }));
+/** Puts back hidden addresses in branches, matched by the same place in the same branch. */
+export const restoreBranchUrls = (existing: Branch[] | undefined, incoming: Branch[]): Branch[] =>
+  incoming.map((branch, index) => ({ ...branch, actions: restoreUrls(existing?.[index]?.actions ?? [], branch.actions) }));
+
+/** Which steps a workflow does for `event`, and how to say so in its history; null when none (no condition held and no "otherwise"). */
+export function chooseSteps(workflow: { conditions: Condition[]; actions: Action[]; branches?: Branch[]; else_actions?: Action[] }, event: WorkflowEvent): { steps: Action[]; did: string; label: string } | null {
+  if (conditionsHold(workflow.conditions ?? [], event)) return workflow.actions.length > 0 ? { steps: workflow.actions, did: "", label: "" } : null;
+  for (const [index, branch] of (workflow.branches ?? []).entries()) {
+    if (conditionsHold(branch.conditions, event)) return branch.actions.length > 0 ? { steps: branch.actions, did: `“otherwise if” branch ${index + 1}`, label: `Otherwise if ${index + 1}` } : null;
+  }
+  const otherwise = workflow.else_actions ?? [];
+  return otherwise.length > 0 ? { steps: otherwise, did: "the “otherwise” steps", label: "Otherwise" } : null;
+}
 
 /** The same steps with web addresses hidden, for listing. */
 export const hideUrls = (actions: Action[]): Action[] => actions.map((action) => (action.type === "call_url" ? { ...action, url: hideUrl(action.url) } : action));
+
+/** "Otherwise if": tried in order after the main conditions fail; the first whose conditions all hold has its steps done. */
+export interface Branch { conditions: Condition[]; actions: Action[] }
+export const MAX_BRANCHES = 5;
 
 export type WorkflowEvent =
   | { kind: "message"; workspaceId: string; channelId: string; channelName: string; text: string; userName: string; userId: string }

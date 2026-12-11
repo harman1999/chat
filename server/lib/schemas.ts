@@ -577,6 +577,8 @@ const workflowAction = z.discriminatedUnion("type", [
 const workflowActions = z.array(workflowAction).min(1).max(5);
 /** "Otherwise": steps for when the trigger fired but the "only if" did not hold (none: do nothing). */
 const workflowElseActions = z.array(workflowAction).max(5);
+/** "Otherwise if": up to 5 more branches, tried in order; the first whose conditions hold is done. (Their size rules are checked, with words, by the workflow routes.) */
+const workflowBranches = z.array(z.object({ conditions: workflowConditions, actions: z.array(workflowAction).max(5) })).max(5);
 export const workflowSchema = z.object({
   name: z.string().trim().min(1).max(80),
   trigger: workflowTrigger,
@@ -584,11 +586,12 @@ export const workflowSchema = z.object({
   conditions: workflowConditions.default([]),
   actions: workflowActions,
   elseActions: workflowElseActions.default([]),
+  branches: workflowBranches.default([]),
   enabled: z.boolean().default(true),
 });
 /** Any of these may be changed: the trigger and the steps are each replaced whole. */
 export const workflowPatchSchema = z
-  .object({ name: z.string().trim().min(1).max(80).optional(), enabled: z.boolean().optional(), trigger: workflowTrigger.optional(), conditions: workflowConditions.optional(), actions: workflowActions.optional(), elseActions: workflowElseActions.optional() })
+  .object({ name: z.string().trim().min(1).max(80).optional(), enabled: z.boolean().optional(), trigger: workflowTrigger.optional(), conditions: workflowConditions.optional(), actions: workflowActions.optional(), elseActions: workflowElseActions.optional(), branches: workflowBranches.optional() })
   .refine((value) => Object.values(value).some((field) => field !== undefined), { message: "Nothing to change" });
 export const boardCommentSchema = z.object({ body: z.string().trim().min(1).max(2000) });
 export const boardColumnSchema = z.object({ name: z.string().trim().min(1).max(60) });

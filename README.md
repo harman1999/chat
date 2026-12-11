@@ -1594,8 +1594,13 @@ Administration → System → **Workflows**: "when this happens in a channel, do
   is that text and the text conditions look at it (person conditions are refused: nobody here made the call). Answers `202`; a wrong or switched-off address
   gets the same `404`. It runs as the person who saved it and still obeys the 30 runs a minute and the channels-you-are-in rules. Anyone with the address
   can start it, so treat it like a password.
-- **Otherwise:** when there is an "only if", you may add up to 5 **otherwise** steps for when the trigger fired but the conditions did not hold (with none,
-  nothing happens then). The history says "Did the “otherwise” steps." for those runs.
+- **Otherwise if, and otherwise:** when there is an "only if", the steps are tried like an if / else-if / else chain. After the main
+  conditions come up to 5 **otherwise if** branches, each with its own conditions (up to 3, all must hold; the same rules as the main ones) and
+  1 to 5 steps. They are tried in order and **the first branch whose conditions hold is the only one done**; if none holds, the final **otherwise** steps (up
+  to 5) are done, and with none of those nothing happens. To mean "this *or* that", make two branches with the same steps. The history says which was done
+  ("Did “otherwise if” branch 2." or "Did the “otherwise” steps."), and a failure is named the same way. A branch needs a condition and a step; branches
+  and otherwise need a main "only if" to fail (a schedule has none, so it has no branches). Outside steps in a branch are hidden, kept through changes and
+  signed like any other.
 - **Only if** (up to 3, all of which must hold; none means every time): *the text contains* / *does not contain* a word or phrase, *it was done by* /
   *was not done by* a chosen person. "The text" is the message, the message that was reacted to, or the card's title (a join has no text, so text
   conditions are refused there); "done by" is whoever wrote, reacted, moved the card or joined.
@@ -1635,10 +1640,10 @@ Administration → System → **Workflows**: "when this happens in a channel, do
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/admin/workflows` | The workflows, each with how its last run went |
-| `POST /api/v1/admin/workflows` `{name, trigger, conditions?, actions, elseActions?, enabled?}` (an action may be `{type: "call_url", url, text}`; `GET` hides its `url`) | Make one (triggers `message_keyword` / `card_moved` / `member_joined` / `reaction_added` / `schedule` / `webhook` — a webhook answers with its one-time `webhookUrl`; conditions `text_contains` / `text_excludes` / `person_is` / `person_is_not`, actions `post_message` / `create_card`) |
+| `POST /api/v1/admin/workflows` `{name, trigger, conditions?, actions, branches?: [{conditions, actions}], elseActions?, enabled?}` (an action may be `{type: "call_url", url, text}`; `GET` hides its `url`) | Make one (triggers `message_keyword` / `card_moved` / `member_joined` / `reaction_added` / `schedule` / `webhook` — a webhook answers with its one-time `webhookUrl`; conditions `text_contains` / `text_excludes` / `person_is` / `person_is_not`, actions `post_message` / `create_card`) |
 | `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; change any of `name`, `enabled`, `trigger`, `conditions`, `actions`, `elseActions` (each replaced whole); delete. `POST /api/v1/admin/workflows/{id}/webhook` makes a new address for a webhook one |
 
-Not included: more than one level of branching (a single "otherwise"), conditions beyond text and person, schedules more often than every 5 minutes, and outside calls that need a login or a custom header.
+Not included: "and"/"or" mixed inside one condition list (use branches for "or"), conditions beyond text and person, schedules more often than every 5 minutes, and outside calls that need a login or a custom header.
 
 ## Calls, huddles and screen sharing
 

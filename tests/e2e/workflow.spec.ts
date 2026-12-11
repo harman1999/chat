@@ -275,4 +275,48 @@ test.describe("schedule, webhook and otherwise", () => {
     await list.getByRole("button", { name: "Remove" }).last().click();
     watch.expectNone();
   });
+
+  test("otherwise-if branches are added in order, saved, described, loaded back, and need their own condition and step", async ({ browser }) => {
+    const admin = await makePerson("admin");
+    const { page, watch } = await newPerson(browser);
+    await signInUi(page, admin.email, admin.password);
+    await page.goto("/admin/system");
+
+    const name = unique("Triage");
+    await page.locator("#wf-name").fill(name);
+    await page.getByLabel("In channel").selectOption({ index: 1 });
+    await page.getByLabel("Word or phrase").fill("ticket");
+    // branches only once there is an only-if to fail
+    await expect(page.getByRole("button", { name: /Add an “otherwise if”/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Only if…" }).click();
+    await page.getByLabel("Condition 1 text").fill("urgent");
+    await page.getByLabel("Step 1 channel").selectOption({ index: 1 });
+    await page.getByLabel("Step 1 message").fill("URGENT {{text}}");
+
+    const save = page.getByRole("button", { name: "Save workflow" });
+    await page.getByRole("button", { name: /Add an “otherwise if”/ }).click();
+    await expect(save).toBeDisabled(); // the branch has neither a word nor a step yet
+    await page.getByLabel("Otherwise if 1, condition 1 text").fill("billing");
+    await page.getByLabel("Otherwise if 1, step 1 channel").selectOption({ index: 1 });
+    await page.getByLabel("Otherwise if 1, step 1 message").fill("BILLING {{text}}");
+    await expect(save).toBeEnabled();
+    await page.getByRole("button", { name: /Add an “otherwise if”/ }).click();
+    await page.getByLabel("Otherwise if 2, condition 1 text").fill("bug");
+    await page.getByLabel("Otherwise if 2, step 1 channel").selectOption({ index: 1 });
+    await page.getByLabel("Otherwise if 2, step 1 message").fill("BUG {{text}}");
+    await save.click();
+
+    const list = page.getByRole("list", { name: "Workflows" });
+    await expect(list).toContainText("(then 2 “otherwise if”s)");
+    await list.getByRole("button", { name: "Edit" }).last().click();
+    await expect(page.getByLabel("Otherwise if 1, condition 1 text")).toHaveValue("billing");
+    await expect(page.getByLabel("Otherwise if 2, step 1 message")).toHaveValue("BUG {{text}}");
+    await page.getByRole("button", { name: "Remove otherwise if 1", exact: true }).click(); // the second becomes the first
+    await expect(page.getByLabel("Otherwise if 1, condition 1 text")).toHaveValue("bug");
+    await page.getByRole("button", { name: "Update workflow" }).click();
+    await expect(page.getByText("Workflow saved")).toBeVisible();
+    await expect(list).toContainText("(then 1 “otherwise if”)");
+    await list.getByRole("button", { name: "Remove" }).last().click();
+    watch.expectNone();
+  });
 });
