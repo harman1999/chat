@@ -1,6 +1,6 @@
-import { AppLogo } from "@/components/common";
+import { AuthLayout, AUTH_CARD } from "./auth-layout";
 
-/** The centred card the sign-in pages share: logo, title, optional line, then the form. */
+/** What the sign-in pages share: the layout, a left-aligned title and optional line, then the content in a card. */
 export function AuthShell({
   title,
   subtitle,
@@ -11,17 +11,21 @@ export function AuthShell({
   children: React.ReactNode;
 }) {
   return (
-    <main className="flex min-h-[100dvh] items-center justify-center bg-canvas px-4 py-10">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center text-center">
-          <span className="mb-3 grid size-11 place-items-center rounded-xl bg-accent text-accent-fg shadow-sm">
-            <AppLogo className="size-6" />
-          </span>
-          <h1 className="text-xl font-semibold tracking-tight text-fg">{title}</h1>
-          {subtitle && <p className="mt-1 text-sm text-fg-muted">{subtitle}</p>}
-        </div>
-        {children}
-      </div>
-    </main>
+    <AuthLayout>
+      <AuthHeading title={title} subtitle={subtitle} />
+      {children}
+    </AuthLayout>
   );
 }
+
+/** The page's heading: the first thing a screen reader reaches. */
+export function AuthHeading({ title, subtitle }: { title: string; subtitle?: React.ReactNode }) {
+  return (
+    <div className="mb-6">
+      <h1 className="text-2xl font-semibold tracking-tight text-fg">{title}</h1>
+      {subtitle && <p className="mt-1.5 text-sm text-fg-muted">{subtitle}</p>}
+    </div>
+  );
+}
+
+export { AUTH_CARD };

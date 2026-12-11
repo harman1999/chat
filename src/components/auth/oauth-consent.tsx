@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useActiveWorkspace } from "@/hooks";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { AuthLayout } from "./auth-layout";
 import { request } from "@/services/http";
 import { isApiError } from "@/services/http";
 
@@ -83,8 +84,8 @@ export function OAuthConsent() {
   };
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-canvas px-4 py-10">
-      <div className="w-full max-w-md rounded-xl border border-border bg-surface shadow-sm">
+    <AuthLayout wide>
+      <div className="w-full overflow-hidden rounded-2xl border border-border bg-surface shadow-lg shadow-black/5">
         {isPending ? (
           <div className="flex items-center gap-2 px-6 py-10 text-sm text-fg-muted">
             <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -168,6 +169,6 @@ export function OAuthConsent() {
           </>
         )}
       </div>
-    </main>
+    </AuthLayout>
   );
 }

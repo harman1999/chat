@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authService } from "@/services";
 import { isApiError } from "@/services/http";
+import { AUTH_CARD } from "./auth-layout";
 import { AuthShell } from "./auth-shell";
 
 export function ForgotPasswordForm() {
@@ -33,7 +34,7 @@ export function ForgotPasswordForm() {
   if (sentTo) {
     return (
       <AuthShell title="Check your email">
-        <div className="space-y-3 rounded-xl border border-border bg-surface p-5 text-center shadow-sm">
+        <div className={`space-y-3 text-center ${AUTH_CARD}`}>
           <MailCheck className="mx-auto size-8 text-accent" aria-hidden />
           <p className="text-sm text-fg">
             If <span className="font-medium">{sentTo}</span> has an account, a link to choose a new
@@ -54,7 +55,7 @@ export function ForgotPasswordForm() {
     <AuthShell title="Reset your password" subtitle="We will email you a link to choose a new one.">
       <form
         onSubmit={submit}
-        className="space-y-3.5 rounded-xl border border-border bg-surface p-5 shadow-sm"
+        className={`space-y-4 ${AUTH_CARD}`}
       >
         <div className="space-y-1.5">
           <Label htmlFor="forgot-email">Email address</Label>

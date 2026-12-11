@@ -1,10 +1,9 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowRight, Fingerprint, KeyRound, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowRight, Eye, EyeOff, Fingerprint, KeyRound, Loader2, Lock, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { AppLogo } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,6 +16,8 @@ import { solvePuzzle } from "@/lib/pow";
 import { usePasskeysSupported } from "@/hooks/usePasskeysSupported";
 import { conditionalPasskeysAvailable, getPasskey, getPasskeyFromAutofill, PasskeyCancelled } from "@/lib/passkeys";
 import { isApiError, USE_MOCK_TRANSPORT } from "@/services/http";
+import { AUTH_CARD, AuthLayout } from "./auth-layout";
+import { AuthHeading } from "./auth-shell";
 import { TwoFactorStep, type SecondStep } from "./two-factor-step";
 
 /** What the single sign-on callback sends back as `?sso_error=`, in words. */
@@ -187,6 +188,8 @@ export function LoginForm({
     // `remember` is read when a passkey is picked, which is later than this effect: a ref-free closure would be stale, so it is a dependency.
   }, [listening, next, remember]);
 
+  const [reveal, setReveal] = useState(false); // show what was typed in the password field
+
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     void signIn(workspace?.slug);
@@ -208,119 +211,99 @@ export function LoginForm({
 
   if (choices) {
     return (
-      <main className="flex min-h-[100dvh] items-center justify-center bg-canvas px-4 py-10">
-        <div className="w-full max-w-sm">
-          <div className="mb-6 flex flex-col items-center text-center">
-            <span className="mb-3 grid size-11 place-items-center rounded-xl bg-accent text-accent-fg shadow-sm">
-              <AppLogo className="size-6" />
-            </span>
-            <h1 className="text-xl font-semibold tracking-tight text-fg">Choose a workspace</h1>
-            <p className="mt-1 text-sm text-fg-muted">
+      <AuthLayout>
+        <AuthHeading
+          title="Choose a workspace"
+          subtitle={
+            <>
               <span className="font-medium text-fg">{email}</span> has an account in each of these.
+            </>
+          }
+        />
+        <div className={`space-y-2 ${AUTH_CARD} !p-3`}>
+          {choices.map((choice) => (
+            <button
+              key={choice.slug}
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => void signIn(choice.slug)}
+              className="group flex w-full items-center gap-3 rounded-xl border border-border px-3 py-3 text-left transition hover:border-accent/50 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent-subtle text-2xs font-bold text-accent-subtle-fg" aria-hidden>
+                {initialsOf(choice.name)}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium text-fg">{choice.name}</span>
+                <span className="block truncate text-2xs text-fg-subtle">{choice.slug}</span>
+              </span>
+              <ArrowRight className="size-4 shrink-0 text-fg-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-accent" aria-hidden />
+            </button>
+          ))}
+          {error && (
+            <p role="alert" className="rounded-md bg-danger-subtle px-2.5 py-2 text-xs text-danger">
+              {error}
             </p>
-          </div>
-          <div className="space-y-2 rounded-xl border border-border bg-surface p-3 shadow-sm">
-            {choices.map((choice) => (
-              <button
-                key={choice.slug}
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => void signIn(choice.slug)}
-                className="flex w-full items-center gap-3 rounded-lg border border-border px-3 py-2.5 text-left transition-colors hover:bg-surface-hover disabled:opacity-60"
-              >
-                <span
-                  className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-active text-2xs font-bold text-fg-muted"
-                  aria-hidden
-                >
-                  {initialsOf(choice.name)}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-fg">{choice.name}</span>
-                  <span className="block truncate text-2xs text-fg-subtle">{choice.slug}</span>
-                </span>
-                <ArrowRight className="size-4 shrink-0 text-fg-subtle" aria-hidden />
-              </button>
-            ))}
-            {error && (
-              <p role="alert" className="rounded-md bg-danger-subtle px-2.5 py-2 text-xs text-danger">
-                {error}
-              </p>
-            )}
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="mt-3 w-full"
-            onClick={() => {
-              setChoices(null);
-              setPassword("");
-            }}
-          >
-            Use a different account
-          </Button>
+          )}
         </div>
-      </main>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-3 w-full"
+          onClick={() => {
+            setChoices(null);
+            setPassword("");
+          }}
+        >
+          Use a different account
+        </Button>
+      </AuthLayout>
     );
   }
 
   return (
-    <main className="flex min-h-[100dvh] items-center justify-center bg-canvas px-4 py-10">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center text-center">
-          <span className="mb-3 grid size-11 place-items-center rounded-xl bg-accent text-accent-fg shadow-sm">
-            <AppLogo className="size-6" />
-          </span>
-          <h1 className="text-xl font-semibold tracking-tight text-fg">Sign in to {APP.name}</h1>
-          {workspace && <p className="mt-1 text-sm text-fg-muted">{workspace.name}</p>}
+    <AuthLayout>
+      <AuthHeading title={`Sign in to ${APP.name}`} subtitle={workspace ? workspace.name : "Welcome back. Enter your details to continue."} />
+
+      {sso?.enabled && (
+        <div className={`mb-4 space-y-3 ${AUTH_CARD}`}>
+          {providers.map((provider) => (
+            <Button key={provider.kind} asChild variant="primary" size="lg" className="w-full">
+              <a href={startHref(provider.kind === "saml" ? "saml" : "sso")}>
+                <KeyRound />
+                Sign in with {provider.label}
+              </a>
+            </Button>
+          ))}
+          {error && !passwordFormVisible && (
+            <p role="alert" className="flex items-center gap-1.5 rounded-md bg-danger-subtle px-2.5 py-2 text-xs text-danger">
+              <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+              {error}
+            </p>
+          )}
+          {sso.enforced && !showPassword && (
+            <button type="button" onClick={() => setShowPassword(true)} className="block w-full text-center text-2xs text-fg-subtle hover:text-fg hover:underline">
+              Owner sign-in with a password
+            </button>
+          )}
         </div>
+      )}
 
-        {sso?.enabled && (
-          <div className="mb-3 space-y-3 rounded-xl border border-border bg-surface p-5 shadow-sm">
-            {providers.map((provider) => (
-              <Button key={provider.kind} asChild variant="primary" size="lg" className="w-full">
-                <a href={startHref(provider.kind === "saml" ? "saml" : "sso")}>
-                  <KeyRound />
-                  Sign in with {provider.label}
-                </a>
-              </Button>
-            ))}
-            {error && !passwordFormVisible && (
-              <p
-                role="alert"
-                className="flex items-center gap-1.5 rounded-md bg-danger-subtle px-2.5 py-2 text-xs text-danger"
-              >
-                <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
-                {error}
-              </p>
-            )}
-            {sso.enforced && !showPassword && (
-              <button
-                type="button"
-                onClick={() => setShowPassword(true)}
-                className="block w-full text-center text-2xs text-fg-subtle hover:text-fg hover:underline"
-              >
-                Owner sign-in with a password
-              </button>
-            )}
-          </div>
-        )}
-
-        {passwordFormVisible && (
-        <form
-          onSubmit={submit}
-          className="space-y-3.5 rounded-xl border border-border bg-surface p-5 shadow-sm"
-        >
+      {passwordFormVisible && (
+        <form onSubmit={submit} className={`space-y-4 ${AUTH_CARD}`}>
           <div className="space-y-1.5">
             <Label htmlFor="login-email">Email address or username</Label>
-            <Input
-              id="login-email"
-              type="text"
-              value={email}
-              autoComplete="username webauthn"
-              required
-              onChange={(event) => setEmail(event.target.value)}
-              className="h-9"
-            />
+            <div className="relative">
+              <UserRound className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden />
+              <Input
+                id="login-email"
+                type="text"
+                value={email}
+                autoComplete="username webauthn"
+                required
+                onChange={(event) => setEmail(event.target.value)}
+                className="h-10 pl-9"
+              />
+            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -330,44 +313,43 @@ export function LoginForm({
                 Forgot password?
               </Link>
             </div>
-            <Input
-              id="login-password"
-              type="password"
-              value={password}
-              autoComplete="current-password"
-              required
-              onChange={(event) => setPassword(event.target.value)}
-              className="h-9"
-            />
+            <div className="relative">
+              <Lock className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden />
+              <Input
+                id="login-password"
+                type={reveal ? "text" : "password"}
+                value={password}
+                autoComplete="current-password"
+                required
+                onChange={(event) => setPassword(event.target.value)}
+                className="h-10 pl-9 pr-10"
+              />
+              {/* (named without the word "password", so it is not confused with the field when found by its label) */}
+              <button
+                type="button"
+                onClick={() => setReveal((on) => !on)}
+                aria-label={reveal ? "Hide characters" : "Show characters"}
+                aria-pressed={reveal}
+                className="absolute right-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-fg-subtle transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {reveal ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+              </button>
+            </div>
           </div>
 
           <label className="flex items-center gap-2 text-sm text-fg">
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={(event) => setRemember(event.target.checked)}
-              className="size-4 accent-[var(--accent)]"
-            />
+            <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="size-4 accent-[var(--accent)]" />
             Keep me signed in
           </label>
 
           {error && (
-            <p
-              role="alert"
-              className="flex items-center gap-1.5 rounded-md bg-danger-subtle px-2.5 py-2 text-xs text-danger"
-            >
+            <p role="alert" className="flex items-center gap-1.5 rounded-md bg-danger-subtle px-2.5 py-2 text-xs text-danger">
               <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
               {error}
             </p>
           )}
 
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            className="w-full"
-            disabled={isSubmitting || !email || !password}
-          >
+          <Button type="submit" variant="primary" size="lg" className="w-full" disabled={isSubmitting || !email || !password}>
             {isSubmitting && <Loader2 className="animate-spin" />}
             {checking ? "Running a quick security check…" : "Sign in"}
           </Button>
@@ -386,10 +368,9 @@ export function LoginForm({
             </>
           )}
         </form>
-        )}
+      )}
 
-        {/* Seeded credentials, shown only while running against local fixtures. */}
-      </div>
-    </main>
+      <p className="mt-5 text-center text-xs text-fg-subtle">New here? Accounts are made from an invite link. Ask an administrator to invite you.</p>
+    </AuthLayout>
   );
 }

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authService } from "@/services";
 import { isApiError } from "@/services/http";
+import { AUTH_CARD } from "./auth-layout";
 import { AuthShell } from "./auth-shell";
 
 /** Mirrors the server's minimum, so the problem shows before submitting. */
@@ -45,7 +46,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
   if (isDone) {
     return (
       <AuthShell title="Password changed">
-        <div className="space-y-3 rounded-xl border border-border bg-surface p-5 text-center shadow-sm">
+        <div className={`space-y-3 text-center ${AUTH_CARD}`}>
           <CheckCircle2 className="mx-auto size-8 text-accent" aria-hidden />
           <p className="text-sm text-fg">
             Your password is changed, and you were signed out everywhere. Sign in with the new one.
@@ -62,7 +63,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     <AuthShell title="Choose a new password">
       <form
         onSubmit={submit}
-        className="space-y-3.5 rounded-xl border border-border bg-surface p-5 shadow-sm"
+        className={`space-y-4 ${AUTH_CARD}`}
       >
         <div className="space-y-1.5">
           <Label htmlFor="reset-password">New password</Label>

@@ -2,13 +2,14 @@
 
 import { AlertTriangle, Fingerprint, Loader2, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
-import { AppLogo } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { reloadAs } from "@/lib/navigation";
 import { usePasskeysSupported } from "@/hooks/usePasskeysSupported";
 import { createPasskey, getPasskey, PasskeyCancelled } from "@/lib/passkeys";
 import { authService, type TwoFactorSetup } from "@/services/authService";
 import { isApiError } from "@/services/http";
+import { AUTH_CARD, AuthLayout } from "./auth-layout";
+import { AuthHeading } from "./auth-shell";
 import { CodeField, RecoveryCodes, SecretPanel } from "./two-factor-parts";
 
 export interface SecondStep {
@@ -135,15 +136,12 @@ export function TwoFactorStep({ step: initial, next, onBack }: { step: SecondSte
       : "Set up two-factor authentication";
 
   return (
-    <main className="flex min-h-[100dvh] items-center justify-center bg-canvas px-4 py-10">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center text-center">
-          <span className="mb-3 grid size-11 place-items-center rounded-xl bg-accent text-accent-fg shadow-sm">
-            <AppLogo className="size-6" />
-          </span>
-          <h1 className="text-xl font-semibold tracking-tight text-fg">{heading}</h1>
-          {!recoveryCodes && (
-            <p className="mt-1 text-sm text-fg-muted">
+    <AuthLayout>
+        <AuthHeading
+          title={heading}
+          subtitle={
+            recoveryCodes ? undefined : (
+              <>
               {verifying
                 ? hasPasskey && !hasApp
                   ? "Use your passkey to finish signing in."
@@ -155,11 +153,12 @@ export function TwoFactorStep({ step: initial, next, onBack }: { step: SecondSte
                   : passkeyChosen
                     ? "Your device will ask for a fingerprint, face or PIN."
                     : "Your workspace requires it. Add Helix to an authenticator app, then enter the code it shows."}
-            </p>
-          )}
-        </div>
+            </>
+            )
+          }
+        />
 
-        <div className="rounded-xl border border-border bg-surface p-5 shadow-sm">
+        <div className={AUTH_CARD}>
           {recoveryCodes ? (
             <RecoveryCodes codes={recoveryCodes} doneLabel="Continue to Helix" onDone={() => reloadAs(next)} />
           ) : (
@@ -271,7 +270,6 @@ export function TwoFactorStep({ step: initial, next, onBack }: { step: SecondSte
             {expired ? "Back to sign in" : "Use a different account"}
           </Button>
         )}
-      </div>
-    </main>
+    </AuthLayout>
   );
 }

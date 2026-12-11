@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { AuthLayout } from "./auth-layout";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { inviteService } from "@/services";
@@ -62,8 +63,8 @@ export function JoinWorkspace({ token }: { token: string }) {
   };
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-canvas px-4 py-10">
-      <div className="w-full max-w-md rounded-xl border border-border bg-surface shadow-sm">
+    <AuthLayout wide>
+      <div className="w-full overflow-hidden rounded-2xl border border-border bg-surface shadow-lg shadow-black/5">
         {isPending ? (
           <div className="flex items-center gap-2 px-6 py-10 text-sm text-fg-muted">
             <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -108,6 +109,7 @@ export function JoinWorkspace({ token }: { token: string }) {
                 <Label htmlFor="join-name">Full name</Label>
                 <Input
                   id="join-name"
+                  className="h-10"
                   autoFocus
                   autoComplete="name"
                   value={fullName}
@@ -119,6 +121,7 @@ export function JoinWorkspace({ token }: { token: string }) {
                 <Label htmlFor="join-email">Email</Label>
                 <Input
                   id="join-email"
+                  className="h-10"
                   type="email"
                   autoComplete="email"
                   value={email}
@@ -130,6 +133,7 @@ export function JoinWorkspace({ token }: { token: string }) {
                 <Label htmlFor="join-password">Password</Label>
                 <Input
                   id="join-password"
+                  className="h-10"
                   type="password"
                   autoComplete="new-password"
                   value={password}
@@ -155,7 +159,7 @@ export function JoinWorkspace({ token }: { token: string }) {
             </div>
 
             <footer className="border-t border-border px-6 py-4">
-              <Button type="submit" variant="primary" size="sm" className="w-full" disabled={!canSubmit}>
+              <Button type="submit" variant="primary" size="lg" className="w-full" disabled={!canSubmit}>
                 {isJoining && <Loader2 className="animate-spin" />}
                 Join {invite.workspaceName}
               </Button>
@@ -163,6 +167,6 @@ export function JoinWorkspace({ token }: { token: string }) {
           </form>
         )}
       </div>
-    </main>
+    </AuthLayout>
   );
 }
