@@ -191,3 +191,49 @@ jobs:
           name: helix-android-debug
           path: mobile/android/app/build/outputs/apk/debug/*.apk
           retention-days: 7
+
+  # The desktop app (desktop/, Electron) for Linux, Windows and macOS: unsigned installers, kept as downloads on every run.
+  # Built for HELIX_URL when you set that repository variable, else a placeholder address. For an installer pointing at your
+  # own server by hand, use the "Desktop apps" workflow. Signing needs your certificates (desktop/README.md).
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux, args: "--linux AppImage deb" }
+          - { os: windows-latest, name: windows, args: "--win nsis" }
+          - { os: macos-latest, name: macos, args: "--mac dmg zip" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      HELIX_URL: ${{ vars.HELIX_URL || 'https://chat.example.com' }}
+      HELIX_APP_ID: ${{ vars.HELIX_APP_ID }}
+      HELIX_MAINTAINER_EMAIL: ${{ vars.HELIX_MAINTAINER_EMAIL }}
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - name: Bake in the server address
+        working-directory: desktop
+        shell: bash
+        run: |
+          node -e "require('fs').writeFileSync('app-config.json', JSON.stringify({ url: process.env.HELIX_URL }))"
+      - name: Build the installer
+        working-directory: desktop
+        run: npx electron-builder --config electron-builder.config.cjs ${{ matrix.args }} --publish never
+      - uses: actions/upload-artifact@v5
+        with:
+          name: helix-desktop-${{ matrix.name }}
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+          retention-days: 7
+          if-no-files-found: error

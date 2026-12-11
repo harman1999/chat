@@ -3,17 +3,13 @@ name: Desktop apps
 # Builds the desktop app (desktop/, Electron) for Linux, Windows and macOS on GitHub's own machines and keeps the
 # installers as downloadable build artifacts. They are UNSIGNED: Windows shows a SmartScreen warning and macOS needs
 # right-click > Open until you add signing certificates (desktop/README.md). Run it by hand from the Actions tab
-# (Run workflow), choosing the address of your server; it also runs when desktop/ changes.
+# (Run workflow), choosing the address of your server. The main CI workflow also builds these for every push.
 on:
   workflow_dispatch:
     inputs:
       url:
         description: "Address of your Helix server (https); when empty, the repository variable HELIX_URL is used"
         required: false
-  push:
-    paths:
-      - "desktop/**"
-      - ".github/workflows/desktop.yml"
 
 permissions:
   contents: read
