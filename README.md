@@ -1627,6 +1627,11 @@ Administration → System → **Workflows**: "when this happens in a channel, do
   cannot repeat, and a value is one line of plain text (up to 500 characters). Values are **encrypted in the database**, never given back (the list shows
   `(hidden)`), and kept out of history, errors and the log of changes. Leaving a value as shown keeps it, but only at the same place, with the same name and
   while the address still goes to the **same host**; point the step at another site and the value has to be typed again, so a saved login cannot be sent somewhere else.
+- **Using the service's answer.** Steps after an outside step can use `{{reply}}` (what the service answered, as text) and `{{reply.field}}` (a field of a JSON
+  answer; dots go deeper and a number picks from a list: `{{reply.items.0.title}}`). It is the answer of the **latest** outside step before it, in the same run and the
+  same list of steps (using it with no earlier outside step is refused when saved). Each value is one line of at most 500 characters, an `@` in it is made
+  inert so a service cannot notify people as the workflow's maker, nothing inside it is filled in again, a missing field or a non-JSON answer gives nothing, and a
+  message that comes out empty fails that step with words. Answers up to 64 KB are read; a larger one fails the step. Answers are not kept in the history.
 - **Who does it:** the person who saved the workflow. Steps can only reach channels that person is in (checked when saving, and again each time it runs), the channels must be public or private channels (not direct messages), and a card's column must be on that channel's board. If that person is deactivated or has left a channel, the run is recorded as failed, with the reason, and nothing after the failing step is done.
 - **Safety:** what a workflow posts or adds never starts another workflow, so there are no loops. One workflow runs at most 30 times a minute; after that runs are skipped (once noted in its history). Posted messages go through the same checks as any message, including data-loss rules and archived channels.
 - **Changing one:** **Edit** on a workflow loads it into the form (the trigger can become a different kind, steps can be added and removed);
@@ -1647,7 +1652,7 @@ Administration → System → **Workflows**: "when this happens in a channel, do
 | `POST /api/v1/admin/workflows` `{name, trigger, conditions?, actions, branches?: [{conditions, actions}], elseActions?, enabled?}` (an action may be `{type: "call_url", url, text}`; `GET` hides its `url`) | Make one (triggers `message_keyword` / `card_moved` / `member_joined` / `reaction_added` / `schedule` / `webhook` — a webhook answers with its one-time `webhookUrl`; conditions `text_contains` / `text_excludes` / `person_is` / `person_is_not`, actions `post_message` / `create_card`) |
 | `GET` / `PATCH` / `DELETE /api/v1/admin/workflows/{id}` | Its run history; change any of `name`, `enabled`, `trigger`, `conditions`, `actions`, `elseActions` (each replaced whole); delete. `POST /api/v1/admin/workflows/{id}/webhook` makes a new address for a webhook one |
 
-Not included: "and"/"or" mixed inside one condition list (use branches for "or"), conditions beyond text and person, schedules more often than every 5 minutes, outside calls that need to log in first (a fixed header is supported, fetching a token by calling another service is not), and reading the service's reply.
+Not included: "and"/"or" mixed inside one condition list (use branches for "or"), conditions beyond text and person, schedules more often than every 5 minutes, and outside calls that need to log in first (a fixed header is supported; fetching a token by calling another service is not).
 
 ## Calls, huddles and screen sharing
 

@@ -189,10 +189,12 @@ export function conditionsHold(conditions: Condition[], event: WorkflowEvent): b
 const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1)}…` : value);
 
 /**
- * Fills {{user}}, {{channel}}, {{text}}, {{card}}, {{column}}, {{emoji}} and {{date}} in `template`. Values are taken as plain
- * text (never filled in again), so what someone typed in a message cannot add more placeholders.
+ * Fills {{user}}, {{channel}}, {{text}}, {{card}}, {{column}}, {{emoji}} and {{date}} in `template`, and, after a step that sent to a web
+ * address outside, {{reply}} (what the service answered) and {{reply.some.field}} (a field of a JSON answer; numbers pick from lists:
+ * {{reply.items.0.name}}). Values are taken as plain text (never filled in again), so what someone typed in a message, or what a
+ * service answered, cannot add more placeholders.
  */
-export function render(template: string, event: WorkflowEvent): string {
+export function render(template: string, event: WorkflowEvent, reply?: Reply): string {
   const values: Record<string, string> = {
     user: event.userName,
     channel: event.channelName,
@@ -202,7 +204,27 @@ export function render(template: string, event: WorkflowEvent): string {
     emoji: event.kind === "reaction" ? event.emoji : "",
     date: event.kind === "schedule" || event.kind === "webhook" ? event.date : "",
   };
-  return template.replace(/\{\{\s*(user|channel|text|card|column|emoji|date)\s*\}\}/g, (_whole, name: string) => values[name]);
+  // One pass over the template, so no value (a message's text, an answer) is ever looked at for placeholders again.
+  return template.replace(PLACEHOLDER, (_whole, name: string, dotted: string | undefined) => (name.startsWith("reply") ? replyValue(reply, dotted) : values[name]));
+}
+
+/** What a step that sent outside got back: the text, and the JSON when it was JSON. */
+export interface Reply { text: string; json?: unknown }
+const PLACEHOLDER = /\{\{\s*(user|channel|text|card|column|emoji|date|reply((?:\.[A-Za-z0-9_-]+)*))\s*\}\}/g;
+export const usesReply = (template: string) => /\{\{\s*reply[\s.}]/.test(template);
+const REPLY_MAX = 500;
+/** An answer's text as a value: one line, short, and with @ made inert (an outside service must not be able to ping people as the workflow's maker). */
+const replyText = (value: string) => clip(value.replace(/\s+/g, " ").trim(), REPLY_MAX).replace(/@/g, "@\u200b");
+function replyValue(reply: Reply | undefined, dotted: string | undefined): string {
+  if (!reply) return "";
+  if (!dotted) return replyText(reply.text);
+  let at: unknown = reply.json;
+  for (const key of dotted.slice(1).split(".")) {
+    if (at === null || typeof at !== "object" || !Object.hasOwn(at, key)) return "";
+    at = (at as Record<string, unknown>)[key];
+  }
+  if (at === null || at === undefined) return "";
+  return replyText(typeof at === "string" ? at : JSON.stringify(at));
 }
 
 /* ------------------------------------------------------------------ schedules */

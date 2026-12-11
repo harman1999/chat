@@ -1,7 +1,7 @@
 import { query, queryOne } from "../db/client";
 import { channelsRepo } from "../repo/channels";
 import { assertSafeUrl, OutboundError } from "./outbound";
-import { hasChannel, hasStepChannel, headerNameProblem, HIDDEN_VALUE, isHiddenUrl, MAX_ACTIONS, MAX_BRANCHES, MAX_CONDITIONS, MINUTE_INTERVALS, validTime, validTimeZone, type Action, type Branch, type Condition, type Trigger } from "./workflows";
+import { hasChannel, hasStepChannel, headerNameProblem, HIDDEN_VALUE, isHiddenUrl, usesReply, MAX_ACTIONS, MAX_BRANCHES, MAX_CONDITIONS, MINUTE_INTERVALS, validTime, validTimeZone, type Action, type Branch, type Condition, type Trigger } from "./workflows";
 
 /**
  * What is wrong with a workflow, in words for an administrator, or null. Every channel it names must be a
@@ -69,8 +69,11 @@ export async function workflowProblem(workspaceId: string, userId: string, trigg
   }
   const stepLists: [Action[], string][] = [[actions, "Step"], [elseActions, "Otherwise, step"], ...branches.map((branch, i): [Action[], string] => [branch.actions, `Otherwise if ${i + 1}, step`])];
   for (const [list, prefix] of stepLists) {
+    let answered = false; // an earlier step in this list sent outside, so there is an answer to use
     for (const [index, action] of list.entries()) {
       const label = `${prefix} ${index + 1}`;
+      if (usesReply(action.type === "create_card" ? action.title : action.text) && !answered) return `${label}: {{reply}} only works after an earlier step that sends to a web address outside (it is the answer of the latest one).`;
+      if (action.type === "call_url") answered = true;
       if (!hasStepChannel(action)) {
         // An address outside. One still hidden here means it was not carried over: it has to be typed again.
         if (isHiddenUrl(action.url)) return `${label}: type the web address again (it is not shown once saved).`;

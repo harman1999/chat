@@ -11,7 +11,7 @@ async function until<T>(check: () => Promise<T | false | undefined>, what: strin
   while (Date.now() < end) {
     const found = await check();
     if (found) return found;
-    await sleep(150);
+    await sleep(300);
   }
   throw new Error(`timed out waiting for ${what}`);
 }
@@ -585,6 +585,7 @@ describe("workflows", () => {
     let service: Server;
     let base = "";
     let status = 200;
+    const answers: Record<string, string> = {}; // what the stand-in answers, by path
     const received: { sent: IncomingMessage["headers"]; path: string; raw: string; body: { text?: string; content?: string; workflow?: string }; workflowHeader: string | undefined; agent: string | undefined; timestamp: string | undefined; signature: string | undefined }[] = [];
     beforeAll(async () => {
       service = createServer((request: IncomingMessage, response) => {
@@ -594,7 +595,7 @@ describe("workflows", () => {
           received.push({ sent: request.headers, path: request.url ?? "", raw: Buffer.concat(chunks).toString(), body: JSON.parse(Buffer.concat(chunks).toString() || "{}"), timestamp: request.headers["x-helix-timestamp"] as string | undefined, signature: request.headers["x-helix-signature"] as string | undefined, workflowHeader: request.headers["x-helix-workflow"] as string | undefined, agent: request.headers["user-agent"] });
           if (status === 302) response.writeHead(302, { location: "http://127.0.0.1:1/elsewhere" });
           else response.writeHead(status);
-          response.end("ok");
+          response.end(answers[request.url ?? ""] ?? "ok");
         });
       });
       await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
@@ -681,6 +682,59 @@ describe("workflows", () => {
       expect((await make({ trigger: keyword, actions: [{ type: "call_url", url: `${base}/x`, text: "" }] })).status).toBe(400);
       // works as an otherwise step, too
       expect((await make({ trigger: keyword, conditions: [{ type: "text_contains", value: "x" }], actions: [call("yes")], elseActions: [call("no")] })).status).toBe(201);
+    });
+
+    it("lets later steps use what the service answered: {{reply}} and {{reply.field}}, latest answer, inert and short", async () => {
+      status = 200;
+      answers["/one"] = JSON.stringify({ title: "Buy milk", items: [{ name: "first" }, { name: "second" }], note: `hello @${member.name} {{user}}` });
+      answers["/two"] = "plain words from two";
+      const outside = (path: string, text: string) => ({ type: "call_url", url: `${base}${path}`, text });
+      const post = (text: string) => ({ type: "post_message", channelId: side, text });
+      const wf = await make({
+        trigger: { type: "message_keyword", channelId: channel, keyword: "replyping" },
+        actions: [outside("/one", "ask"), post("R1 {{reply.title}} / {{reply.items.1.name}} / {{reply.nothing}}|"), post("R2 {{reply.note}}"), outside("/two", "relay {{reply.title}}"), post("R3 {{reply}} {{reply.title}}|")],
+      });
+      expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+      const before = received.length;
+      await memberClient.post(`/channels/${channel}/messages`, { body: "replyping {{reply}} now" });
+      await until(async () => (await bodies(side)).some((text) => text.startsWith("R3")), "the steps after the answers");
+      const said = await bodies(side);
+      expect(said).toContain("R1 Buy milk / second / |"); // a field, a place in a list, and an empty one
+      expect(said.find((text) => text.startsWith("R2"))!.replace(/\u200b/g, "")).toBe(`R2 hello @${member.name} {{user}}`); // placeholders in an answer are not filled
+      expect(said.find((text) => text.startsWith("R2"))).not.toContain(`@${member.name}`); // and the @ cannot ping anyone
+      expect(said).toContain("R3 plain words from two |"); // the latest answer (not the first), and a field of non-JSON is empty
+      expect(received.slice(before).map((r) => r.body.text)).toEqual(["ask", "relay Buy milk"]); // an answer can go to another service
+      expect((await runs(wf.data.id))[0].status).toBe("ok");
+    });
+
+    it("checks where {{reply}} may be used, and fails a step whose answer leaves it empty", async () => {
+      const keyword = { type: "message_keyword", channelId: channel, keyword: "replycheck" };
+      const post = (text: string) => ({ type: "post_message", channelId: side, text });
+      const outside = (text = "x") => ({ type: "call_url", url: `${base}/three`, text });
+      expect((await make({ trigger: keyword, actions: [post("{{reply}}")] })).status).toBe(422); // nothing answered yet
+      expect((await make({ trigger: keyword, actions: [outside("{{reply}}")] })).status).toBe(422); // not its own answer
+      expect((await make({ trigger: keyword, actions: [post("{{reply.a}}"), outside()] })).status).toBe(422); // before, not after
+      expect((await make({ trigger: keyword, conditions: [{ type: "text_contains", value: "x" }], actions: [outside(), post("{{reply}}")], elseActions: [post("{{reply}}")] })).status).toBe(422); // each list on its own
+      expect((await make({ trigger: keyword, conditions: [{ type: "text_contains", value: "x" }], actions: [post("a")], branches: [{ conditions: [{ type: "text_contains", value: "y" }], actions: [post("{{reply}}")] }] })).status).toBe(422);
+      expect((await make({ trigger: keyword, actions: [outside(), { type: "create_card", channelId: channel, columnId: "x", title: "{{reply}}" }] })).status).not.toBe(201); // (the column is checked too; but the answer is fine in a card title)
+      expect((await make({ trigger: keyword, actions: [outside(), post("ok {{reply}}")] })).status).toBe(201);
+
+      // an answer that is not JSON gives nothing for a field; a message with only that comes out empty and fails with words
+      status = 200;
+      answers["/three"] = "not json at all";
+      const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "replyempty" }, actions: [outside(), post("{{reply.title}}")] });
+      await memberClient.post(`/channels/${channel}/messages`, { body: "replyempty now" });
+      await until(async () => (await runs(wf.data.id)).length === 1, "the history");
+      expect((await runs(wf.data.id))[0]).toMatchObject({ status: "failed", detail: expect.stringContaining("Step 2: the message came out empty.") });
+
+      // a very large answer fails the step, without the address
+      answers["/three"] = "x".repeat(70 * 1024);
+      await memberClient.post(`/channels/${channel}/messages`, { body: "replyempty again" });
+      await until(async () => (await runs(wf.data.id)).length === 2, "the second run");
+      const failed = (await runs(wf.data.id))[0];
+      expect(failed.status).toBe("failed");
+      expect(failed.detail).toContain("Step 1");
+      expect(failed.detail).not.toContain(base);
     });
 
     it("sends login headers, keeps their values encrypted and hidden, and never carries them to another host", async () => {

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { query, queryOne } from "../db/client";
 import { announceBoardChange } from "./board-notify";
 import { postMessage } from "./post-message";
-import { chooseSteps, dayIn, matches, MAX_RUNS_PER_MINUTE, openHeaders, render, type Action, type Branch, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
+import { chooseSteps, dayIn, matches, MAX_RUNS_PER_MINUTE, openHeaders, render, type Action, type Reply, type Branch, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
 import { decryptSecret, hashSecret, signPayload } from "./secrets";
 import { safeFetch } from "./outbound";
 import { boardsRepo } from "../repo/boards";
@@ -24,8 +24,8 @@ async function record(workflowId: string, status: "ok" | "failed" | "skipped", d
  * Sends the step's text, as JSON, to an address outside. Only ever through `safeFetch` (public addresses only, checked at the moment
  * of connecting; no redirects; a short wait; a small answer), and the address itself is never put in a message or an error.
  */
-async function callUrl(workflow: Row, action: Extract<Action, { type: "call_url" }>, event: WorkflowEvent, where: string): Promise<void> {
-  const text = render(action.text, event).trim();
+async function callUrl(workflow: Row, action: Extract<Action, { type: "call_url" }>, event: WorkflowEvent, where: string, earlier?: Reply): Promise<Reply> {
+  const text = render(action.text, event, earlier).trim();
   if (!text) throw new Error(`${where}: the message came out empty.`);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8_000);
@@ -46,9 +46,18 @@ async function callUrl(workflow: Row, action: Extract<Action, { type: "call_url"
       },
       body,
       signal: controller.signal,
-      maxBytes: 16 * 1024,
+      maxBytes: 64 * 1024,
     });
     if (response.status < 200 || response.status >= 300) throw new Error(`${where}: the service answered ${response.status}.`);
+    // What it answered, for the steps after this one ({{reply}}); read only as text, and as JSON when it parses.
+    const answer = await response.text();
+    let json: unknown;
+    try {
+      json = answer.trim() ? JSON.parse(answer) : undefined;
+    } catch {
+      json = undefined;
+    }
+    return { text: answer, json };
   } catch (error) {
     if (error instanceof Error && error.message.startsWith(where)) throw error;
     const reason = error instanceof Error && error.name === "AbortError" ? "it did not answer in time" : error instanceof Error ? error.message.replace(/https?:\/\/\S+/g, "the address") : "it failed";
@@ -70,21 +79,22 @@ async function perform(workflow: Row, event: WorkflowEvent, steps: Action[]): Pr
   // (A schedule or a webhook listens to no channel.)
   if (event.channelId && !(await channelsRepo.isMember(event.channelId, creatorId))) throw new Error(`${creator.displayName} is not in that channel: the one this workflow listens to.`);
 
+  let reply: Reply | undefined; // what the latest outside step answered, for the steps after it
   for (const [index, action] of steps.entries()) {
     const where = `Step ${index + 1}`;
     if (action.type === "call_url") {
-      await callUrl(workflow, action, event, where);
+      reply = await callUrl(workflow, action, event, where, reply);
       continue;
     }
     if (!(await channelsRepo.isMember(action.channelId, creatorId))) throw new Error(`${where}: ${creator.displayName} is not in that channel.`);
     if (action.type === "post_message") {
-      const text = render(action.text, event).trim();
+      const text = render(action.text, event, reply).trim();
       if (!text) throw new Error(`${where}: the message came out empty.`);
       const posted = await postMessage({ user: creator, workspaceId: event.workspaceId, channelId: action.channelId, text, viaWorkflow: true });
       if (!posted.ok) throw new Error(`${where}: ${posted.message}`);
     } else {
       if (await channelsRepo.isArchived(action.channelId)) throw new Error(`${where}: that channel is archived.`);
-      const title = render(action.title, event).trim().slice(0, 200);
+      const title = render(action.title, event, reply).trim().slice(0, 200);
       if (!title) throw new Error(`${where}: the card title came out empty.`);
       await boardsRepo.get(action.channelId);
       const added = await boardsRepo.addCard(action.channelId, action.columnId, creatorId, { title, description: `Added by the workflow “${workflow.name}”` });

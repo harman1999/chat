@@ -332,6 +332,7 @@ test.describe("schedule, webhook and otherwise", () => {
     await page.getByLabel("Step 1 web address").fill("http://127.0.0.1:9/path/secret");
     await page.getByLabel("Step 1 message").fill("hello {{text}}");
     const save = page.getByRole("button", { name: "Save workflow" });
+    await expect(page.getByText("Later steps can use what the service answers")).toBeVisible();
     await page.getByRole("button", { name: "Add a login header" }).click();
     await expect(save).toBeDisabled(); // a header needs a name and a value
     await page.getByLabel("Step 1 header 1 name").fill("Authorization");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseSteps, conditionsHold, dayIn, headerNameProblem, hideUrls, eventText, matches, nextRun, render, validTime, validTimeZone, type WorkflowEvent } from "../../server/lib/workflows";
+import { chooseSteps, conditionsHold, dayIn, headerNameProblem, hideUrls, usesReply, eventText, matches, nextRun, render, validTime, validTimeZone, type WorkflowEvent } from "../../server/lib/workflows";
 
 const message = (text: string, channelId = "c1", userId = "u1"): WorkflowEvent => ({ kind: "message", workspaceId: "w", channelId, channelName: "ops", text, userName: "Ada", userId });
 const moved = (columnId = "col1", channelId = "c1"): WorkflowEvent => ({ kind: "card_moved", workspaceId: "w", channelId, channelName: "ops", columnId, columnName: "Done", cardTitle: "Ship it", userName: "Ada", userId: "u1" });
@@ -229,6 +229,39 @@ describe("login headers on an outside step", () => {
     const [step] = hideUrls([{ type: "call_url", url: "https://h.example/secret", text: "t", headers: [{ name: "Authorization", value: "sealed-or-not" }] }]);
     expect(JSON.stringify(step)).not.toContain("sealed-or-not");
     expect(step).toMatchObject({ url: "https://h.example/(hidden)", headers: [{ name: "Authorization", value: "(hidden)" }] });
+  });
+});
+
+describe("using what a service answered ({{reply}})", () => {
+  const event = message("hi {{reply}} there"); // a message whose own text tries to add a placeholder
+  const json = { text: '{"id": 7, "title": "Buy milk", "tags": ["a", "b"], "owner": {"name": "Sam"}, "nothing": null, "n": 3.5, "ok": true}', json: { id: 7, title: "Buy milk", tags: ["a", "b"], owner: { name: "Sam" }, nothing: null, n: 3.5, ok: true } };
+
+  it("fills the whole answer, or a field of a JSON one by its path", () => {
+    expect(render("got: {{reply}}", event, { text: "pong" })).toBe("got: pong");
+    expect(render("{{reply.title}} #{{reply.id}} by {{reply.owner.name}} ({{ reply.tags.1 }}) {{reply.n}} {{reply.ok}}", event, json)).toBe("Buy milk #7 by Sam (b) 3.5 true");
+    expect(render("{{reply.owner}}", event, json)).toBe('{"name":"Sam"}'); // an object comes as JSON text
+  });
+
+  it("is empty when there is no answer, or no such field, or the answer is not JSON", () => {
+    expect(render("[{{reply}}]", event)).toBe("[]");
+    expect(render("[{{reply.missing}}][{{reply.nothing}}][{{reply.owner.nope.deeper}}][{{reply.tags.9}}][{{reply.title.deeper}}]", event, json)).toBe("[][][][][]");
+    expect(render("[{{reply.title}}]", event, { text: "plain words" })).toBe("[]");
+    expect(render("[{{reply.__proto__}}][{{reply.constructor}}][{{reply.toString}}]", event, json)).toBe("[][][]"); // only the answer's own fields
+  });
+
+  it("keeps an answer to one short line, and cannot ping anyone or add placeholders", () => {
+    expect(render("{{reply}}", event, { text: "line one\n\n  line   two" })).toBe("line one line two");
+    expect(render("{{reply}}", event, { text: "x".repeat(900) })).toHaveLength(500);
+    const pinged = render("{{reply}}", event, { text: "ask @alice and @bob" });
+    expect(pinged).not.toMatch(/@[a-z]/); // no "@name" a mention could be read from
+    expect(pinged.replace(/\u200b/g, "")).toBe("ask @alice and @bob"); // and nothing else changed
+    expect(render("{{reply}}", event, { text: "{{user}} and {{text}}" })).toBe("{{user}} and {{text}}"); // not filled in again
+    expect(render("{{text}}", message("{{reply}}"), { text: "secret answer" })).toBe("{{reply}}"); // nor can a message reach the answer
+  });
+
+  it("knows which text uses the answer", () => {
+    for (const t of ["{{reply}}", "a {{ reply }} b", "{{reply.x}}", "{{reply.a.0}}"]) expect(usesReply(t), t).toBe(true);
+    for (const t of ["{{text}}", "reply", "{{replyx}}", "{{user}}"]) expect(usesReply(t), t).toBe(false);
   });
 });
 

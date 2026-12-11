@@ -89,6 +89,9 @@ function StepsEditor({ label, prefix, steps, setSteps, min, channels }: { label:
                   For a service that wants a login, add a header such as Authorization with the value Bearer … . Its value is kept encrypted and never shown again (leave it as shown to keep it; if you change the address to another site you must type it again).
                 </p>
                 <p className="text-xs text-fg-muted">
+                  Later steps can use what the service answers: {"{{reply}}"} for its text, or {"{{reply.name}}"} for a field of a JSON answer ({"{{reply.items.0.title}}"} picks from a list).
+                </p>
+                <p className="text-xs text-fg-muted">
                   Sent as JSON ({`{"text": …, "content": …}`}), which Slack, Discord and Teams accept. The address is the key to that service, so it is hidden once saved
                   (leave it as shown to keep it). Only public addresses work; what you send leaves this workspace. Calls are signed: you get a signing secret once, when you save.
                 </p>
