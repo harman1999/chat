@@ -24,7 +24,7 @@ export const inviteService = {
     maxUses: number | null;
     emails?: string[];
     /** A guest link: these public channels only, and access ends this many days after joining. */
-    guest?: { channelIds: string[]; privateChannelIds?: string[]; confirmPrivate?: boolean; accessDays: number };
+    guest?: { channelIds: string[]; privateChannelIds?: string[]; confirmPrivate?: boolean; accessDays: number; lockChannels?: boolean };
   }) {
     return request<InviteCreated>("/invites", { method: "POST", body: input });
   },

@@ -90,9 +90,10 @@ export const adminRepo = {
         passkey_only: boolean;
         email_unverified: boolean;
         access_expires_at: Date | null;
+        channel_limit: string[] | null;
       }
     >(
-      `SELECT ${USER_COLUMNS}, u.account_status, u.role_id, u.last_sign_in_at, u.passkey_only, u.access_expires_at,
+      `SELECT ${USER_COLUMNS}, u.account_status, u.role_id, u.last_sign_in_at, u.passkey_only, u.access_expires_at, u.channel_limit,
               (EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id)
                OR EXISTS (SELECT 1 FROM user_passkeys k WHERE k.user_id = u.id)) AS two_factor,
               u.created_at,
@@ -117,6 +118,7 @@ export const adminRepo = {
       passkeyOnly: row.passkey_only,
       emailUnverified: row.email_unverified,
       accessExpiresAt: row.access_expires_at?.toISOString() ?? null,
+      channelLimit: row.channel_limit,
     }));
   },
 

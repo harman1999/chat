@@ -46,7 +46,7 @@ async function owner() {
 
 export interface Person { id: string; email: string; password: string; name: string }
 const made: string[] = [];
-export async function makePerson(kind: "member" | "admin" = "member", channels?: string[]): Promise<Person> {
+export async function makePerson(kind: "member" | "admin" | "guest" = "member", channels?: string[]): Promise<Person> {
   const cookie = await owner();
   const roles = (await api("GET", "/admin/roles", { cookie })).data as { id: string; kind: string | null }[];
   const label = unique(kind);

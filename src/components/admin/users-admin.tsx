@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Ban, CalendarClock, Check, Fingerprint, KeyRound, LockOpen, MoreHorizontal, ShieldCheck, ShieldOff, UserPlus } from "lucide-react";
+import { Ban, CalendarClock, Check, Fingerprint, KeyRound, Lock as LockIcon, LockOpen, MoreHorizontal, ShieldCheck, ShieldOff, UserPlus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/common";
@@ -25,6 +25,7 @@ import { formatRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AccountStatus, AdminUser } from "@/types";
 import { AccessEndDialog } from "./access-end-dialog";
+import { ChannelLimitDialog } from "./channel-limit-dialog";
 import { AddMemberDialog } from "./add-member-dialog";
 import { AdminPage } from "./admin-page";
 import { DataTable, type Column } from "./data-table";
@@ -48,6 +49,7 @@ export function UsersAdmin() {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmOptions | null>(null);
   const [accessFor, setAccessFor] = useState<AdminUser | null>(null);
+  const [limitFor, setLimitFor] = useState<AdminUser | null>(null);
   const [revealed, setRevealed] = useState<TemporaryPassword | null>(null);
   const currentUserId = useCurrentUserId();
 
@@ -199,6 +201,9 @@ export function UsersAdmin() {
   const usersQuery = useQuery({ queryKey: ["admin-users"], queryFn: () => adminService.listUsers() });
   const rolesQuery = useQuery({ queryKey: ["admin-roles"], queryFn: () => adminService.listRoles() });
 
+  const guestRoleIds = useMemo(() => new Set((rolesQuery.data ?? []).filter((role) => role.kind === "guest").map((role) => role.id)), [rolesQuery.data]);
+  const isGuestRow = (row: AdminUser) => guestRoleIds.has(row.roleId);
+
   const roleName = useMemo(() => {
     const map = new Map(rolesQuery.data?.map((role) => [role.id, role.name]));
     return (id: string) => map.get(id) ?? "Member";
@@ -252,6 +257,11 @@ export function UsersAdmin() {
           {row.emailUnverified && (
             <Badge variant="warning" size="sm" title="The address was typed or changed by the person and has not been confirmed. Single sign-on and the directory will not link to this account.">
               Address unconfirmed
+            </Badge>
+          )}
+          {row.channelLimit && (
+            <Badge variant="accent-subtle" size="sm" title="Kept to a list of channels: nobody can add this guest to another one">
+              Limited to {row.channelLimit.length} channel{row.channelLimit.length === 1 ? "" : "s"}
             </Badge>
           )}
           {row.accessExpiresAt && (
@@ -362,6 +372,12 @@ export function UsersAdmin() {
               <CalendarClock />
               {row.accessExpiresAt ? "Change access end date…" : "Set an access end date…"}
             </DropdownMenuItem>
+            {isGuestRow(row) && (
+              <DropdownMenuItem disabled={row.id === currentUserId} onSelect={() => setLimitFor(row)}>
+                <LockIcon />
+                {row.channelLimit ? "Change channel limit…" : "Limit channels…"}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={() => askToSetPasskeyOnly(row)}>
               <Fingerprint />
               {row.passkeyOnly ? "Allow password again" : "Passkey only"}
@@ -408,6 +424,7 @@ export function UsersAdmin() {
       <AddMemberDialog open={isAddOpen} onOpenChange={setIsAddOpen} />
       <ConfirmDialog options={confirm} onClose={() => setConfirm(null)} />
       <AccessEndDialog person={accessFor} onClose={() => setAccessFor(null)} />
+      <ChannelLimitDialog person={limitFor} onClose={() => setLimitFor(null)} />
       <TemporaryPasswordDialog revealed={revealed} onClose={() => setRevealed(null)} />
 
       <DataTable

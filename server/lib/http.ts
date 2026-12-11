@@ -136,6 +136,10 @@ export function handler<A extends unknown[]>(
         logThrottled("database-busy-request", 30_000, () => `[db] no connection available while handling a request: ${error instanceof Error ? error.message : String(error)}`);
         return problem(503, "busy", "The server is busy. Please try again in a moment.", { "Retry-After": "2" });
       }
+      // The database refused to put a limited guest in a channel outside their list (migration 0052): whatever route it was, it is the same answer.
+      if (typeof error === "object" && error !== null && (error as { code?: unknown }).code === "HX403") {
+        return problem(403, "guest_channel_limit", "This guest is limited to certain channels and cannot be added to this one.");
+      }
       if (error instanceof UnauthorizedError) {
         return problem(401, "unauthorized", "Not signed in");
       }

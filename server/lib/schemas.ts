@@ -481,6 +481,8 @@ export const createInviteSchema = z.object({
       privateChannelIds: z.array(z.string().min(1).max(200)).max(10).default([]),
       /** Says the person making the link knows it lets an outsider into private conversations. */
       confirmPrivate: z.boolean().default(false),
+      /** Keep the guest to exactly these channels: nobody can add them to another (see migration 0052). */
+      lockChannels: z.boolean().default(false),
       accessDays: z.number().int().min(1).max(365),
     })
     .optional(),

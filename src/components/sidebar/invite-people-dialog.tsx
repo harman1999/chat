@@ -126,6 +126,8 @@ export function InvitePeopleDialog({
   // Private channels are offered separately, and only with an explicit "yes, an outsider may go in there".
   const [privateChannelIds, setPrivateChannelIds] = useState<string[]>([]);
   const [confirmPrivate, setConfirmPrivate] = useState(false);
+  // Keep the guest to exactly these channels, so nobody can add them to another later.
+  const [lockChannels, setLockChannels] = useState(false);
   const workspaceId = useWorkspaceStore((state) => state.workspaceId);
   // A guest link names public channels; those the inviter can see are offered.
   const { data: channels } = useQuery({
@@ -157,7 +159,7 @@ export function InvitePeopleDialog({
         expiresInDays,
         maxUses,
         emails,
-        ...(role === "guest" ? { guest: { channelIds: guestChannelIds, privateChannelIds, confirmPrivate: privateChannelIds.length > 0 && confirmPrivate, accessDays } } : {}),
+        ...(role === "guest" ? { guest: { channelIds: guestChannelIds, privateChannelIds, confirmPrivate: privateChannelIds.length > 0 && confirmPrivate, accessDays, lockChannels } } : {}),
       }),
     onSuccess: async (result) => {
       setUrl(result.url);
@@ -266,6 +268,10 @@ export function InvitePeopleDialog({
                   )}
                   <p className="text-2xs text-fg-subtle">They see only these channels and the people in them. Guest accounts must be allowed under Administration → System.</p>
                 </fieldset>
+                <label className="flex items-start gap-2 text-2xs text-fg">
+                  <input type="checkbox" className="mt-0.5" checked={lockChannels} onChange={(event) => setLockChannels(event.target.checked)} />
+                  <span>Keep them to these channels only: nobody, including members, can add them to another channel later.</span>
+                </label>
                 {privateChannels.length > 0 && (
                   <fieldset className="space-y-1 rounded-md border border-warning/40 bg-warning/5 p-2">
                     <legend className="px-1 text-xs font-medium text-fg">Private channels (optional)</legend>

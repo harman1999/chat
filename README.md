@@ -1308,7 +1308,17 @@ What makes a guest different is enforced by the server, not by what the screen s
   it is used the guest joins a private channel only if the maker is **still a member** of it (and still an active account), so someone
   who leaves the channel stops the link opening it, and a channel that was public when the link was made but is private now is never
   joined. The join page marks private channels, and the audit entry for the link says `PRIVATE: …`. Up to 10 private channels per link.
-- Not done: per-guest channel limits beyond membership.
+- **Keeping a guest to chosen channels (channel limits):** in **Administration → Users**, a guest's menu has **Limit channels…** (then **Change channel limit…**).
+  Tick the channels they may be in (public ones, and private ones you are in); from then on **nobody can add them to any other channel**: not an owner, not a
+  member of that channel, not a team, not a link. It is enforced in the database (migration `0052`, a check on every way into a channel), so no route, present or
+  future, can get around it; the answer is `403 guest_channel_limit`. Direct messages with people they can see are not channels of that kind and still work, and
+  an **empty list** keeps them to direct messages only. If they are already in channels that are not on the list, nothing changes until you confirm
+  (**Remove them from those channels and save**; the message names the public channels, and only counts private ones you are not in). The badge says
+  "Limited to N channels"; unticking the box lifts it. It applies **only to guests**, and goes when someone is given another role. You cannot limit yourself,
+  an Owner, or someone at your level or above. A **guest invite link** has the same thing as a box, "Keep them to these channels only": the guest is then limited
+  to exactly the channels they joined. Each change is in the audit log as `user.channel_limit_set`. API: `PUT /admin/users/{id}/channel-limit`
+  `{channelIds: [...] | null, removeOthers?}`.
+- Not done: a limit on how many channels a guest may be in (as a number), and setting a limit when you *Add person*.
 
 ### Link previews
 

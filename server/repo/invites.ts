@@ -53,16 +53,16 @@ export const invitesRepo = {
     expiresInDays: number;
     maxUses: number | null;
     /** Makes a guest link (the caller has already checked that guests are allowed). */
-    guest?: { channelIds: string[]; privateChannelIds?: string[]; accessDays: number };
+    guest?: { channelIds: string[]; privateChannelIds?: string[]; accessDays: number; lockChannels?: boolean };
   }): Promise<{ link: InviteLink; token: string }> {
     const id = `inv_${randomUUID()}`;
     const secret = generateSecret("inv");
     await query(
-      `INSERT INTO invite_links (id, workspace_id, token_hash, token_prefix, created_by, expires_at, max_uses, guest, channel_ids, access_days, private_channel_ids)
-       VALUES ($1,$2,$3,$4,$5, now() + ($6 || ' days')::interval, $7, $8, $9::text[], $10, $11::text[])`,
+      `INSERT INTO invite_links (id, workspace_id, token_hash, token_prefix, created_by, expires_at, max_uses, guest, channel_ids, access_days, private_channel_ids, lock_channels)
+       VALUES ($1,$2,$3,$4,$5, now() + ($6 || ' days')::interval, $7, $8, $9::text[], $10, $11::text[], $12)`,
       [
         id, input.workspaceId, secret.hash, secret.prefix, input.createdBy, input.expiresInDays, input.maxUses,
-        Boolean(input.guest), input.guest?.channelIds ?? [], input.guest?.accessDays ?? null, input.guest?.privateChannelIds ?? [],
+        Boolean(input.guest), input.guest?.channelIds ?? [], input.guest?.accessDays ?? null, input.guest?.privateChannelIds ?? [], Boolean(input.guest?.lockChannels),
       ],
     );
     const links = await invitesRepo.listActive(input.workspaceId);
@@ -191,11 +191,11 @@ export const invitesRepo = {
     | { ok: false; reason: InviteProblem }
     | { ok: false; reason: "account"; result: Exclude<CreateUserResult, { ok: true }> }
   > {
-    const claimed = await queryOne<{ id: string; workspace_id: string; guest: boolean; access_days: number | null; channel_ids: string[]; private_channel_ids: string[]; created_by: string }>(
+    const claimed = await queryOne<{ id: string; workspace_id: string; guest: boolean; access_days: number | null; channel_ids: string[]; private_channel_ids: string[]; created_by: string; lock_channels: boolean }>(
       `UPDATE invite_links SET use_count = use_count + 1
         WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
           AND (max_uses IS NULL OR use_count < max_uses)
-      RETURNING id, workspace_id, guest, access_days, channel_ids, private_channel_ids, created_by`,
+      RETURNING id, workspace_id, guest, access_days, channel_ids, private_channel_ids, created_by, lock_channels`,
       [hashSecret(input.token)],
     );
 
@@ -254,6 +254,15 @@ export const invitesRepo = {
     // A guest's access runs out a fixed time after they join (the count starts here, not when the link was made).
     if (claimed.guest && claimed.access_days) {
       await query(`UPDATE users SET access_expires_at = now() + ($2 || ' days')::interval WHERE id = $1`, [created.user.id, claimed.access_days]);
+    }
+    // A link that locks its guest keeps them to exactly the channels they just joined (never one more, whoever adds them later).
+    if (claimed.guest && claimed.lock_channels) {
+      await query(
+        `UPDATE users SET channel_limit = COALESCE((SELECT array_agg(cm.channel_id) FROM channel_members cm JOIN channels c ON c.id = cm.channel_id
+                                                      WHERE cm.user_id = users.id AND c.kind IN ('public','private')), '{}')
+          WHERE id = $1`,
+        [created.user.id],
+      );
     }
     return { ok: true, userId: created.user.id, workspaceId: claimed.workspace_id };
   },

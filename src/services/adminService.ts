@@ -336,6 +336,12 @@ export const adminService = {
     return request<void>(`/admin/users/${userId}/access-end`, { method: "PUT", body: { expiresAt } });
   },
 
+  /** Keeps a guest to exactly these channels (null: no limit; an empty list: direct messages only). `removeOthers` takes them out of the channels they are in that are not listed. */
+  async setChannelLimit(userId: ID, channelIds: string[] | null, removeOthers = false): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 300);
+    return request<void>(`/admin/users/${userId}/channel-limit`, { method: "PUT", body: { channelIds, removeOthers } });
+  },
+
   /** Turns off their two-factor sign-in (a lost phone) and ends their sessions. */
   async resetTwoFactor(userId: ID): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 300);

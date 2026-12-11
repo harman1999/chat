@@ -38,7 +38,7 @@ export const POST = handler(async (request: Request) => {
   }
 
   // A guest link: only while the workspace allows guests, and only for public channels of this workspace.
-  let guest: { channelIds: string[]; privateChannelIds: string[]; accessDays: number } | undefined;
+  let guest: { channelIds: string[]; privateChannelIds: string[]; accessDays: number; lockChannels: boolean } | undefined;
   if (body.guest) {
     if (!(await guestsAllowed(workspaceId))) {
       return problem(422, "guests_not_allowed", "Guest accounts are turned off. Turn them on under Administration → System first.");
@@ -61,7 +61,7 @@ export const POST = handler(async (request: Request) => {
       }
       privateChannelIds = mine.map((channel) => channel.id);
     }
-    guest = { channelIds: found.map((channel) => channel.id), privateChannelIds, accessDays: body.guest.accessDays };
+    guest = { channelIds: found.map((channel) => channel.id), privateChannelIds, accessDays: body.guest.accessDays, lockChannels: body.guest.lockChannels };
   }
 
   const { link, token } = await invitesRepo.create({
@@ -105,7 +105,7 @@ export const POST = handler(async (request: Request) => {
     action: "invite.link_created",
     category: "user",
     severity: "warning",
-    target: `${link.tokenPrefix}… · ${body.expiresInDays}d · ${body.maxUses ?? "unlimited"} uses · ${emailed.length} emailed${guest ? ` · GUEST ${guest.accessDays}d in ${link.channelNames.join(", ") || "no channels"}${link.privateChannelNames.length ? ` (PRIVATE: ${link.privateChannelNames.join(", ")})` : ""}` : ""}`,
+    target: `${link.tokenPrefix}… · ${body.expiresInDays}d · ${body.maxUses ?? "unlimited"} uses · ${emailed.length} emailed${guest ? ` · GUEST${guest.lockChannels ? " (kept to these channels)" : ""} ${guest.accessDays}d in ${link.channelNames.join(", ") || "no channels"}${link.privateChannelNames.length ? ` (PRIVATE: ${link.privateChannelNames.join(", ")})` : ""}` : ""}`,
     request,
   });
 

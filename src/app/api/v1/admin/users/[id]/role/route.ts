@@ -1,5 +1,5 @@
 import { handler, noContent, parseBody, problem } from "@server/lib/http";
-import { queryOne } from "@server/db/client";
+import { query, queryOne } from "@server/db/client";
 import { audit } from "@server/lib/audit";
 import { guestsAllowed, isGuestRole } from "@server/lib/guests";
 import { requirePermission } from "@server/lib/permissions";
@@ -43,6 +43,8 @@ export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id:
   if (!(await adminRepo.setUserRole(workspaceId, id, roleId))) {
     return problem(404, "not_found", "User not found");
   }
+  // A channel limit belongs to a guest: someone who stops being one is not kept to a list.
+  if (!(await isGuestRole(workspaceId, roleId))) await query(`UPDATE users SET channel_limit = NULL WHERE id = $1 AND workspace_id = $2`, [id, workspaceId]);
   await audit({
     actorId: user.id,
     action: "user.role_changed",

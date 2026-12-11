@@ -378,6 +378,8 @@ export interface AdminUser extends User {
   emailUnverified: boolean;
   /** When this account stops working by itself (a guest or contractor); null for open-ended access. */
   accessExpiresAt: string | null;
+  /** A guest kept to exactly these channels (ids); null when there is no limit. */
+  channelLimit: string[] | null;
 }
 
 export interface Permission {
