@@ -1748,6 +1748,15 @@ Status: Linux was built and run here; all three builds pass in CI (run #33, 2026
 
 A Capacitor shell in `mobile/` shows your server in an iOS and Android app. The configuration is generated from the server address by `mobile/config.mjs` (https only; the app may navigate only within your server; Android debugging and mixed content off) and tested in `tests/unit/mobile-config.test.ts`. Build steps and what you still need to supply (developer accounts, signing keys, store listings, push credentials) are in `mobile/README.md`. Nothing has been built or run on a device yet.
 
+### Two web processes on one machine (the systemd host)
+
+The web app runs on one CPU core per process, so on a two-core machine a second copy uses the other core. A load test (250 people opening the app at once, one process) kept the web process at about 99% of a core while the second core sat mostly idle. Both processes are on the same disk, so they share the files folder and **S3 and `MULTI_SERVER` are not needed**; everything else is in Postgres and Redis (above).
+
+- `helix-web.service` listens on port 3000 and `helix-web2.service` on 3002 (the same unit, with `-p 3002` in the `ExecStart` of both the unit and its `hardening.conf`). Both start at boot. After a build, restart both: `systemctl restart helix-web helix-web2`.
+- The site's block in `/etc/caddy/Caddyfile` sends every request that is not `/ws` to both: `reverse_proxy 127.0.0.1:3000 127.0.0.1:3002 { lb_policy least_conn; lb_try_duration 3s; lb_try_interval 250ms; health_uri /api/v1/health; health_interval 10s; health_timeout 3s }` (one setting per line in the file). A stopped process is skipped and its requests go to the other (tested: with one stopped, every request still answered 200).
+- Metrics are per process. `scripts/health-watch.sh` reads port 3000 directly, so it watches that process's counters only; its health check is the same for both.
+- This does not help on a one-core machine, and it adds about 200 MB of memory.
+
 ## Scheduled jobs on a host without Docker
 
 When the services run under systemd (not the `backup` container of `docker-compose.prod.yml`), schedule the jobs with cron. `deploy/helix-jobs.cron` goes to `/etc/cron.d/helix-jobs` and `deploy/helix-cron.env.example` to `/etc/helix-cron.env` (mode 600; add `ALERT_WEBHOOK` and the `OFFSITE_*` values there). It runs a backup every night at 02:15, a restore drill every Sunday, and the site watch every minute. `ALERT_WEBHOOK` may hold several destinations separated by spaces or commas; each gets every alert and a dead one does not stop the others (for Discord, append `/slack` to its webhook URL). Keep at least one outside the site being watched: a Helix webhook on the site itself cannot report that the site is down. Output goes to `/var/log/helix-backup.log` and `/var/log/helix-watch.log`. Set `PG_DOCKER_CONTAINER` if Postgres runs in Docker, or `DATABASE_URL` (and install `pg_dump`) if it does not. A backup on the same disk does not survive losing the machine: set `OFFSITE_REMOTE` and `OFFSITE_AGE_RECIPIENT` and add a line for `scripts/offsite.sh` as described in "Off-site copies".
