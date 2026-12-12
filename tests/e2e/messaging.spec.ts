@@ -94,6 +94,29 @@ test.describe("messages", () => {
     await expect(page.getByRole("button", { name: new RegExp(`Account menu for ${person.name}, Online`) })).toBeVisible();
   });
 
+  test("someone coming online or leaving is shown at once, without the people list being fetched again", async ({ browser }) => {
+    const alice = await makePerson();
+    const bob = await makePerson();
+    const a = await newPerson(browser);
+    await signInUi(a.page, alice.email, alice.password);
+    // (on a wide screen the details panel, with the members, is already open)
+    const bobsRow = a.page.getByRole("listitem").filter({ hasText: bob.name });
+    await expect(bobsRow).toBeVisible();
+    await expect(bobsRow.getByText("Offline")).toBeAttached();
+
+    const asked: string[] = [];
+    a.page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "GET" && /^\/api\/v1\/(users|channels\/[^/]+\/members)$/.test(path)) asked.push(path);
+    });
+    const b = await newPerson(browser);
+    await signInUi(b.page, bob.email, bob.password);
+    await expect(bobsRow.getByText("Online")).toBeAttached();
+    await b.page.context().close();
+    await expect(bobsRow.getByText("Offline")).toBeAttached({ timeout: 15_000 });
+    expect(asked, "coming and going is applied in place; nothing is fetched again").toEqual([]);
+  });
+
   test("markup in a message is shown as text: nothing runs, no tag is built, links cannot be javascript:", async ({ browser }) => {
     const person = await makePerson();
     const { page, watch } = await newPerson(browser);

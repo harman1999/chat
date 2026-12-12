@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { callManager, realtimeClient } from "@/services";
+import { createPresenceSync, type PresenceEvent } from "@/lib/presence-sync";
 import { useMessageStore } from "@/store";
 import type { ID, Message, Reaction } from "@/types";
 
@@ -42,22 +43,13 @@ export function useRealtimeBridge() {
       }, 500);
     };
 
-    // People coming and going: the status next to a name, in the member lists and on the signed-in
-    // person's own account button (which read "Offline" until a reload, because the page asks before the
-    // live connection has marked them online). Bursts are folded into one refetch.
-    let presenceTimer: ReturnType<typeof setTimeout> | undefined;
-    const refreshPresence = () => {
-      clearTimeout(presenceTimer);
-      presenceTimer = setTimeout(() => {
-        void queryClient.invalidateQueries({ queryKey: ["current-user"] });
-        void queryClient.invalidateQueries({ queryKey: ["users"] });
-        void queryClient.invalidateQueries({ queryKey: ["channel-members"] });
-      }, 400);
-    };
+    // People coming and going: the status next to a name, in the member lists and on the signed-in person's own account button.
+    // The event says who and what, so the entry is changed in place; nothing is refetched (see lib/presence-sync.ts).
+    const presence = createPresenceSync(queryClient);
 
     const unsubscribes = [
-      realtimeClient.on("user.online", refreshPresence),
-      realtimeClient.on("user.offline", refreshPresence),
+      realtimeClient.on<PresenceEvent>("user.online", ({ payload }) => presence.onEvent(payload)),
+      realtimeClient.on<PresenceEvent>("user.offline", ({ payload }) => presence.onEvent(payload)),
       realtimeClient.on<Message>("message.created", ({ payload }) => {
         // The sender is told about their own message too, and that can arrive before the reply to the request
         // that sent it. Both would then be on screen — the grey pending copy and the real one — until the reply
@@ -144,7 +136,7 @@ export function useRealtimeBridge() {
 
     return () => {
       clearTimeout(countsTimer);
-      clearTimeout(presenceTimer);
+      presence.stop();
       unsubscribes.forEach((unsubscribe) => unsubscribe());
     };
   }, [queryClient]);
