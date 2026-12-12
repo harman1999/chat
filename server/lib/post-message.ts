@@ -6,7 +6,7 @@ import { emailAboutMessage } from "./notify-email";
 import { pushAboutMessage } from "./notify-push";
 import { runWorkflows } from "./workflow-engine";
 import { matchingWatchWord } from "./watch-words";
-import { mayDo } from "./permissions";
+import { mayDo } from "./permission-checks";
 import { channelsRepo } from "../repo/channels";
 import { messagesRepo } from "../repo/messages";
 import { notificationsRepo } from "../repo/notifications";
