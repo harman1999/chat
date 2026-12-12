@@ -50,3 +50,26 @@ then delete `.env.production`.
 - `CPU %` from `docker stats` is per core: 200 % means two cores busy.
 - "Delivered" counts, for each message, every other member of the channel who should have got it
   over the socket; anything below 100 % is lost live updates.
+
+## Results on the 2-core host (2026-12-12)
+
+Run on the production machine itself (2 cores, about 4 GB), in a separate stack on spare ports, with the live site watched by a guard that would stop the test if the site stopped answering. Sign-ins spread over the first 4 minutes (a real team does not sign in all in one second).
+
+| | 100 people | 250 people, before the changes below | 250 people, after |
+|---|---|---|---|
+| Signed in | 100 of 100 | 250 of 250 | 250 of 250 |
+| Live connections opened | 100 | 250 | 250 |
+| Messages delivered live (steady and busy chat) | 100% | 100% (110 000+ and 200 000+ deliveries) | 100% |
+| Sending a message, median | 52 ms | 1.1 s (busy: 31 a second) | 1.0 s |
+| Live delivery in the busy minute, median / worst | 48 ms / 0.7 s | 1.5 s / 5.6 s | 1.6 s / 4.6 s |
+| Everyone opens the app at once: opening data, median / worst | about 5 s / 8 s | about 12.5 s / 22 s, about 8% of requests timed out | **6.8 s / 9 s, none timed out** |
+| Gateway restarted under load: all reconnected | 3.6 s | 5.0 s | 4.6 s |
+
+What limits it: the web app runs on one core per process, and the opening rush (every person asks for the same eight things at once) is CPU-bound. Roughly: **about 100 people is comfortable on this machine, 250 is usable but the first opening is slow, and 1000 needs a bigger machine** (4 or more cores and 8 GB). Two further limits are by design:
+
+- Password hashing is limited to 3 at a time (`server/lib/password.ts`), and extra sign-ins are refused with a 503 and `Retry-After` instead of queueing for ages. On 2 cores that is a few sign-ins a second: 250 people signing in within 60 seconds lost 72 of them to it, and 250 people behind one address, all at the same second, got 68 in and 182 refused. Spread over minutes it is fine, and "keep me signed in" means most people do not sign in again.
+- The load test asks for the opening data the way the app now does (one `GET /bootstrap`); `OPENING=separate` asks the eight old requests, to compare.
+
+What the test led to (all in `git log`): the single opening request (`GET /bootstrap`: median 12.5 s to 6.8 s, timeouts gone); presence changes made in place instead of refetching the people list (the load grew with the square of the headcount; the load test does not send presence events, so it does not show this gain); a second web process on the live machine (about 1.5 times the web capacity expected; not load-tested, because that would mean making users on the live site); and a real bug found while building the stack: the Docker gateway crashed at start (Next.js had been pulled into its bundle), which the live site did not show because it runs the gateway from source. A unit test now guards it.
+
+Not re-measured: the final state with the single opening request, the presence change and two web processes all together.
