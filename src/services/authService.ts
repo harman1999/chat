@@ -3,6 +3,7 @@ import { currentUser } from "@/data";
 import { forgetNativeToken, rememberedNativeToken } from "@/lib/native-push";
 import { unsubscribeThisDevice } from "@/lib/push";
 import { mockResolve, request, USE_MOCK_TRANSPORT } from "./http";
+import { resetStartup, startupPart } from "./bootstrap";
 
 export interface Credentials {
   email: string;
@@ -61,6 +62,7 @@ export const authService = {
         expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
       });
     }
+    resetStartup(); // a new person: nothing kept from before is theirs
     return request<Session>("/auth/login", { method: "POST", body: credentials });
   },
 
@@ -137,6 +139,7 @@ export const authService = {
     } catch {
       /* the server also forgets a device that fails to receive, and on "sign out everywhere" */
     }
+    resetStartup();
     return request<void>("/auth/logout", { method: "POST" });
   },
 
@@ -159,6 +162,6 @@ export const authService = {
 
   async me(): Promise<User> {
     if (USE_MOCK_TRANSPORT) return mockResolve(currentUser, 80);
-    return request<User>("/auth/me");
+    return startupPart("me", () => request<User>("/auth/me"));
   },
 };

@@ -8,6 +8,7 @@ import type {
 import { defaultPreferences } from "@/config";
 import { users, usersById } from "@/data";
 import { mockResolve, request, USE_MOCK_TRANSPORT } from "./http";
+import { startupPart } from "./bootstrap";
 
 export interface UpdateProfileInput {
   displayName: string;
@@ -40,7 +41,7 @@ export interface TwoFactorStatus {
 export const userService = {
   async list(): Promise<User[]> {
     if (USE_MOCK_TRANSPORT) return mockResolve(users);
-    return request<User[]>("/users");
+    return startupPart("users", () => request<User[]>("/users"));
   },
 
   async get(id: ID): Promise<User | null> {
@@ -147,7 +148,7 @@ export const userService = {
 
   async getPreferences(): Promise<UserPreferences> {
     if (USE_MOCK_TRANSPORT) return mockResolve(defaultPreferences, 120);
-    return request<UserPreferences>("/users/me/preferences");
+    return startupPart("preferences", () => request<UserPreferences>("/users/me/preferences"));
   },
 
   /** Partial update — the server merges, so callers send only what changed. */

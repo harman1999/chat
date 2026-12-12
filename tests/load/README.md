@@ -25,7 +25,7 @@ OWNER_PASSWORD="load-owner-password-1" OUT=/tmp/load.json node tests/load/load.m
 
 Settings (environment variables): `USERS` (500), `CHANNELS` (10), `LOGIN_SPREAD` (120 s),
 `STEADY_SEC` / `STEADY_MEAN` (180 s, one message per person every 30 s), `PEAK_SEC` / `PEAK_MEAN`
-(120 s, every 8 s), `PROJECT` (helixload), `OUT`, `ONLY=login` (sign-in phases only). Use `USERS=50 STEADY_SEC=20 PEAK_SEC=20` for a smoke run.
+(120 s, every 8 s), `PROJECT` (helixload), `OUT`, `ONLY=login` (sign-in phases only), `OPENING=separate` (the 9 am rush makes the eight separate requests the app used to open with, instead of one `/bootstrap`). Use `USERS=50 STEADY_SEC=20 PEAK_SEC=20` for a smoke run.
 
 Phases: `PHASES` is a comma list of `core` (the default: everything above), `search`, `upload`, `soak`.
 

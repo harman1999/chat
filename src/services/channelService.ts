@@ -1,13 +1,14 @@
 import type { Channel, ID, User } from "@/types";
 import { allConversations, channels, conversationsById, directMessages, usersById } from "@/data";
 import { mockResolve, request, USE_MOCK_TRANSPORT } from "./http";
+import { startupPart } from "./bootstrap";
 
 export const channelService = {
   async listChannels(workspaceId: ID): Promise<Channel[]> {
     if (USE_MOCK_TRANSPORT) {
       return mockResolve(channels.filter((channel) => channel.workspaceId === workspaceId));
     }
-    return request<Channel[]>(`/workspaces/${workspaceId}/channels`);
+    return startupPart("channels", () => request<Channel[]>(`/workspaces/${workspaceId}/channels`), (all) => all.workspaceId === workspaceId);
   },
 
   async listDirectMessages(workspaceId: ID): Promise<Channel[]> {

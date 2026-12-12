@@ -240,6 +240,12 @@ async function pageLoads() {
   console.log(`▸ phase: all ${people.length} people open the app at once (the 9 am rush)`);
   await Promise.all(people.map(async (p) => {
     const get = (path, label) => http("GET", path, { cookie: p.cookie, who: p.i, label });
+    // The app now opens with one request (OPENING=separate makes the eight it used to, to compare).
+    if (process.env.OPENING !== "separate") {
+      await get("/bootstrap", "GET /bootstrap (everything the app opens with)");
+      await get(`/channels/${p.channelIds[0]}/messages`, "GET channel messages");
+      return;
+    }
     await get("/auth/me", "GET /auth/me");
     await Promise.all([
       get("/workspaces", "GET /workspaces"),

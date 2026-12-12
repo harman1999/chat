@@ -7,6 +7,7 @@ import {
   threadsByRootId,
 } from "@/data";
 import { mockResolve, request, USE_MOCK_TRANSPORT } from "./http";
+import { startupPart } from "./bootstrap";
 
 /**
  * A row in the Threads inbox. The API will return this shape directly — the
@@ -39,7 +40,7 @@ export const threadService = {
   },
 
   async inbox(): Promise<ThreadInboxEntry[]> {
-    if (!USE_MOCK_TRANSPORT) return request<ThreadInboxEntry[]>("/threads/inbox");
+    if (!USE_MOCK_TRANSPORT) return startupPart("inbox", () => request<ThreadInboxEntry[]>("/threads/inbox"));
 
     const entries = threads
       .map((thread) => {

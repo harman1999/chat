@@ -53,6 +53,28 @@ test.describe("on a phone", () => {
     await noHorizontalScroll(page);
   });
 
+  test("opening the app makes one request for its opening data, not eight", async ({ browser }) => {
+    const person = await makePerson();
+    const { page } = await newPerson(browser);
+    await signInUi(page, person.email, person.password);
+    const asked: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith("/api/v1/")) asked.push(`${request.method()} ${path.slice(7)}`);
+    });
+    await page.reload();
+    await expect(page.getByPlaceholder("Type a message...")).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(asked.filter((entry) => entry === "GET /bootstrap")).toHaveLength(1);
+    // Up to the channel's messages is the opening. (Later the person's own "came online" event makes the app refresh the
+    // people list and a few others: that is a refresh, not part of opening.)
+    const opening = asked.slice(0, asked.findIndex((entry) => /^GET \/channels\/[^/]+\/messages/.test(entry)) + 1);
+    expect(opening.length).toBeGreaterThan(2);
+    for (const separate of ["GET /users", "GET /teams", "GET /notifications", "GET /workspaces", "GET /threads/inbox", "GET /users/me/preferences", "GET /auth/me"]) {
+      expect(opening, `${separate} should come inside the opening request`).not.toContain(separate);
+    }
+  });
+
   test("signing in, reading and sending a message work, and nothing scrolls sideways", async ({ browser }) => {
     const person = await makePerson();
     const { page, watch } = await newPerson(browser, { viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });

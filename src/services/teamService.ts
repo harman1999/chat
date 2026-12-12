@@ -1,5 +1,6 @@
 import type { ID, Team, User } from "@/types";
 import { mockResolve, request, USE_MOCK_TRANSPORT } from "./http";
+import { startupPart } from "./bootstrap";
 
 export interface TeamChannel {
   id: ID;
@@ -12,7 +13,7 @@ export const teamService = {
   /** Every team in the workspace, marking the ones you are in. */
   async list(): Promise<Team[]> {
     if (USE_MOCK_TRANSPORT) return mockResolve([], 120);
-    return request<Team[]>("/teams");
+    return startupPart("teams", () => request<Team[]>("/teams"));
   },
 
   async create(input: { name: string; description?: string; memberIds?: ID[] }): Promise<Team> {
