@@ -128,6 +128,8 @@ export function InvitePeopleDialog({
   const [confirmPrivate, setConfirmPrivate] = useState(false);
   // Keep the guest to exactly these channels, so nobody can add them to another later.
   const [lockChannels, setLockChannels] = useState(false);
+  const [capChannels, setCapChannels] = useState(false); // and/or at most this many channels in all
+  const [maxChannels, setMaxChannels] = useState("3");
   const workspaceId = useWorkspaceStore((state) => state.workspaceId);
   // A guest link names public channels; those the inviter can see are offered.
   const { data: channels } = useQuery({
@@ -159,7 +161,7 @@ export function InvitePeopleDialog({
         expiresInDays,
         maxUses,
         emails,
-        ...(role === "guest" ? { guest: { channelIds: guestChannelIds, privateChannelIds, confirmPrivate: privateChannelIds.length > 0 && confirmPrivate, accessDays, lockChannels } } : {}),
+        ...(role === "guest" ? { guest: { channelIds: guestChannelIds, privateChannelIds, confirmPrivate: privateChannelIds.length > 0 && confirmPrivate, accessDays, lockChannels, ...(capChannels && /^\d{1,3}$/.test(maxChannels) ? { maxChannels: Number(maxChannels) } : {}) } } : {}),
       }),
     onSuccess: async (result) => {
       setUrl(result.url);
@@ -272,6 +274,24 @@ export function InvitePeopleDialog({
                   <input type="checkbox" className="mt-0.5" checked={lockChannels} onChange={(event) => setLockChannels(event.target.checked)} />
                   <span>Keep them to these channels only: nobody, including members, can add them to another channel later.</span>
                 </label>
+                <div className="flex flex-wrap items-center gap-2 text-2xs text-fg">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={capChannels} onChange={(event) => setCapChannels(event.target.checked)} />
+                    <span>Let them be in at most</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={1}
+                    value={maxChannels}
+                    disabled={!capChannels}
+                    aria-label="Most channels"
+                    onChange={(event) => setMaxChannels(event.target.value)}
+                    className="h-7 w-16 rounded-md border border-border bg-surface px-2 text-xs text-fg disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  <span>channels in all, including the ones above.</span>
+                </div>
                 {privateChannels.length > 0 && (
                   <fieldset className="space-y-1 rounded-md border border-warning/40 bg-warning/5 p-2">
                     <legend className="px-1 text-xs font-medium text-fg">Private channels (optional)</legend>

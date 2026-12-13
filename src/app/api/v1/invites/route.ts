@@ -38,7 +38,7 @@ export const POST = handler(async (request: Request) => {
   }
 
   // A guest link: only while the workspace allows guests, and only for public channels of this workspace.
-  let guest: { channelIds: string[]; privateChannelIds: string[]; accessDays: number; lockChannels: boolean } | undefined;
+  let guest: { channelIds: string[]; privateChannelIds: string[]; accessDays: number; lockChannels: boolean; maxChannels?: number } | undefined;
   if (body.guest) {
     if (!(await guestsAllowed(workspaceId))) {
       return problem(422, "guests_not_allowed", "Guest accounts are turned off. Turn them on under Administration → System first.");
@@ -61,7 +61,11 @@ export const POST = handler(async (request: Request) => {
       }
       privateChannelIds = mine.map((channel) => channel.id);
     }
-    guest = { channelIds: found.map((channel) => channel.id), privateChannelIds, accessDays: body.guest.accessDays, lockChannels: body.guest.lockChannels };
+    const bringsThemInto = new Set([...found.map((channel) => channel.id), ...privateChannelIds]).size;
+    if (body.guest.maxChannels !== undefined && body.guest.maxChannels < bringsThemInto) {
+      return problem(422, "cap_below_channels", `The link brings them into ${bringsThemInto} channel${bringsThemInto === 1 ? "" : "s"}, more than the ${body.guest.maxChannels} you allow. Allow at least ${bringsThemInto}, or name fewer channels.`);
+    }
+    guest = { channelIds: found.map((channel) => channel.id), privateChannelIds, accessDays: body.guest.accessDays, lockChannels: body.guest.lockChannels, maxChannels: body.guest.maxChannels };
   }
 
   const { link, token } = await invitesRepo.create({

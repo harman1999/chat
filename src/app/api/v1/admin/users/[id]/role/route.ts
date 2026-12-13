@@ -44,7 +44,7 @@ export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id:
     return problem(404, "not_found", "User not found");
   }
   // A channel limit belongs to a guest: someone who stops being one is not kept to a list.
-  if (!(await isGuestRole(workspaceId, roleId))) await query(`UPDATE users SET channel_limit = NULL WHERE id = $1 AND workspace_id = $2`, [id, workspaceId]);
+  if (!(await isGuestRole(workspaceId, roleId))) await query(`UPDATE users SET channel_limit = NULL, channel_cap = NULL WHERE id = $1 AND workspace_id = $2`, [id, workspaceId]);
   await audit({
     actorId: user.id,
     action: "user.role_changed",

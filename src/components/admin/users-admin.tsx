@@ -264,6 +264,11 @@ export function UsersAdmin() {
               Limited to {row.channelLimit.length} channel{row.channelLimit.length === 1 ? "" : "s"}
             </Badge>
           )}
+          {row.channelCap !== null && (
+            <Badge variant="accent-subtle" size="sm" title="Kept to a number of channels: nobody can add this guest to another one once they are in that many">
+              At most {row.channelCap} channel{row.channelCap === 1 ? "" : "s"}
+            </Badge>
+          )}
           {row.accessExpiresAt && (
             <Badge variant="warning" size="sm" title="This account is switched off by itself at this time">
               Access ends {new Date(row.accessExpiresAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
@@ -375,7 +380,7 @@ export function UsersAdmin() {
             {isGuestRow(row) && (
               <DropdownMenuItem disabled={row.id === currentUserId} onSelect={() => setLimitFor(row)}>
                 <LockIcon />
-                {row.channelLimit ? "Change channel limit…" : "Limit channels…"}
+                {row.channelLimit || row.channelCap !== null ? "Change channel limits…" : "Limit channels…"}
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onSelect={() => askToSetPasskeyOnly(row)}>

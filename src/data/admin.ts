@@ -136,6 +136,7 @@ function generateDirectory(): AdminUser[] {
     emailUnverified: false,
     accessExpiresAt: null,
     channelLimit: null,
+    channelCap: null,
   }));
 
   const generated: AdminUser[] = Array.from({ length: 48 }, (_, index) => {
@@ -174,6 +175,7 @@ function generateDirectory(): AdminUser[] {
       emailUnverified: false,
     accessExpiresAt: null,
     channelLimit: null,
+    channelCap: null,
     };
   });
 

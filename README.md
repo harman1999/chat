@@ -1318,7 +1318,16 @@ What makes a guest different is enforced by the server, not by what the screen s
   an Owner, or someone at your level or above. A **guest invite link** has the same thing as a box, "Keep them to these channels only": the guest is then limited
   to exactly the channels they joined. Each change is in the audit log as `user.channel_limit_set`. API: `PUT /admin/users/{id}/channel-limit`
   `{channelIds: [...] | null, removeOthers?}`.
-- Not done: a limit on how many channels a guest may be in (as a number), and setting a limit when you *Add person*.
+- **Keeping a guest to a number of channels (channel cap):** the same dialog has **Allow at most a number of channels**. A guest may then be in at most that many
+  public and private channels (direct messages are not counted; **0** keeps them to direct messages only). Once they are in that many, **nobody can add them to
+  another**, by any route; it is enforced in the database too (migration `0053`, the same check as the list above, with a lock on the guest so two people adding
+  them at the same moment cannot both get in), and the answer is `403 guest_channel_cap`. Leaving a channel makes room. It can be used with the list: a channel
+  must then be on the list **and** within the number. A guest who is already in more channels than the number is refused (`409 over_cap`, saying how many to take them
+  out of); nobody is removed automatically, because which ones would it be. The badge says "At most N channels". It applies only to guests and goes when someone is
+  given another role. A **guest invite link** has "Let them be in at most N channels in all": the guest joins the channels the link names, then is capped; a number
+  below the number of channels the link names is refused when you make it. In the audit log as `user.channel_cap_set`. API: `PUT /admin/users/{id}/channel-cap`
+  `{maxChannels: N | null}`.
+- Not done: setting a limit or a cap when you *Add person*.
 
 ### Link previews
 

@@ -28,19 +28,26 @@ function ChannelLimitForm({ person, onClose }: { person: AdminUser; onClose: () 
   const { data: channels } = useQuery({ queryKey: ["channels", workspaceId], queryFn: () => channelService.listChannels(workspaceId), enabled: Boolean(workspaceId) });
   const [limited, setLimited] = useState(person.channelLimit !== null);
   const [chosen, setChosen] = useState<string[]>(person.channelLimit ?? []);
+  const [capped, setCapped] = useState(person.channelCap !== null);
+  const [cap, setCap] = useState(String(person.channelCap ?? 3));
   const [outside, setOutside] = useState<string | null>(null); // the server's words when they are in channels that are not listed
+  const [overCap, setOverCap] = useState<string | null>(null); // ...or when they are in more channels than the number
   const [isSaving, setIsSaving] = useState(false);
   const offered = (channels ?? []).filter((channel) => channel.kind === "public" || channel.kind === "private");
 
   const save = async (removeOthers: boolean) => {
     setIsSaving(true);
+    setOverCap(null);
     try {
+      // The number first: it refuses (409) before anything is changed when they are already in more channels than it.
+      await adminService.setChannelCap(person.id, capped ? Number(cap) : null);
       await adminService.setChannelLimit(person.id, limited ? chosen : null, removeOthers);
       await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-      toast.success(limited ? "Channel limit saved" : "No channel limit");
+      toast.success(limited || capped ? "Channel limits saved" : "No channel limits");
       onClose();
     } catch (error) {
-      if (isApiError(error) && error.status === 409) setOutside(error.message);
+      if (isApiError(error) && error.status === 409 && error.code === "over_cap") setOverCap(error.message);
+      else if (isApiError(error) && error.status === 409) setOutside(error.message);
       else toast.error("Could not change it", { description: isApiError(error) ? error.message : undefined });
     } finally {
       setIsSaving(false);
@@ -51,7 +58,7 @@ function ChannelLimitForm({ person, onClose }: { person: AdminUser; onClose: () 
     <>
       <DialogHeader>
         <DialogTitle>Channels for {person.displayName}</DialogTitle>
-        <DialogDescription>Keep this guest to certain channels. Nobody, including members, can add them to any other channel. Direct messages are not affected.</DialogDescription>
+        <DialogDescription>Keep this guest to certain channels, or to a number of them. Nobody, including members, can add them to another one. Direct messages are not affected.</DialogDescription>
       </DialogHeader>
       <form
         className="space-y-3 px-5 py-4"
@@ -88,6 +95,28 @@ function ChannelLimitForm({ person, onClose }: { person: AdminUser; onClose: () 
             <p className="text-2xs text-fg-subtle">An empty list keeps them to direct messages only.</p>
           </fieldset>
         )}
+        <div className="space-y-1.5 border-t border-border pt-3">
+          <label className="flex items-center gap-2 text-sm text-fg">
+            <input type="checkbox" checked={capped} onChange={(event) => { setCapped(event.target.checked); setOverCap(null); }} />
+            Allow at most a number of channels
+          </label>
+          {capped && (
+            <div className="flex items-center gap-2 pl-6">
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                value={cap}
+                aria-label="Most channels"
+                onChange={(event) => { setCap(event.target.value); setOverCap(null); }}
+                className="h-8 w-20 rounded-md border border-border bg-surface px-2 text-sm text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              <span className="text-2xs text-fg-subtle">channels in all. Direct messages are not counted; 0 keeps them to direct messages.</span>
+            </div>
+          )}
+          {overCap && <p role="alert" className="rounded-md border border-warning/40 bg-warning/5 p-2 text-xs text-fg">{overCap}</p>}
+        </div>
         {outside && (
           <div role="alert" className="space-y-2 rounded-md border border-warning/40 bg-warning/5 p-2 text-xs text-fg">
             <p>{outside}</p>
@@ -96,7 +125,7 @@ function ChannelLimitForm({ person, onClose }: { person: AdminUser; onClose: () 
             </Button>
           </div>
         )}
-        <Button type="submit" variant="primary" size="sm" className="w-full" disabled={isSaving}>Save</Button>
+        <Button type="submit" variant="primary" size="sm" className="w-full" disabled={isSaving || (capped && !/^\d{1,3}$/.test(cap))}>Save</Button>
       </form>
     </>
   );

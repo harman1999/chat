@@ -483,6 +483,8 @@ export const createInviteSchema = z.object({
       confirmPrivate: z.boolean().default(false),
       /** Keep the guest to exactly these channels: nobody can add them to another (see migration 0052). */
       lockChannels: z.boolean().default(false),
+      /** The most channels the guest may end up in, counting the ones the link brings them into (see migration 0053). */
+      maxChannels: z.number().int().min(1).max(100).optional(),
       accessDays: z.number().int().min(1).max(365),
     })
     .optional(),

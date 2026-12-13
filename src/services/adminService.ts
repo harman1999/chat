@@ -342,6 +342,12 @@ export const adminService = {
     return request<void>(`/admin/users/${userId}/channel-limit`, { method: "PUT", body: { channelIds, removeOthers } });
   },
 
+  /** Keeps a guest to at most this many channels (null: no cap; 0: direct messages only). A guest already in more is refused (409). */
+  async setChannelCap(userId: ID, maxChannels: number | null): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 300);
+    return request<void>(`/admin/users/${userId}/channel-cap`, { method: "PUT", body: { maxChannels } });
+  },
+
   /** Turns off their two-factor sign-in (a lost phone) and ends their sessions. */
   async resetTwoFactor(userId: ID): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 300);

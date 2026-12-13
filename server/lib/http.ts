@@ -140,6 +140,10 @@ export function handler<A extends unknown[]>(
       if (typeof error === "object" && error !== null && (error as { code?: unknown }).code === "HX403") {
         return problem(403, "guest_channel_limit", "This guest is limited to certain channels and cannot be added to this one.");
       }
+      // ...or already in as many channels as the number they are allowed (migration 0053).
+      if (typeof error === "object" && error !== null && (error as { code?: unknown }).code === "HX404") {
+        return problem(403, "guest_channel_cap", "This guest is already in as many channels as they are allowed.");
+      }
       if (error instanceof UnauthorizedError) {
         return problem(401, "unauthorized", "Not signed in");
       }

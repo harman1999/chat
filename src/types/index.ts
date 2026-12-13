@@ -380,6 +380,8 @@ export interface AdminUser extends User {
   accessExpiresAt: string | null;
   /** A guest kept to exactly these channels (ids); null when there is no limit. */
   channelLimit: string[] | null;
+  /** The most channels a guest may be in (null: no cap). */
+  channelCap: number | null;
 }
 
 export interface Permission {
