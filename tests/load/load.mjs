@@ -38,8 +38,19 @@ const CONFIG = {
   bigMb: Number(env("BIG_MB", 20)),
   soakSec: Number(env("SOAK_SEC", 600)),
   soakMean: Number(env("SOAK_MEAN", 45)),
+  openSpreadSec: Number(env("OPEN_SPREAD", 300)),
+  soakGeneral: Number(env("SOAK_GENERAL", 0.5)),   // share of soak messages posted in #general (everyone's channel); real life: rare
+  calls: Number(env("CALLS", 0)),                  // soak: this many small calls going on at once (CALL_SIZE people each)
+  callSize: Number(env("CALL_SIZE", 4)),
+  callSec: Number(env("CALL_SEC", 90)),
+  photos: Number(env("SOAK_PHOTOS", 50)),          // soak: this many people send a picture now and then
+  photoKb: Number(env("SOAK_PHOTO_KB", 100)),
+  photoEvery: Number(env("SOAK_PHOTO_EVERY", 240)),
   password: "load-test-password-1",
 };
+// STEADY_ONLY=1: a normal working day instead of stress: no sign-in rush from one address, no busy
+// minute, no gateway restart, and people open the app spread over OPEN_SPREAD seconds.
+const STEADY_ONLY = env("STEADY_ONLY", "") === "1";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ip = (i) => `10.${50 + Math.floor(i / 60000)}.${Math.floor(i / 250) % 240}.${(i % 250) + 1}`;
 
@@ -121,6 +132,13 @@ async function setup() {
 
   const have = (await http("GET", "/users", { cookie: ownerCookie, who: 9999 })).data;
   const existing = new Map(have.map((u) => [u.email, u]));
+  // /users stops short of a thousand people, so ask the throwaway database for the rest of the load accounts.
+  if (CONFIG.users > 500) {
+    for (const row of psql(`SELECT id || ',' || email FROM users WHERE email LIKE 'load%@load.test'`).split("\n").filter(Boolean)) {
+      const [id, email] = row.split(",");
+      if (!existing.has(email)) existing.set(email, { id, email });
+    }
+  }
   console.log(`▸ setup: creating ${CONFIG.users} people (${existing.size} accounts already exist)`);
   let made = 0;
   const queue = Array.from({ length: CONFIG.users }, (_, i) => i);
@@ -222,6 +240,7 @@ function openSocket(p, label) {
     ws.on("close", () => { if (p.ws === ws) p.ws = null; p.onClose?.(); finish(false); });
     ws.on("message", (raw) => {
       const text = raw.toString();
+      if (p.onCall && text.includes('"call.')) p.onCall(text);
       if (!text.includes('"message.created"')) return;
       const m = /LT:(\d+):(\d+)/.exec(text);
       if (!m) return;
@@ -239,6 +258,8 @@ async function pageLoads() {
   phase = "page-load-burst";
   console.log(`▸ phase: all ${people.length} people open the app at once (the 9 am rush)`);
   await Promise.all(people.map(async (p) => {
+    // STEADY_ONLY: people arrive over OPEN_SPREAD seconds instead of all in the same second.
+    if (STEADY_ONLY) await sleep(Math.random() * CONFIG.openSpreadSec * 1000);
     const get = (path, label) => http("GET", path, { cookie: p.cookie, who: p.i, label });
     // The app now opens with one request (OPENING=separate makes the eight it used to, to compare).
     if (process.env.OPENING !== "separate") {
@@ -260,7 +281,7 @@ async function pageLoads() {
   }));
 }
 
-async function chat(name, seconds, meanSec) {
+async function chat(name, seconds, meanSec, generalShare = 0.5) {
   phase = name;
   console.log(`▸ phase: ${name}: each person posts about every ${meanSec}s for ${seconds}s (${(people.length / meanSec).toFixed(0)} messages/s overall)`);
   const end = Date.now() + seconds * 1000;
@@ -268,7 +289,8 @@ async function chat(name, seconds, meanSec) {
   await Promise.all(people.map(async (p) => {
     await sleep(Math.random() * meanSec * 1000);
     while (Date.now() < end) {
-      const chId = p.channelIds[Math.random() < 0.5 ? 0 : 1];
+      // channelIds[0] is #general (everyone), [1] is the person's own channel. generalShare is how often they post in #general.
+      const chId = p.channelIds[Math.random() < generalShare ? 0 : 1];
       if (p.ws?.readyState === WebSocket.OPEN) p.ws.send(JSON.stringify({ event: "typing.started", payload: { channelId: chId } }));
       await sleep(600);
       const t = Date.now();
@@ -416,6 +438,56 @@ async function uploadPhase() {
 /* ------------------------------ soak ------------------------------ */
 const soakLat = []; // { t, label, ms, status } for the requests made during the soak
 let soakStart = 0;
+/** One call per channel (up to CALLS of them), CALL_SIZE people each (at most 8: the product's limit). */
+function callGroups() {
+  const groups = [];
+  // A channel has one call (at most 8 people), so at most one group per channel.
+  if (CONFIG.calls > CONFIG.channels) console.log(`  note: CALLS=${CONFIG.calls} but a channel has one call, so only ${CONFIG.channels} calls (one per channel) will run`);
+  for (let k = 0; k < Math.min(CONFIG.calls, CONFIG.channels); k++) {
+    const c = k;
+    const members = [];
+    for (let j = 0; j < Math.min(CONFIG.callSize, 8); j++) { const p = people[c + CONFIG.channels * j]; if (p) members.push(p); }
+    if (members.length >= 2) groups.push(members);
+  }
+  return groups;
+}
+
+/** One group, over and over: everyone joins, swaps an offer, an answer and a burst of connection candidates, stays a while, leaves. */
+async function callLoop(members, end) {
+  const chId = members[0].channelIds[1];
+  const send = (p, event, payload) => { if (p.ws?.readyState === WebSocket.OPEN) p.ws.send(JSON.stringify({ event, payload })); };
+  while (Date.now() < end) {
+    await sleep(Math.random() * 20_000);
+    if (Date.now() >= end) break;
+    const joinSent = new Map();
+    for (const p of members) {
+      p.onCall = (text) => {
+        let f; try { f = JSON.parse(text); } catch { return; }
+        if (f.event === "call.state" && joinSent.has(p.i)) { record("call: join to first state", Date.now() - joinSent.get(p.i), "ok"); joinSent.delete(p.i); }
+        else if (f.event === "call.error") record("call: join", 0, `error:${f.payload?.code}`);
+        else if (f.event === "call.signal") {
+          const d = f.payload?.data ?? {};
+          const t = d.type ? Number(String(d.sdp).split(":")[0]) : d.candidate?.t;
+          if (t) record("call: signal delivery", Date.now() - t, "ok");
+        }
+      };
+      joinSent.set(p.i, Date.now());
+      send(p, "call.join", { channelId: chId });
+    }
+    await sleep(1500);
+    // offer + answer (about 3 KB of session description each way), then 15 connection candidates per pair over ~8 s
+    for (const a of members) for (const b of members) if (a !== b) send(a, "call.signal", { channelId: chId, to: b.id, data: { type: a.i < b.i ? "offer" : "answer", sdp: `${Date.now()}:${"v=0 ".repeat(750)}` } });
+    for (let r = 0; r < 15; r++) {
+      await sleep(500);
+      for (const a of members) for (const b of members) if (a !== b) send(a, "call.signal", { channelId: chId, to: b.id, data: { candidate: { c: "candidate:1 1 udp 2113937151 192.0.2.1 54321 typ host", t: Date.now() } } });
+    }
+    const stop = Date.now() + CONFIG.callSec * 1000;
+    while (Date.now() < stop && Date.now() < end) await sleep(1000);
+    for (const p of members) { send(p, "call.leave", { channelId: chId }); p.onCall = null; }
+    await sleep(10_000 + Math.random() * 40_000);
+  }
+}
+
 async function soak() {
   soakStart = Date.now();
   console.log(`▸ phase: soak — ${CONFIG.soakSec}s of ordinary use by ${people.length} people (messages every ~${CONFIG.soakMean}s, searches, the odd upload, connections dropping and returning)`);
@@ -433,13 +505,15 @@ async function soak() {
       }
     }),
     // a small upload now and then
-    ...people.slice(0, Math.min(50, people.length)).map(async (p) => {
+    ...people.slice(0, Math.min(CONFIG.photos, people.length)).map(async (p) => {
       while (Date.now() < end) {
-        await sleep(240_000 + Math.random() * 360_000);
+        await sleep(CONFIG.photoEvery * 1000 * (0.5 + Math.random()));
         if (Date.now() >= end) break;
-        await uploadOne(p, randomBytes(100_000), "soak upload 100 KB");
+        await uploadOne(p, randomBytes(CONFIG.photoKb * 1000), `soak upload ${CONFIG.photoKb} KB`);
       }
     }),
+    // small calls (signalling only: the picture and sound go between the people's browsers, not through the server)
+    ...callGroups().map((members) => callLoop(members, end)),
     // connections dropping and coming back (a laptop lid, a tunnel)
     (async () => {
       while (Date.now() < end) {
@@ -448,7 +522,7 @@ async function soak() {
       }
     })(),
   ]);
-  const sent = await chat("soak", CONFIG.soakSec, CONFIG.soakMean);
+  const sent = await chat("soak", CONFIG.soakSec, CONFIG.soakMean, CONFIG.soakGeneral);
   await extras;
   return { sent, socketsAtStart: startSockets, socketsAtEnd: people.filter((p) => p.ws?.readyState === WebSocket.OPEN).length };
 }
@@ -476,17 +550,19 @@ try {
   await setup();
   await loginStorm();
   if (CONFIG.phases.has("core")) {
-    result.nat = await natLogin();
+    if (!STEADY_ONLY) result.nat = await natLogin();
     if (env("ONLY", "") === "login") throw new Error("ONLY=login: stopping after the sign-in phases (not an error)");
     await sleep(2000);
     await connectAll();
     await pageLoads();
     result.steadySent = await chat("steady-chat", CONFIG.steadySec, CONFIG.steadyMeanSec);
     const steadyHeld = people.filter((p) => p.ws?.readyState === WebSocket.OPEN).length;
-    result.peakSent = await chat("peak-chat", CONFIG.peakSec, CONFIG.peakMeanSec);
     result.socketsHeldAfterSteady = steadyHeld;
-    result.socketsHeldAfterPeak = people.filter((p) => p.ws?.readyState === WebSocket.OPEN).length;
-    result.restart = await gatewayRestart();
+    if (!STEADY_ONLY) {
+      result.peakSent = await chat("peak-chat", CONFIG.peakSec, CONFIG.peakMeanSec);
+      result.socketsHeldAfterPeak = people.filter((p) => p.ws?.readyState === WebSocket.OPEN).length;
+      result.restart = await gatewayRestart();
+    }
   }
   if (CONFIG.phases.has("search")) {
     await seedCorpus();

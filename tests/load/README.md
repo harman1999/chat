@@ -25,7 +25,7 @@ OWNER_PASSWORD="load-owner-password-1" OUT=/tmp/load.json node tests/load/load.m
 
 Settings (environment variables): `USERS` (500), `CHANNELS` (10), `LOGIN_SPREAD` (120 s),
 `STEADY_SEC` / `STEADY_MEAN` (180 s, one message per person every 30 s), `PEAK_SEC` / `PEAK_MEAN`
-(120 s, every 8 s), `PROJECT` (helixload), `OUT`, `ONLY=login` (sign-in phases only), `OPENING=separate` (the 9 am rush makes the eight separate requests the app used to open with, instead of one `/bootstrap`). Use `USERS=50 STEADY_SEC=20 PEAK_SEC=20` for a smoke run.
+(120 s, every 8 s), `PROJECT` (helixload), `OUT`, `ONLY=login` (sign-in phases only), `STEADY_ONLY=1` (an ordinary day: people open the app spread over `OPEN_SPREAD` (300 s), no shared-address sign-in burst, no busy minute, no gateway restart), `OPENING=separate` (the 9 am rush makes the eight separate requests the app used to open with, instead of one `/bootstrap`). Use `USERS=50 STEADY_SEC=20 PEAK_SEC=20` for a smoke run.
 
 Phases: `PHASES` is a comma list of `core` (the default: everything above), `search`, `upload`, `soak`.
 
@@ -72,4 +72,24 @@ What limits it: the web app runs on one core per process, and the opening rush (
 
 What the test led to (all in `git log`): the single opening request (`GET /bootstrap`: median 12.5 s to 6.8 s, timeouts gone); presence changes made in place instead of refetching the people list (the load grew with the square of the headcount; the load test does not send presence events, so it does not show this gain); a second web process on the live machine (about 1.5 times the web capacity expected; not load-tested, because that would mean making users on the live site); and a real bug found while building the stack: the Docker gateway crashed at start (Next.js had been pulled into its bundle), which the live site did not show because it runs the gateway from source. A unit test now guards it.
 
-Not re-measured: the final state with the single opening request, the presence change and two web processes all together.
+## 1000 people on the same 2-core host (2026-12-13)
+
+Same machine, separate stack on spare ports, one web process, the live site watched by a guard. 1000 accounts, all signed in (spread over 10 minutes) and connected, then 8 minutes of an ordinary day (`PHASES=soak USERS=1000 LOGIN_SPREAD=600 SOAK_SEC=480 SOAK_MEAN=100 SOAK_GENERAL=0.02 CALLS=10 SOAK_PHOTOS=100 SOAK_PHOTO_KB=300 SOAK_PHOTO_EVERY=120`): about 10 messages a second in people's own channels (#general rare), 100 people sending a 300 KB picture about every 2 minutes (each fetched back), small calls, searches, and 5% of connections dropping and returning every 30 seconds.
+
+| | 1000 people |
+|---|---|
+| Signed in | 1000 of 1000, median 0.7 s |
+| Live connections | 1000 of 1000 at the start and the end; opening all at once: median 2 s, slowest 5% over 14 s |
+| Messages delivered live | **100%** (616 428 of 616 428), median 65 ms, 95% within 0.33 s |
+| Sending a message (5272) | median 74 ms, 95% within 0.36 s |
+| Pictures (359 of 300 KB, each fetched back) | all succeeded, median 25 ms up, 18 ms down |
+| Searches (about 2 500, small history) | all succeeded, median about 40 ms |
+| Connections dropping and returning (228) | all back, median 4 ms |
+| Call signalling (15 258 messages) | median 22 ms, 99% within 0.3 s |
+| Server load | web 10% of one core on average (peak 60%), gateway 10% (65%), Postgres 16%; memory peak 161 MB web, 93 MB gateway, no growth |
+
+So **1000 people in ordinary use is comfortable on this machine**; the limits are rushes: everyone signing in at once (capped by design, see above) and everyone opening a live connection in the same second.
+
+An earlier run of the same size (`STEADY_ONLY=1`) showed 72% delivery and slow sends, because nearly every message was posted in #general, which reaches all 1000 people (about 5 900 live deliveries a second), and the load generator on the same two cores could not read them fast enough. With #general kept quiet (`SOAK_GENERAL`) delivery was 100%. A real #general is quiet; a company-wide announcement is one message.
+
+What this does not show: the generator shares the machine with the server; one web process (the live site runs two); a small search history (not 300 000 messages, see `PHASES=search`); pictures were uploaded and fetched back, not attached to messages; eight minutes, not hours (`PHASES=soak SOAK_SEC=14400`); and calls are the server's part only (joining and passing connection signals), because the picture and sound go between the browsers. In the run, four groups shared one channel's call (8 people at most), so 314 joins were refused as "full", which is the product limit working; the tool now runs one call per channel.
