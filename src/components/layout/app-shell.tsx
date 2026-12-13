@@ -7,7 +7,8 @@ import { SearchDialog } from "@/components/search";
 import { WorkspaceBootstrap } from "@/components/workspace/workspace-bootstrap";
 import { TeamRail, WorkspaceSidebar } from "@/components/sidebar";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { useHotkeys, useMediaQuery, useRealtimeBridge, useTeamRail } from "@/hooks";
+import { useTheme } from "next-themes";
+import { useHotkeys, useMediaQuery, usePreferences, useRealtimeBridge, useTeamRail } from "@/hooks";
 import { enableNativePush, nativePush } from "@/lib/native-push";
 import { cn } from "@/lib/utils";
 import { pushService } from "@/services/pushService";
@@ -59,6 +60,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     void enableNativePush(native.plugin, native.platform, (device) => pushService.addNative(device), (url) => window.location.assign(url)).catch(() => undefined);
   }, []);
   const teamRail = useTeamRail();
+  const { resolvedTheme, setTheme: setBrowserTheme } = useTheme();
+  const { setTheme: savePreference } = usePreferences();
 
   useHotkeys(
     React.useMemo(
@@ -75,8 +78,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               : setDetailsSheetOpen(!useUIStore.getState().isDetailsSheetOpen),
         },
         { key: "/", mod: true, handler: () => setShortcutsOpen(true) },
+        {
+          // Light <-> dark, from whatever is showing now (so "system" becomes the other one). Saved like the menu does.
+          key: "l",
+          mod: true,
+          shift: true,
+          allowInInput: true,
+          handler: () => {
+            const next = resolvedTheme === "dark" ? "light" : "dark";
+            setBrowserTheme(next);
+            savePreference(next);
+          },
+        },
       ],
-      [setDetailsSheetOpen, setSearchOpen, setShortcutsOpen, toggleRightPanel, toggleSidebar],
+      [resolvedTheme, savePreference, setBrowserTheme, setDetailsSheetOpen, setSearchOpen, setShortcutsOpen, toggleRightPanel, toggleSidebar],
     ),
   );
 

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { cleanUp, makePerson, newPerson, signInUi } from "./helpers";
+import { cleanUp, composer, makePerson, newPerson, signInUi } from "./helpers";
 
 cleanUp();
 
@@ -30,6 +30,30 @@ test.describe("colour theme", () => {
     await expect(html).not.toHaveClass(/\bdark\b/);
     await page.reload();
     await expect(html).not.toHaveClass(/\bdark\b/);
+    watch.expectNone();
+  });
+
+  test("Ctrl+Shift+L switches between light and dark, and the choice stays", async ({ browser }) => {
+    const me = await makePerson("member");
+    const { page, watch } = await newPerson(browser);
+    await signInUi(page, me.email, me.password);
+    await page.goto("/workspace");
+    const html = page.locator("html");
+    await expect(composer(page)).toBeVisible();
+
+    const wasDark = /\bdark\b/.test((await html.getAttribute("class")) ?? "");
+    await page.keyboard.press("Control+Shift+L");
+    if (wasDark) await expect(html).not.toHaveClass(/\bdark\b/);
+    else await expect(html).toHaveClass(/\bdark\b/);
+    await page.waitForTimeout(1000);
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    if (wasDark) await expect(html).not.toHaveClass(/\bdark\b/);
+    else await expect(html).toHaveClass(/\bdark\b/);
+
+    await page.keyboard.press("Control+Shift+L");
+    if (wasDark) await expect(html).toHaveClass(/\bdark\b/);
+    else await expect(html).not.toHaveClass(/\bdark\b/);
     watch.expectNone();
   });
 });
