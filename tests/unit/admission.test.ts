@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Lane } from "../../server/lib/admission";
+import { Lane, laneFor } from "../../server/lib/admission";
 import { BusyError } from "../../server/lib/busy";
 
 describe("a lane", () => {
@@ -56,5 +56,39 @@ describe("a lane", () => {
     release();
     await next;
     expect(lane.state).toEqual({ running: 1, waiting: 0 });
+  });
+});
+
+describe("the lanes the routes use", () => {
+  const saved = { open: process.env.LANE_OPEN, search: process.env.LANE_SEARCH };
+  afterEach(() => {
+    process.env.LANE_OPEN = saved.open ?? "";
+    process.env.LANE_SEARCH = saved.search ?? "";
+  });
+
+  it("start at 4 opening requests and 3 searches at once, which is what an empty setting (the Docker default) means", async () => {
+    // laneFor keeps its lanes; a fresh module reads the settings again
+    vi.resetModules();
+    process.env.LANE_OPEN = "";
+    process.env.LANE_SEARCH = "";
+    const fresh = await import("../../server/lib/admission");
+    const open = fresh.laneFor("open"), search = fresh.laneFor("search");
+    for (let i = 0; i < 6; i++) void open.acquire();
+    for (let i = 0; i < 6; i++) void search.acquire();
+    expect(open.state).toEqual({ running: 4, waiting: 2 });
+    expect(search.state).toEqual({ running: 3, waiting: 3 });
+  });
+
+  it("take their size from LANE_OPEN and LANE_SEARCH", async () => {
+    vi.resetModules();
+    process.env.LANE_OPEN = "8";
+    process.env.LANE_SEARCH = "6";
+    const fresh = await import("../../server/lib/admission");
+    const open = fresh.laneFor("open"), search = fresh.laneFor("search");
+    for (let i = 0; i < 10; i++) void open.acquire();
+    for (let i = 0; i < 10; i++) void search.acquire();
+    expect(open.state.running).toBe(8);
+    expect(search.state.running).toBe(6);
+    expect(laneFor).toBeTypeOf("function");
   });
 });

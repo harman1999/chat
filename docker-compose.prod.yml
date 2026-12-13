@@ -56,6 +56,11 @@ x-app: &app
     TURN_URL: ${TURN_URL:-}
     TURN_USERNAME: ${TURN_USERNAME:-}
     TURN_CREDENTIAL: ${TURN_CREDENTIAL:-}
+    # How many of the heaviest reads run at once per web process (README → When the server is busy). Empty: the defaults (4 and 3).
+    LANE_OPEN: ${LANE_OPEN:-}
+    LANE_SEARCH: ${LANE_SEARCH:-}
+    LANE_MAX_WAIT_MS: ${LANE_MAX_WAIT_MS:-}
+    LANE_MAX_QUEUE: ${LANE_MAX_QUEUE:-}
     # Caddy is the one proxy in front. See the Caddyfile.
     TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
     # Mail: leave SMTP_HOST empty and the features that need it say it is not set up.

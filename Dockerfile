@@ -51,6 +51,10 @@ ENV NODE_ENV=production \
 # Never root. `node` exists in the base image with uid 1000.
 RUN mkdir -p /app/.storage && chown -R node:node /app
 
+# The app starts with `node` alone; npm/npx (shipped in the base image) are never run here, and a scan of the image
+# (docs/security-scan.md) found all its known-vulnerable packages inside npm. Removing them removes those findings and a tool an intruder could use.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+
 # The standalone output carries only the dependencies actually reached, so the
 # runtime image does not need node_modules at all.
 COPY --from=build --chown=node:node /app/.next/standalone ./
