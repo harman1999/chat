@@ -96,4 +96,36 @@ test.describe("per-guest channel limits", () => {
     // the only thing the browser saw go wrong is the 409 provoked on purpose above
     expect(watch.problems().map((line) => line.replace(/\/users\/[^/]+\//, "/users/ID/"))).toEqual(["409 PUT /api/v1/admin/users/ID/channel-cap"]);
   });
+  test("Add member can limit a new guest: the channels named, kept to exactly those, and a number", async ({ browser }) => {
+    expect((await asOwner("PATCH", "/admin/settings", { allowGuestAccounts: true })).status).toBeLessThan(300);
+    const one = unique("e2e-addone");
+    const two = unique("e2e-addtwo");
+    await asOwner("POST", "/channels", { name: one, kind: "public" });
+    await asOwner("POST", "/channels", { name: two, kind: "public" });
+    const { page, watch } = await newPerson(browser);
+    await signInUi(page, OWNER.email, OWNER.password);
+    await page.goto("/admin/users");
+    await page.getByRole("button", { name: "Add member" }).click();
+    const dialog = page.getByRole("dialog");
+    const label = unique("added-guest");
+    await dialog.getByLabel("Full name").fill(`Person ${label}`);
+    await dialog.getByLabel("Email").fill(`${label}@test.helix.invalid`);
+    await dialog.getByLabel("Role").selectOption({ label: "Guest" });
+    await dialog.getByLabel("Channels they can use").fill(`${one}, ${two}`);
+    await dialog.getByLabel("Keep them to exactly these channels").check();
+    await dialog.getByLabel("Allow at most").check();
+    await dialog.getByLabel("Most channels").fill("1");
+    await dialog.getByRole("button", { name: "Create account" }).click();
+    // a number below the channels named is refused, in words, and nothing is made
+    await expect(dialog.getByText(/more than the 1 you allow/)).toBeVisible();
+    await dialog.getByLabel("Most channels").fill("2");
+    await dialog.getByRole("button", { name: "Create account" }).click();
+    await expect(page.getByText("Account created")).toBeVisible();
+
+    const made = ((await asOwner("GET", "/admin/users")).data as { email: string; channelLimit: string[] | null; channelCap: number | null }[]).find((u) => u.email === `${label}@test.helix.invalid`)!;
+    expect(made.channelCap).toBe(2);
+    expect(made.channelLimit).toHaveLength(2);
+    // the only thing the browser saw go wrong is the 422 provoked on purpose above
+    expect(watch.problems().map((line) => line.replace(/\?.*$/, ""))).toEqual(["422 POST /api/v1/admin/users"]);
+  });
 });

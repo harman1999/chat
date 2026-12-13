@@ -207,6 +207,10 @@ export const adminService = {
     channels?: string[];
     /** When the account stops working by itself (ISO time); left out for open-ended access. */
     accessExpiresAt?: string;
+    /** Guests only: keep them to exactly the channels they are put in. */
+    lockChannels?: boolean;
+    /** Guests only: the most channels they may be in. */
+    maxChannels?: number;
   }): Promise<AdminUser> {
     if (USE_MOCK_TRANSPORT) return mockResolve(adminUsers[0], 320);
     return request<AdminUser>("/admin/users", { method: "POST", body: input });

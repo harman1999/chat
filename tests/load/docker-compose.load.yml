@@ -11,3 +11,13 @@ services:
   ws:
     ports:
       - "127.0.0.1:13101:3101"
+
+  # A second web process (the live host runs two behind Caddy). Only started when asked for:
+  #   docker compose ... --profile two-web up -d      then run the load tool with BASE=http://127.0.0.1:13000,http://127.0.0.1:13002
+  web2:
+    extends:
+      file: docker-compose.prod.yml
+      service: web
+    profiles: ["two-web"]
+    ports:
+      - "127.0.0.1:13002:3000"

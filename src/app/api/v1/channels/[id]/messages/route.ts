@@ -13,7 +13,7 @@ export const GET = handler(async (request: Request, ctx: { params: Promise<{ id:
   }
   const cursor = new URL(request.url).searchParams.get("cursor");
   return json(await messagesRepo.list(id, user.id, cursor));
-});
+}, { lane: "open" });
 
 export const POST = handler(async (request: Request, ctx: { params: Promise<{ id: string }> }) => {
   const { user, workspaceId } = await requireSession();

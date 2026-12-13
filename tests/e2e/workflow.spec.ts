@@ -395,4 +395,37 @@ test.describe("schedule, webhook and otherwise", () => {
     await list.getByRole("button", { name: "Remove" }).last().click();
     watch.expectNone();
   });
+  test("a Basic login sets up its two fields, and they are hidden once saved", async ({ browser }) => {
+    const admin = await makePerson("admin");
+    const { page, watch } = await newPerson(browser);
+    await signInUi(page, admin.email, admin.password);
+    await page.goto("/admin/system");
+    await page.locator("#wf-name").fill(unique("Basic"));
+    await page.getByLabel("In channel").selectOption({ index: 1 });
+    await page.getByLabel("Word or phrase").fill("basicping");
+    await page.getByLabel("Step 1 does").selectOption("call_url");
+    await page.getByLabel("Step 1 web address").fill("http://127.0.0.1:9/api");
+    await page.getByLabel("Step 1 message").fill("hello {{text}}");
+    await page.getByRole("button", { name: "Log in to another service first" }).click();
+    await page.getByLabel("Step 1 login address").fill("http://127.0.0.1:9/login");
+    await page.getByLabel("Step 1 login format").selectOption("basic");
+    // the two fields appear with their fixed names
+    await expect(page.getByLabel("Step 1 login field 1 name")).toHaveValue("username");
+    await expect(page.getByLabel("Step 1 login field 2 name")).toHaveValue("password");
+    await page.getByLabel("Step 1 login field 1 value").fill("e2e-svc-user");
+    await page.getByLabel("Step 1 login field 2 value").fill("e2e-basic-secret");
+    await page.getByRole("button", { name: "Save workflow" }).click();
+    await page.getByRole("status", { name: "Signing secret" }).getByRole("button", { name: "Done" }).click();
+    const list = page.getByRole("list", { name: "Workflows" });
+    await list.getByRole("button", { name: "Edit" }).last().click();
+    await expect(page.getByLabel("Step 1 login format")).toHaveValue("basic");
+    await expect(page.getByLabel("Step 1 login field 1 value")).toHaveValue("(hidden)");
+    await expect(page.getByLabel("Step 1 login field 2 value")).toHaveValue("(hidden)");
+    await expect(page.locator("body")).not.toContainText("e2e-basic-secret");
+    await expect(page.locator("body")).not.toContainText("e2e-svc-user");
+    await page.getByRole("button", { name: "Update workflow" }).click();
+    await expect(page.getByText("Workflow saved")).toBeVisible();
+    await list.getByRole("button", { name: "Remove" }).last().click();
+    watch.expectNone();
+  });
 });

@@ -94,9 +94,15 @@ function StepsEditor({ label, prefix, steps, setSteps, min, channels }: { label:
                     </div>
                     <Input aria-label={`${n} login address`} value={action.login.url} maxLength={600} autoComplete="off" spellCheck={false} placeholder="https://auth.example.com/oauth/token"
                       onChange={(event) => setLogin(index, action, { url: event.target.value })} />
-                    <SettingSelect aria-label={`${n} login format`} value={action.login.format} onChange={(event) => setLogin(index, action, { format: event.target.value as WorkflowLogin["format"] })}>
+                    <SettingSelect aria-label={`${n} login format`} value={action.login.format} onChange={(event) => {
+                      const format = event.target.value as WorkflowLogin["format"];
+                      // Basic wants two fields with fixed names: set them up (keeping what was typed when they are already there).
+                      const has = (name: string) => action.login!.fields.some((x) => x.name === name);
+                      setLogin(index, action, format === "basic" && !(has("username") && has("password") && action.login!.fields.length === 2) ? { format, fields: [{ name: "username", value: "" }, { name: "password", value: "" }] } : { format });
+                    }}>
                       <option value="form">Send the fields as a form (most token addresses)</option>
                       <option value="json">Send the fields as JSON</option>
+                      <option value="basic">Basic: send a username and password in the header</option>
                     </SettingSelect>
                     {action.login.fields.map((field, f) => (
                       <div key={f} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-center">

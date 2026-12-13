@@ -597,7 +597,7 @@ describe("workflows", () => {
     let status = 200;
     const answers: Record<string, string> = {}; // what the stand-in answers, by path
     let tokenCalls = 0;
-    let lastLogin = { type: "", raw: "" };
+    let lastLogin = { type: "", raw: "", authorization: "" };
     const received: { sent: IncomingMessage["headers"]; path: string; raw: string; body: { text?: string; content?: string; workflow?: string }; workflowHeader: string | undefined; agent: string | undefined; timestamp: string | undefined; signature: string | undefined }[] = [];
     beforeAll(async () => {
       service = createServer((request: IncomingMessage, response) => {
@@ -610,8 +610,8 @@ describe("workflows", () => {
           // A token address: answers a token only for the right secret (as JSON or as a form); an API that wants that token.
           if (path === "/token") {
             tokenCalls += 1;
-            lastLogin = { type: String(request.headers["content-type"]), raw };
-            const good = raw.includes("client-secret-xyz");
+            lastLogin = { type: String(request.headers["content-type"]), raw, authorization: String(request.headers.authorization ?? "") };
+            const good = raw.includes("client-secret-xyz") || request.headers.authorization === `Basic ${Buffer.from("svc-user:basic-secret-pw").toString("base64")}`;
             response.writeHead(good ? 200 : 401);
             response.end(good ? (answers["/token"] ?? JSON.stringify({ access_token: "tok-abc-123", expires_in: 3600 })) : "denied");
             return;
@@ -813,6 +813,41 @@ describe("workflows", () => {
         const api = received.slice(before).find((r) => r.path === "/api")!;
         expect(api.sent["x-token"]).toBe("tok-abc-123");
         expect(api.sent.authorization).toBeUndefined();
+      });
+
+      it("can log in with Basic: the username and password go in the Authorization header, not the body, and the token is used as before", async () => {
+        const basic = { format: "basic", fields: [{ name: "username", value: "svc-user" }, { name: "password", value: "basic-secret-pw" }] };
+        const wf = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "loginbasic" }, actions: [step({}, basic)] });
+        expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+        const before = received.length;
+        await memberClient.post(`/channels/${channel}/messages`, { body: "loginbasic now" });
+        await until(async () => received.slice(before).some((r) => r.path === "/api"), "the call");
+        expect(lastLogin.authorization).toBe(`Basic ${Buffer.from("svc-user:basic-secret-pw").toString("base64")}`);
+        expect(lastLogin.raw).toBe(""); // nothing in the body
+        expect(received.slice(before).find((r) => r.path === "/api")!.sent.authorization).toBe("Bearer tok-abc-123");
+        // the credentials are kept encrypted and never given back
+        const shown = JSON.stringify(((await boss.get("/admin/workflows")).data.items as { id: string }[]).find((w) => w.id === wf.data.id));
+        expect(shown).not.toContain("basic-secret-pw");
+        expect(shown).not.toContain("svc-user");
+        // a wrong password is a failed login, said in words, without the password
+        const wrong = await make({ trigger: { type: "message_keyword", channelId: channel, keyword: "loginbasicbad" }, actions: [step({}, { format: "basic", fields: [{ name: "username", value: "svc-user" }, { name: "password", value: "WRONG-pw-value" }] })] });
+        await memberClient.post(`/channels/${channel}/messages`, { body: "loginbasicbad now" });
+        await until(async () => (await runs(wrong.data.id)).length === 1, "the history");
+        const run = (await runs(wrong.data.id))[0];
+        expect(run.status).toBe("failed");
+        expect(run.detail).toContain("logging in failed (the service answered 401)");
+        expect(JSON.stringify(run)).not.toContain("WRONG-pw-value");
+      });
+
+      it("refuses a Basic login that does not have exactly a username and a password, or a username with a colon", async () => {
+        const post = (over: Record<string, unknown>) => make({ trigger: { type: "message_keyword", channelId: channel, keyword: "loginbasicrule" }, actions: [step({}, { format: "basic", ...over })] });
+        const odd = await post({ fields: [{ name: "client_id", value: "a" }, { name: "client_secret", value: "b" }] });
+        expect(odd.status).toBe(422);
+        expect(JSON.stringify(odd.data)).toContain("called username and password");
+        expect((await post({ fields: [{ name: "username", value: "svc-user" }] })).status).toBe(422);
+        const colon = await post({ fields: [{ name: "username", value: "svc:user" }, { name: "password", value: "pw" }] });
+        expect(colon.status).toBe(422);
+        expect(JSON.stringify(colon.data)).toContain("colon");
       });
 
       it("fails with words, and never shows the address, the credentials or the token", async () => {

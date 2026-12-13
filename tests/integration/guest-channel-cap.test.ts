@@ -206,4 +206,52 @@ describe("per-guest channel cap", () => {
     const plain = await join(((await maker.post("/invites", { guest: { channelIds: [a], accessDays: 30 } })).data.url as string).split("/join/")[1]);
     expect(await capOf(plain)).toBeNull();
   });
+  it("*Add person* can set the list and the number: the account is created, put in the channels named, and then limited", async () => {
+    const roles = (await boss.get("/admin/roles")).data as { id: string; kind: string | null }[];
+    const guestRole = roles.find((r) => r.kind === "guest")!.id;
+    const memberRole = roles.find((r) => r.kind === "member")!.id;
+    const nameOf = async (id: string) => (await db().query(`SELECT name FROM channels WHERE id = $1`, [id])).rows[0].name as string;
+    const [an, bn] = [await nameOf(a), await nameOf(b)];
+    const make = async (extra: Record<string, unknown>, roleId = guestRole) => {
+      const email = `${unique("gc-add")}@test.helix.invalid`;
+      joinedEmails.push(email);
+      const reply = await boss.post("/admin/users", { email, fullName: unique("Added Guest"), password: PASSWORD, roleId, ...extra });
+      const id = reply.status < 300 ? (reply.data.id as string) : "";
+      return { reply, id, email };
+    };
+
+    // a list: exactly the channels named, and nobody can add them to another
+    const locked = await make({ channels: [an, bn], lockChannels: true });
+    expect(locked.reply.status, JSON.stringify(locked.reply.data)).toBe(201);
+    expect((await channelsOf(locked.id)).sort()).toEqual([a, b].sort());
+    expect((await add(c, locked.id)).data.code).toBe("guest_channel_limit");
+    // a number: the channels named count, and the next one is refused
+    const capped = await make({ channels: [an], maxChannels: 2 });
+    expect(capped.reply.status).toBe(201);
+    expect(await capOf(capped.id)).toBe(2);
+    expect((await add(b, capped.id)).status).toBeLessThan(300);
+    expect((await add(c, capped.id)).data.code).toBe("guest_channel_cap");
+    // both together; and 0 keeps them to direct messages
+    const both = await make({ channels: [an], lockChannels: true, maxChannels: 1 });
+    expect(both.reply.status).toBe(201);
+    expect((await add(b, both.id)).status).toBe(403);
+    const none = await make({ maxChannels: 0 });
+    expect(none.reply.status).toBe(201);
+    expect((await add(a, none.id)).data.code).toBe("guest_channel_cap");
+    // a number below the channels named is refused before anything is made
+    const tooLow = await make({ channels: [an, bn], maxChannels: 1 });
+    expect(tooLow.reply.status).toBe(422);
+    expect(tooLow.reply.data.code).toBe("cap_below_channels");
+    expect((await db().query(`SELECT 1 FROM users WHERE email = $1`, [tooLow.email])).rowCount).toBe(0);
+    // not for anyone but a guest
+    const notGuest = await make({ maxChannels: 2 }, memberRole);
+    expect(notGuest.reply.status).toBe(422);
+    expect(notGuest.reply.data.code).toBe("not_a_guest");
+    expect((await make({ lockChannels: true }, memberRole)).reply.status).toBe(422);
+    // neither asked for: as before, nothing set
+    const plain = await make({ channels: [an] });
+    expect(plain.reply.status).toBe(201);
+    expect(await capOf(plain.id)).toBeNull();
+    expect((await add(c, plain.id)).status).toBeLessThan(300);
+  });
 });

@@ -25,7 +25,7 @@ OWNER_PASSWORD="load-owner-password-1" OUT=/tmp/load.json node tests/load/load.m
 
 Settings (environment variables): `USERS` (500), `CHANNELS` (10), `LOGIN_SPREAD` (120 s),
 `STEADY_SEC` / `STEADY_MEAN` (180 s, one message per person every 30 s), `PEAK_SEC` / `PEAK_MEAN`
-(120 s, every 8 s), `PROJECT` (helixload), `OUT`, `ONLY=login` (sign-in phases only), `STEADY_ONLY=1` (an ordinary day: people open the app spread over `OPEN_SPREAD` (300 s), no shared-address sign-in burst, no busy minute, no gateway restart), `OPENING=separate` (the 9 am rush makes the eight separate requests the app used to open with, instead of one `/bootstrap`). Use `USERS=50 STEADY_SEC=20 PEAK_SEC=20` for a smoke run.
+(120 s, every 8 s), `PROJECT` (helixload), `OUT`, `ONLY=login` (sign-in phases only), `STEADY_ONLY=1` (an ordinary day: people open the app spread over `OPEN_SPREAD` (300 s), no shared-address sign-in burst, no busy minute, no gateway restart), `BASE` (comma separated: several web processes, each person given one; see `docker-compose.load.yml`, profile `two-web`), `OPENING=separate` (the 9 am rush makes the eight separate requests the app used to open with, instead of one `/bootstrap`). Use `USERS=50 STEADY_SEC=20 PEAK_SEC=20` for a smoke run.
 
 Phases: `PHASES` is a comma list of `core` (the default: everything above), `search`, `upload`, `soak`.
 
@@ -93,3 +93,24 @@ So **1000 people in ordinary use is comfortable on this machine**; the limits ar
 An earlier run of the same size (`STEADY_ONLY=1`) showed 72% delivery and slow sends, because nearly every message was posted in #general, which reaches all 1000 people (about 5 900 live deliveries a second), and the load generator on the same two cores could not read them fast enough. With #general kept quiet (`SOAK_GENERAL`) delivery was 100%. A real #general is quiet; a company-wide announcement is one message.
 
 What this does not show: the generator shares the machine with the server; one web process (the live site runs two); a small search history (not 300 000 messages, see `PHASES=search`); pictures were uploaded and fetched back, not attached to messages; eight minutes, not hours (`PHASES=soak SOAK_SEC=14400`); and calls are the server's part only (joining and passing connection signals), because the picture and sound go between the browsers. In the run, four groups shared one channel's call (8 people at most), so 314 joins were refused as "full", which is the product limit working; the tool now runs one call per channel.
+
+## The rest of the 1000-person measurement (2026-12-13, same 2-core host, throwaway stack)
+
+Four more runs, with 1000 accounts, then two changes made because of what they showed.
+
+**A 45-minute soak, two web processes, a 310 000-message search history** (`PHASES=soak SOAK_SEC=2700 CALLS=10 SOAK_PHOTOS=100 SOAK_PHOTO_KB=300`): 27 171 messages, all accepted (median 168 ms, 95% within 1.4 s), 99.9997% delivered live (3 172 319 of 3 172 329; median 141 ms); 2 176 pictures of 300 KB, all fetched back; 10 calls at once (37 722 connection signals, median 23 ms); 1 322 dropped connections, all back (median 6 ms); about 14 500 searches over the history, all answered (median 114 ms for a word that matches nothing to 710 ms for a phrase; the slowest 5% took 1 to 4 s). Web and web2 about 13% of a core each, gateway 18%, Postgres 63% on average (peak 149%: search is the heaviest thing). Memory over the 45 minutes: web +4 MB an hour, web2 +14, gateway -2, no leak.
+
+**Everyone opening the app in the same second (1000 people)**, which is where the limits are:
+
+| | Before | With the two changes below |
+|---|---|---|
+| Opening requests answered "busy" (503) at once | 982 of 1000 (one web process), 956 (two) | 451 of 1000 (one), 304 (two); the rest wait in line |
+| The app asking again | once, at once | after the wait it is told, up to 4 times |
+| Everyone got the app open | no: 25 to 29% within 100 s | **yes: all 1000; median 44 s, last one 78 s** (one process); median 53 s, last 73 s (two) |
+| Postgres | 43 to 112% of a core | 51 to 54% |
+
+What it showed, in order: (1) nearly all opening requests were refused although the machine was half idle, because hundreds of requests asked for the 10 database connections at once, each got a little at a time, and all of them outlasted the 5 seconds a connection may be waited for; (2) asking again after the "busy" answer did not help by itself (it only added load); (3) lining the heaviest reads up at the door (`server/lib/admission.ts`: at most 4 opening requests and 3 searches at a time per web process, the rest in order, turned away only after 30 seconds) made everyone get in, in about 3 minutes for 1000 at once; (4) the profile of one opening then found the workspace's unread count reading every message in the database (143 ms with 340 000 messages, growing with the history) because of how the query was written; counting per channel with the channel's own index takes 0.56 ms (`server/lib/startup-data.ts`), and the rush then took 44 s instead of 117 s. A second web process made no difference on this machine: its two cores were all in use (the load generator included), so the processes only shared them.
+
+**Searching: 1000 people, 5 searches each, within the same minute** (about 100 a second, far beyond real use): before, 72% answered "busy" and the rest took 11 s; with the lane, 76% are answered (each waits about 30 s in line). The database is the limit (Postgres at 132% on average).
+
+**Still open:** a dedicated machine (this one ran the load generator too); more than 45 minutes (a soak of hours); a rush larger than about 1000 people on two cores. At about 6 openings a second the machine opens the app for a thousand people in a few minutes if they all arrive together, and in seconds if they arrive over a quarter of an hour, which is how a company arrives.

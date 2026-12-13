@@ -13,7 +13,8 @@ import WebSocket from "ws";
 
 const env = (k, d) => process.env[k] ?? d;
 const CONFIG = {
-  base: env("BASE", "http://127.0.0.1:13000"),
+  // BASE may list several web processes, comma separated; each person is given one of them for good (like a balancer would).
+  bases: env("BASE", "http://127.0.0.1:13000").split(",").map((b) => b.trim()).filter(Boolean),
   wsUrl: env("WS_URL", "ws://127.0.0.1:13101"),
   origin: env("ORIGIN", "https://localhost:8443"),
   users: Number(env("USERS", 500)),
@@ -51,6 +52,7 @@ const CONFIG = {
 // STEADY_ONLY=1: a normal working day instead of stress: no sign-in rush from one address, no busy
 // minute, no gateway restart, and people open the app spread over OPEN_SPREAD seconds.
 const STEADY_ONLY = env("STEADY_ONLY", "") === "1";
+const baseOf = (who) => CONFIG.bases[who % CONFIG.bases.length];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ip = (i) => `10.${50 + Math.floor(i / 60000)}.${Math.floor(i / 250) % 240}.${(i % 250) + 1}`;
 
@@ -69,7 +71,7 @@ async function http(method, path, { cookie, who = 0, body, label, headers = {} }
   const t = performance.now();
   let status = 0, data = null, setCookie = "";
   try {
-    const res = await fetch(CONFIG.base + "/api/v1" + path, {
+    const res = await fetch(baseOf(who) + "/api/v1" + path, {
       method,
       headers: { "x-forwarded-for": ip(who), origin: CONFIG.origin, "content-type": "application/json", "user-agent": "Mozilla/5.0 load-test", ...(cookie ? { cookie } : {}), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -260,11 +262,23 @@ async function pageLoads() {
   await Promise.all(people.map(async (p) => {
     // STEADY_ONLY: people arrive over OPEN_SPREAD seconds instead of all in the same second.
     if (STEADY_ONLY) await sleep(Math.random() * CONFIG.openSpreadSec * 1000);
-    const get = (path, label) => http("GET", path, { cookie: p.cookie, who: p.i, label });
+    const opened = performance.now();
+    // Like the app: a read that is told "busy" (503) asks again after the wait it was given (2 s), a little longer each time, with some chance added (see
+    // src/services/http.ts). RUSH_RETRY=0 asks once, as the app used to.
+    const tries = env("RUSH_RETRY", "1") === "0" ? 0 : 4;
+    const get = async (path, label) => {
+      let r = await http("GET", path, { cookie: p.cookie, who: p.i, label });
+      for (let attempt = 1; r.status === 503 && attempt <= tries; attempt++) {
+        await sleep(2000 * attempt + Math.random() * 3000);
+        r = await http("GET", path, { cookie: p.cookie, who: p.i, label: `${label} (asked again)` });
+      }
+      return r;
+    };
     // The app now opens with one request (OPENING=separate makes the eight it used to, to compare).
     if (process.env.OPENING !== "separate") {
-      await get("/bootstrap", "GET /bootstrap (everything the app opens with)");
-      await get(`/channels/${p.channelIds[0]}/messages`, "GET channel messages");
+      const first = await get("/bootstrap", "GET /bootstrap (everything the app opens with)");
+      const second = await get(`/channels/${p.channelIds[0]}/messages`, "GET channel messages");
+      record("OPENING: person has the app open", performance.now() - opened, first.status === 200 && second.status === 200 ? "ok" : `failed ${first.status}/${second.status}`);
       return;
     }
     await get("/auth/me", "GET /auth/me");
@@ -281,7 +295,7 @@ async function pageLoads() {
   }));
 }
 
-async function chat(name, seconds, meanSec, generalShare = 0.5) {
+async function chat(name, seconds, meanSec, generalShare = CONFIG.soakGeneral) {
   phase = name;
   console.log(`▸ phase: ${name}: each person posts about every ${meanSec}s for ${seconds}s (${(people.length / meanSec).toFixed(0)} messages/s overall)`);
   const end = Date.now() + seconds * 1000;
@@ -299,7 +313,8 @@ async function chat(name, seconds, meanSec, generalShare = 0.5) {
         sent++;
         sentMsgs.set(r.data.id, { phase: name, expected: chId === p.channelIds[0] ? people.length - 1 : people.filter((q) => q.i % CONFIG.channels === p.i % CONFIG.channels).length - 1 });
       }
-      await sleep(-Math.log(1 - Math.random()) * meanSec * 1000);
+      // The wait to the next message is random (some are very long); never wait past the end of the phase.
+      await sleep(Math.min(-Math.log(1 - Math.random()) * meanSec * 1000, Math.max(0, end - Date.now()) + 1));
     }
   }));
   await sleep(3000);
@@ -395,7 +410,7 @@ async function uploadOne(p, bytes, label) {
   const t = performance.now();
   let status = 0;
   try {
-    const res = await fetch(CONFIG.base + ticket.data.uploadUrl, { method: "PUT", headers: { "x-forwarded-for": ip(p.i), origin: CONFIG.origin, cookie: p.cookie, "content-type": "application/octet-stream" }, body: bytes, signal: AbortSignal.timeout(120_000) });
+    const res = await fetch(baseOf(p.i) + ticket.data.uploadUrl, { method: "PUT", headers: { "x-forwarded-for": ip(p.i), origin: CONFIG.origin, cookie: p.cookie, "content-type": "application/octet-stream" }, body: bytes, signal: AbortSignal.timeout(120_000) });
     status = res.status; await res.text();
   } catch (e) { status = e.name === "TimeoutError" ? "timeout" : "error"; }
   record(`${label}: upload`, performance.now() - t, status);
@@ -403,7 +418,7 @@ async function uploadOne(p, bytes, label) {
   const d = performance.now();
   let got = 0, dstatus = 0;
   try {
-    const res = await fetch(CONFIG.base + ticket.data.uploadUrl, { headers: { "x-forwarded-for": ip(p.i), origin: CONFIG.origin, cookie: p.cookie }, signal: AbortSignal.timeout(120_000) });
+    const res = await fetch(baseOf(p.i) + ticket.data.uploadUrl, { headers: { "x-forwarded-for": ip(p.i), origin: CONFIG.origin, cookie: p.cookie }, signal: AbortSignal.timeout(120_000) });
     dstatus = res.status; got = (await res.arrayBuffer()).byteLength;
   } catch (e) { dstatus = e.name === "TimeoutError" ? "timeout" : "error"; }
   record(`${label}: download`, performance.now() - d, dstatus);

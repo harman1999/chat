@@ -29,11 +29,19 @@ export interface RequestOptions extends Omit<RequestInit, "body"> {
   signal?: AbortSignal;
 }
 
+/** How many times a read is asked again after a "busy" answer. */
+export const BUSY_RETRIES = 4;
+/** How long to wait before asking again: what the server asked for (2 s when it did not say), a little longer each time, plus up to 3 s of chance. */
+export function busyWaitMs(retryAfterSeconds: number, attempt: number, chance: number): number {
+  const told = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0 ? Math.min(retryAfterSeconds, 30) : 2;
+  return Math.round(told * 1000 * attempt + chance * 3000);
+}
+
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, headers, ...rest } = options;
   // A file goes up as its own bytes, typed as itself; anything else is JSON.
   const isFile = typeof Blob !== "undefined" && body instanceof Blob;
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const init: RequestInit = {
     ...rest,
     headers: {
       "Content-Type": isFile ? body.type || "application/octet-stream" : "application/json",
@@ -41,7 +49,17 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     },
     body: body === undefined ? undefined : isFile ? body : JSON.stringify(body),
     credentials: "include",
-  });
+  };
+  // "Busy" (503): the server is saying "not this second" and when to come back. A page that is only reading asks again after that, with a
+  // random extra wait so a crowd that was turned away together does not come back together. Only for reads: a write is never repeated for the person.
+  const isRead = (rest.method ?? "GET").toUpperCase() === "GET";
+  let response = await fetch(`${API_BASE_URL}${path}`, init);
+  for (let attempt = 1; isRead && response.status === 503 && attempt <= BUSY_RETRIES && !rest.signal?.aborted; attempt++) {
+    const told = Number(response.headers.get("retry-after"));
+    await response.body?.cancel().catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, busyWaitMs(told, attempt, Math.random())));
+    response = await fetch(`${API_BASE_URL}${path}`, init);
+  }
 
   if (!response.ok) {
     // The API answers failures as { code, message, status }. Preferring that

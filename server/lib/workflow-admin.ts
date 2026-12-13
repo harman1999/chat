@@ -102,6 +102,11 @@ export async function workflowProblem(workspaceId: string, userId: string, trigg
             names.add(field.name);
             if (field.value === HIDDEN_VALUE) return `${label}: type the value of the login field “${field.name}” again (it is not shown once saved, and it is not kept if the login address changes host).`;
           }
+          if (login.format === "basic") {
+            // The two fields are the user name and the password, called exactly that; a colon in a user name cannot be sent (RFC 7617).
+            if (login.fields.length !== 2 || !names.has("username") || !names.has("password")) return `${label}: a Basic login has two fields, called username and password.`;
+            if (login.fields.find((field) => field.name === "username")!.value.includes(":")) return `${label}: a Basic login's username cannot contain a colon.`;
+          }
           if (!TOKEN_PATH.test(login.tokenField)) return `${label}: say where the token is in the login's answer, like access_token or data.token.`;
           const headerProblem = headerNameProblem(login.header);
           if (headerProblem) return `${label}: the header the token is sent in: ${headerProblem}.`;

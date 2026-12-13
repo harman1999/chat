@@ -22,4 +22,4 @@ export const GET = handler(async () => {
     preferencesFor(user),
   ]);
   return json({ workspaceId, me: user, workspaces, channels, users, teams, notifications, inbox, preferences });
-});
+}, { lane: "open" });

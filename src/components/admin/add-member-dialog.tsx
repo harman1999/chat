@@ -64,6 +64,10 @@ export function AddMemberDialog({
   const isGuestRole = roles?.find((role) => role.id === roleId)?.kind === "guest";
   // For a guest: the public channels (by name) they are let into. They join no others, and not #general by default.
   const [guestChannels, setGuestChannels] = useState("");
+  // ...and optionally: kept to exactly those (nobody can add them to another), and/or at most this many in all.
+  const [lockGuest, setLockGuest] = useState(false);
+  const [capGuest, setCapGuest] = useState(false);
+  const [guestCap, setGuestCap] = useState("3");
   // Optional: when this account switches itself off (a contractor, a guest). Empty means open-ended.
   const [accessEnd, setAccessEnd] = useState("");
   const [password, setPassword] = useState(generatePassword);
@@ -99,6 +103,9 @@ export function AddMemberDialog({
     setTitle("");
     setRoleId(null);
     setGuestChannels("");
+    setLockGuest(false);
+    setCapGuest(false);
+    setGuestCap("3");
     setAccessEnd("");
     setPassword(generatePassword());
     setError(null);
@@ -128,6 +135,8 @@ export function AddMemberDialog({
         roleId: roleId || undefined,
         ...(accessEnd ? { accessExpiresAt: new Date(accessEnd).toISOString() } : {}),
         title: title.trim(),
+        ...(isGuestRole && lockGuest ? { lockChannels: true } : {}),
+        ...(isGuestRole && capGuest ? { maxChannels: Math.max(0, Math.floor(Number(guestCap) || 0)) } : {}),
         channels: isGuestRole
           ? guestChannels.split(/[\s,]+/).map((name) => name.replace(/^#/, "").toLowerCase()).filter(Boolean)
           : ["general"],
@@ -270,6 +279,26 @@ export function AddMemberDialog({
                   A guest sees only these channels, and only the people in them. Leave it empty to add them to channels afterwards (including
                   private ones). Guest accounts must be allowed under Administration → System.
                 </p>
+                <label className="flex items-center gap-2 text-sm text-fg">
+                  <input type="checkbox" checked={lockGuest} onChange={(event) => setLockGuest(event.target.checked)} />
+                  Keep them to exactly these channels
+                </label>
+                <label className="flex items-center gap-2 text-sm text-fg">
+                  <input type="checkbox" checked={capGuest} onChange={(event) => setCapGuest(event.target.checked)} />
+                  Allow at most
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={guestCap}
+                    disabled={!capGuest}
+                    aria-label="Most channels"
+                    onChange={(event) => setGuestCap(event.target.value)}
+                    className="h-7 w-16 rounded-md border border-border bg-surface px-2 text-sm text-fg disabled:opacity-50"
+                  />
+                  channels in all
+                </label>
+                <p className="text-2xs text-fg-subtle">Nobody, including members, can then add them to another channel. Direct messages are not counted.</p>
               </div>
             )}
 

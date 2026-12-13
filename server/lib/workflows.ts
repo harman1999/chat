@@ -46,7 +46,7 @@ export interface Header { name: string; value: string }
  * (`Authorization: Bearer …`). The field values are secrets like header values: sealed in the database, never given back, kept only
  * while the login address stays on the same host. The login's own answer is never shown, kept or put in a message.
  */
-export interface Login { url: string; format: "json" | "form"; fields: Header[]; tokenField: string; header: string; prefix: string }
+export interface Login { url: string; format: "json" | "form" | "basic"; fields: Header[]; tokenField: string; header: string; prefix: string }
 export const MAX_LOGIN_FIELDS = 5;
 export const loginFieldNameProblem = (name: string): string | null => (/^[A-Za-z0-9_.-]{1,40}$/.test(name) ? null : "a login field name is letters, digits, dots, dashes and underscores only");
 export const TOKEN_PATH = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
@@ -276,8 +276,12 @@ function replyValue(reply: Reply | undefined, dotted: string | undefined): strin
   return replyText(typeof at === "string" ? at : JSON.stringify(at));
 }
 /** What to send for a login: the fields as JSON or as a form, opened. */
-export function loginRequest(login: Login): { body: string; contentType: string } {
+export function loginRequest(login: Login): { body: string; contentType: string; authorization?: string } {
   const values = Object.fromEntries(login.fields.map((field) => [field.name, decryptSecret(field.value)]));
+  // Basic: no body; the two fields called username and password go in the Authorization header (RFC 7617), the way most older APIs want them.
+  if (login.format === "basic") {
+    return { body: "", contentType: "application/x-www-form-urlencoded", authorization: `Basic ${Buffer.from(`${values.username ?? ""}:${values.password ?? ""}`, "utf8").toString("base64")}` };
+  }
   return login.format === "json"
     ? { body: JSON.stringify(values), contentType: "application/json" }
     : { body: new URLSearchParams(values).toString(), contentType: "application/x-www-form-urlencoded" };

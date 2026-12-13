@@ -24,10 +24,13 @@ export async function workspacesFor(user: Who, workspaceId: string): Promise<Wor
     `SELECT w.id, w.name, w.slug, w.initials, w.plan, w.logo_updated_at,
             (SELECT count(*) FROM users u WHERE u.workspace_id = w.id
                AND u.account_status = 'active' AND NOT u.is_bot) AS member_count,
-            (SELECT count(*) FROM messages m
-               JOIN channel_members cm ON cm.channel_id = m.channel_id AND cm.user_id = $2
-               WHERE m.created_at > cm.last_read_at AND m.author_id <> $2
-                 AND m.thread_root_id IS NULL AND m.deleted_at IS NULL) AS unread_count,
+            -- Per channel the person is in, using the channel's own index. Written as one join over all messages, Postgres read every message
+            -- in the database to count one person's unread (143 ms with 340 000 messages, and growing with the history, on every opening).
+            (SELECT coalesce(sum(x.n), 0) FROM channel_members cm
+               CROSS JOIN LATERAL (SELECT count(*) AS n FROM messages m
+                 WHERE m.channel_id = cm.channel_id AND m.created_at > cm.last_read_at AND m.author_id <> $2
+                   AND m.thread_root_id IS NULL AND m.deleted_at IS NULL) x
+               WHERE cm.user_id = $2) AS unread_count,
             (SELECT count(*) FROM message_mentions mm
                JOIN messages m ON m.id = mm.message_id
                JOIN channel_members cm ON cm.channel_id = m.channel_id AND cm.user_id = $2

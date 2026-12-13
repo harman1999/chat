@@ -12,4 +12,4 @@ export const GET = handler(async (request: Request) => {
   return json(
     await searchRepo.search(params.get("q") ?? "", user.id, workspaceId, kinds),
   );
-}, { rateLimit: SEARCH_RULE });
+}, { rateLimit: SEARCH_RULE, lane: "search" });

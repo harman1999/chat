@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { env } from "../env";
 import type { ZodType } from "zod";
+import { laneFor, type LaneName } from "./admission";
 import { BusyError } from "./busy";
 import { clientIpFromHeaders } from "./client-ip";
 import { log, requestLogging, safePath } from "./log";
@@ -41,6 +42,8 @@ export interface HandlerOptions {
    * which authenticate by a secret in the request rather than by cookie.
    */
   allowCrossOrigin?: boolean;
+  /** Runs this route in a lane (see admission.ts): only a few at a time per process, the rest wait their turn. For reads that hit the database hard. */
+  lane?: LaneName;
 }
 
 const READ_ONLY_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -119,7 +122,12 @@ export function handler<A extends unknown[]>(
         }
       }
 
-      return await fn(...args);
+      const release = options.lane ? await laneFor(options.lane).acquire() : null;
+      try {
+        return await fn(...args);
+      } finally {
+        release?.();
+      }
     } catch (error) {
       if (error instanceof BusyError) {
         return problem(503, error.code, error.message, { "Retry-After": String(error.retryAfterSeconds) });

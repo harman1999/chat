@@ -347,6 +347,10 @@ export const createUserSchema = z.object({
   timezone: z.string().trim().max(64).optional().default("UTC"),
   /** Public channels to join, by name. */
   channels: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+  /** Guests only: keep them to exactly the channels they are put in now (see migration 0052). */
+  lockChannels: z.boolean().optional(),
+  /** Guests only: the most channels they may be in, counting the ones they are put in now (see migration 0053). */
+  maxChannels: z.number().int().min(0).max(100).optional(),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -586,7 +590,7 @@ const workflowAction = z.discriminatedUnion("type", [
     login: z
       .object({
         url: z.string().trim().min(1).max(600),
-        format: z.enum(["json", "form"]),
+        format: z.enum(["json", "form", "basic"]),
         fields: z.array(z.object({ name: z.string().trim().min(1).max(40), value: z.string().min(1).max(500).regex(/^[\x20-\x7e]+$/, "a login value is plain printable text") })).min(1).max(5),
         tokenField: z.string().trim().min(1).max(100),
         header: z.string().trim().min(1).max(40).default("Authorization"),

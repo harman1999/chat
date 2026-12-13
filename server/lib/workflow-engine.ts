@@ -25,13 +25,13 @@ async function record(workflowId: string, status: "ok" | "failed" | "skipped", d
  * not kept). Only through `safeFetch`, with its own short wait; the address, the credentials, the answer and the token are never put in an error.
  */
 async function logIn(login: Login, where: string): Promise<Record<string, string>> {
-  const { body, contentType } = loginRequest(login);
+  const { body, contentType, authorization } = loginRequest(login);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8_000);
   try {
     const response = await safeFetch(login.url, {
       method: "POST",
-      headers: { "content-type": contentType, accept: "application/json", "user-agent": "Helix-Workflows/1.0" },
+      headers: { "content-type": contentType, accept: "application/json", "user-agent": "Helix-Workflows/1.0", ...(authorization ? { authorization } : {}) },
       body,
       signal: controller.signal,
       maxBytes: 64 * 1024,

@@ -1327,7 +1327,7 @@ What makes a guest different is enforced by the server, not by what the screen s
   given another role. A **guest invite link** has "Let them be in at most N channels in all": the guest joins the channels the link names, then is capped; a number
   below the number of channels the link names is refused when you make it. In the audit log as `user.channel_cap_set`. API: `PUT /admin/users/{id}/channel-cap`
   `{maxChannels: N | null}`.
-- Not done: setting a limit or a cap when you *Add person*.
+- **When you add a guest directly** (Administration → Users → *Add member*, role Guest): under the channels they are put in there are **Keep them to exactly these channels** and **Allow at most N channels in all**. The account is created and put in the channels named first, and the list and the number are set after that (so they never refuse the guest's own first channels); a number below the channels named is refused before anything is made (`422 cap_below_channels`), and asking for either on a role that is not a guest is refused (`422 not_a_guest`). API: `lockChannels` and `maxChannels` on `POST /admin/users`.
 
 ### Link previews
 
@@ -1553,6 +1553,7 @@ Each phase was completed and verified before the next began.
 ### When the database is overloaded
 
 If every database connection (10 per web process) stays busy for 5 seconds, or Postgres is restarting, requests are answered `503` with `Retry-After: 2` (code `busy`) instead of a `500`, and the counter `database.busy` goes up (the log says `[db] no connection available …` at most every 30 seconds). A steady trickle means the database or the web process count needs attention; the load test found this at about 100 common-word searches a second on two cores.
+When a whole company opens the app in the same second, the heaviest reads (opening the app, showing a conversation, searching) go through a **lane** (`server/lib/admission.ts`): per web process, at most `LANE_OPEN` (4) opening requests and `LANE_SEARCH` (3) searches run at once and the rest wait their turn, in order; one that would wait longer than `LANE_MAX_WAIT_MS` (30 000), or when `LANE_MAX_QUEUE` (3 000) are already waiting, gets the same `503` `busy` with `Retry-After`. Without it, hundreds of requests asked for the 10 connections together and nearly all were refused (982 of 1000 opening requests, on a half-idle machine); with it, 1000 people opening the app in the same second all get in (median 44 s on two cores). The app asks again when a read is told "busy" (after the `Retry-After` wait, a little longer each time, with some chance added, 4 times; never a write). Raise the lane sizes on a machine with more cores (see `.env.example`).
 
 ### Being told when it is unwell
 
@@ -1653,7 +1654,10 @@ Administration → System → **Workflows**: "when this happens in a channel, do
   kept through a change only at the same place, with the same name, while the login address stays on the **same host**. The login address is hidden like the call's, must
   pass the same safe-address rules, and the header cannot be one the system sets or one the step already sends. A failed login says why in words ("logging in failed
   (the service answered 401)", "its answer has no “access_token”") and **never** shows the address, the credentials or the token; the login's answer is not kept and
-  is not `{{reply}}` (that is the call's own answer). Not supported: logins that need Basic credentials in a header, or more than one step.
+  is not `{{reply}}` (that is the call's own answer).
+  **Basic logins:** the format **Basic: send a username and password in the header** sends no body and puts the two fields, which must be called exactly `username` and `password`
+  (a username cannot contain a colon), in `Authorization: Basic …`; the token is then taken from the answer as above. The values are encrypted and hidden like any other login field.
+  Not supported: a login that needs more than one request (a login, then a second call to turn its answer into a token).
 - **Using the service's answer.** Steps after an outside step can use `{{reply}}` (what the service answered, as text) and `{{reply.field}}` (a field of a JSON
   answer; dots go deeper and a number picks from a list: `{{reply.items.0.title}}`). It is the answer of the **latest** outside step before it, in the same run and the
   same list of steps (using it with no earlier outside step is refused when saved). Each value is one line of at most 500 characters, an `@` in it is made
