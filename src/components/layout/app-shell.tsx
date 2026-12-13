@@ -3,12 +3,13 @@
 import * as React from "react";
 import { CallDock } from "@/components/chat/call-dock";
 import { ChannelDialogs } from "@/components/chat/channel-dialogs";
-import { SearchDialog } from "@/components/search";
+import { JumpDialog, SearchDialog } from "@/components/search";
 import { WorkspaceBootstrap } from "@/components/workspace/workspace-bootstrap";
 import { TeamRail, WorkspaceSidebar } from "@/components/sidebar";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useTheme } from "next-themes";
-import { useHotkeys, useMediaQuery, usePreferences, useRealtimeBridge, useTeamRail } from "@/hooks";
+import { useConversationMap, useHotkeys, useMediaQuery, usePreferences, useRealtimeBridge, useTeamRail } from "@/hooks";
+import { nextUnreadConversation } from "@/lib/conversation-order";
 import { enableNativePush, nativePush } from "@/lib/native-push";
 import { cn } from "@/lib/utils";
 import { pushService } from "@/services/pushService";
@@ -40,6 +41,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const toggleSidebar = useUIStore((state) => state.toggleSidebar);
   const toggleRightPanel = useUIStore((state) => state.toggleRightPanel);
   const setSearchOpen = useUIStore((state) => state.setSearchOpen);
+  const setJumpOpen = useUIStore((state) => state.setJumpOpen);
+  const setActiveConversation = useWorkspaceStore((state) => state.setActiveConversation);
+  const conversations = useConversationMap();
   const setShortcutsOpen = useUIStore((state) => state.setShortcutsOpen);
   const rightPanelView = useUIStore((state) => state.rightPanelView);
   // Below xl the right-hand surface is a slide-over. Mounting it only there
@@ -67,6 +71,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     React.useMemo(
       () => [
         { key: "k", mod: true, allowInInput: true, handler: () => setSearchOpen(true) },
+        { key: "j", mod: true, allowInInput: true, handler: () => setJumpOpen(true) },
+        {
+          // The first conversation with something unread (mentions first), other than the one open.
+          key: "ArrowDown",
+          alt: true,
+          shift: true,
+          allowInInput: true,
+          handler: () => {
+            const next = nextUnreadConversation(Object.values(conversations), useWorkspaceStore.getState().activeConversationId);
+            if (next) setActiveConversation(next.id);
+          },
+        },
         { key: "b", mod: true, handler: toggleSidebar },
         {
           key: ".",
@@ -91,7 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           },
         },
       ],
-      [resolvedTheme, savePreference, setBrowserTheme, setDetailsSheetOpen, setSearchOpen, setShortcutsOpen, toggleRightPanel, toggleSidebar],
+      [conversations, resolvedTheme, savePreference, setActiveConversation, setBrowserTheme, setDetailsSheetOpen, setJumpOpen, setSearchOpen, setShortcutsOpen, toggleRightPanel, toggleSidebar],
     ),
   );
 
@@ -163,6 +179,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       <SearchDialog />
+      <JumpDialog />
       <ShortcutsDialog />
       <ChannelDialogs />
       <CallDock />
