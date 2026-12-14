@@ -33,6 +33,20 @@ const FENCE = /^```([a-z0-9+#-]*)\n([\s\S]*?)```$/gim;
  * Ordered so the greediest delimiters win: inline code is matched before
  * emphasis so `**` inside a code span stays literal.
  */
+/**
+ * A labelled link `<https://real.example|https://bank.example>` can show one address and go to another. When the label itself looks
+ * like an address (a host name, with or without https://) that is not the host the link goes to, this is the host it really goes to,
+ * so it can be shown next to the label. Otherwise null.
+ */
+export function misleadingLinkHost(label: string, href: string): string | null {
+  const shown = /^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#]\S*)?$/i.exec(label.trim());
+  if (!shown) return null;
+  let target: string;
+  try { target = new URL(href).hostname; } catch { return null; }
+  const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
+  return bare(shown[1]) === bare(target) ? null : target;
+}
+
 const INLINE_PATTERN = new RegExp(
   [
     "`([^`\\n]+)`", // 1 code

@@ -3,6 +3,8 @@
  * native push plugin through `window.Capacitor`; it asks the person's permission, gets this phone's Firebase token, and
  * the server then sends to it (server/lib/fcm.ts). In an ordinary browser none of this exists and nothing happens.
  */
+import { safeSitePath } from "./safe-path";
+
 export interface NativePushPlugin {
   checkPermissions(): Promise<{ receive: string }>;
   requestPermissions(): Promise<{ receive: string }>;
@@ -61,7 +63,9 @@ export async function enableNativePush(
   // Tapping a notification opens the conversation it came from: a path on this site, never another address.
   void plugin.addListener("pushNotificationActionPerformed", (action) => {
     const url = action.notification.data?.url;
-    if (typeof url === "string" && url.startsWith("/") && !url.startsWith("//")) open(url);
+    // The same check as every other redirect: "/\\evil.example" and "/<tab>/evil.example" are read by a browser as another site.
+    const path = typeof url === "string" ? safeSitePath(url, "") : "";
+    if (path) open(path);
   });
   return token;
 }

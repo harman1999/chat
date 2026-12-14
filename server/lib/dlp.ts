@@ -71,30 +71,49 @@ export function patternProblem(pattern: string): string | null {
  * no check catches them all (`((a+))+$` and `(a|a)*$` pass it), and a pattern runs on every message in a process that serves
  * everyone, so the run itself is cut off: after 100 ms it counts as no match and is logged. (Node's vm timeout interrupts
  * a running regular expression; a plain `RegExp.test` cannot be stopped.)
+ *
+ * A pattern that runs out of time counts as a MATCH, not as no match: otherwise anyone could write text that makes an
+ * administrator's blocking rule time out, and send what it guards in the same message. (The rule's name then shows as the
+ * reason; the log says why.)
  */
 const patternContext = createContext({ re: null as RegExp | null, text: "" });
 const patternScript = new Script("re.test(text)");
-export function testPattern(pattern: string, text: string, timeoutMs = 100): boolean {
+function runPattern(pattern: string, text: string, timeoutMs: number): "match" | "no" | "timeout" {
   try {
     Object.assign(patternContext, { re: new RegExp(pattern, "i"), text });
-    return patternScript.runInContext(patternContext, { timeout: timeoutMs }) === true;
+    return patternScript.runInContext(patternContext, { timeout: timeoutMs }) === true ? "match" : "no";
   } catch (error) {
-    if ((error as { code?: string }).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") log.warn("[dlp] a custom pattern took too long and was skipped", { pattern: pattern.slice(0, 80) });
-    return false;
+    if ((error as { code?: string }).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") {
+      log.warn("[dlp] a custom pattern took too long: treated as a match", { pattern: pattern.slice(0, 80) });
+      return "timeout";
+    }
+    return "no"; // not a valid pattern: it never matches
   } finally {
     Object.assign(patternContext, { re: null, text: "" });
   }
 }
 
+export function testPattern(pattern: string, text: string, timeoutMs = 100): boolean {
+  return runPattern(pattern, text, timeoutMs) !== "no";
+}
+
 /** The names of the rules `text` trips, strongest action first. Never returns what matched. */
 export function scan(rules: DlpRule[], text: string): { block: string[]; flag: string[] } {
   const hits = { block: [] as string[], flag: [] as string[] };
+  // Once one custom pattern has run out of time, the rest are not run (each could cost as much again, and a workspace may have
+  // many): a blocking rule that cannot be checked is treated as tripped, a flagging one is skipped.
+  let stalled = false;
   for (const rule of rules) {
     if (!rule.enabled) continue;
     let matched = false;
     if (rule.builtin) matched = BUILTINS[rule.builtin]?.test(text) ?? false;
     else if (rule.pattern) {
-      matched = testPattern(rule.pattern, text);
+      if (stalled) matched = rule.action === "block";
+      else {
+        const result = runPattern(rule.pattern, text, 100);
+        stalled = result === "timeout";
+        matched = result !== "no";
+      }
     }
     if (matched) hits[rule.action].push(rule.name);
   }

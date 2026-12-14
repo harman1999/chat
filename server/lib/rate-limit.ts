@@ -3,7 +3,10 @@ import { UnavailableError } from "./busy";
 import { increment, logThrottled } from "./metrics";
 import { clientIpFromHeaders } from "./client-ip";
 import { sessionIdFor } from "./session-token";
-import { redis } from "./redis";
+import { redis, sessionKey } from "./redis";
+import { bearerToken } from "./bearer";
+import { hashSecret } from "./secrets";
+import { query } from "../db/client";
 
 export interface RateLimitRule {
   /** Requests allowed per window. */
@@ -145,19 +148,56 @@ async function identify(request: Request | undefined, scope: "identity" | "ip"):
 
   if (scope === "ip") return `ip:${ip}`;
 
+  let cookieToken: string | undefined;
   try {
     // Loaded when needed, not at start-up: the command-line tools share this file
     // but run outside Next.js, where this module does not exist.
     const { cookies } = await import("next/headers");
-    const store = await cookies();
-    const token = store.get(env.sessionCookie)?.value;
-    // The hash, never the cookie itself: a bucket name is a Redis key, and keys
-    // can be listed — they must not spell out live session tokens.
-    if (token && token.length <= 200) return `session:${sessionIdFor(token)}`;
+    cookieToken = (await cookies()).get(env.sessionCookie)?.value;
   } catch {
     /* outside a request context — fall through to IP */
   }
-  return `ip:${ip}`;
+  return identityFor({ ip, bearer: bearerToken(request?.headers.get("authorization")), cookieToken });
+}
+
+/**
+ * The bucket a caller is counted in. Someone who is signed in is counted as themselves (so a whole office behind one address
+ * does not share an allowance), but only when what they sent is a live session or token: a cookie or a bearer token that
+ * belongs to nothing must not give the caller a fresh, empty bucket each time it changes (a random cookie value per request
+ * would otherwise lift every limit, and a bot's token plus a junk cookie would be counted under the junk). A token that is
+ * checked first is the one that signs the request in, so it is the one that is counted.
+ */
+export async function identityFor(who: { ip: string; bearer?: string | null; cookieToken?: string | null }): Promise<string> {
+  try {
+    if (who.bearer?.startsWith("hlx_") && who.bearer.length <= 200 && (await tokenIsLive(who.bearer))) return `token:${hashSecret(who.bearer)}`;
+    const token = who.cookieToken;
+    // The hash, never the cookie itself: a bucket name is a Redis key, and keys
+    // can be listed — they must not spell out live session tokens.
+    if (token && token.length <= 200) {
+      const id = sessionIdFor(token);
+      if ((await redis.exists(sessionKey(id))) === 1) return `session:${id}`;
+    }
+  } catch {
+    /* Redis or the database is unreachable: count by address rather than not at all */
+  }
+  return `ip:${who.ip}`;
+}
+
+/** Whether a bot or OAuth token is currently valid. A yes is remembered for a minute (a revoked token is refused by the sign-in itself). */
+async function tokenIsLive(token: string): Promise<boolean> {
+  const hash = hashSecret(token);
+  const key = `rl:token-live:${hash}`;
+  if ((await redis.get(key)) === "1") return true;
+  const rows = await query<{ ok: boolean }>(
+    `SELECT true AS ok FROM integration_tokens WHERE token_hash = $1 AND revoked_at IS NULL
+     UNION ALL
+     SELECT true FROM oauth_access_tokens WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
+     LIMIT 1`,
+    [hash],
+  );
+  if (rows.length === 0) return false;
+  await redis.set(key, "1", "EX", 60);
+  return true;
 }
 
 /** Applied to every route that does not name its own rule. */

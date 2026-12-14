@@ -24,7 +24,10 @@ export const POST = handler(async (request: Request) => {
     throw error;
   }
 
-  const foreign = await integrationsRepo.foreignReference(workspaceId, body);
+  // A stored connection's access token is sent to the address typed here, so binding one is the Owner's, like the connection's other trust decisions.
+  if (body.connectionId && user.role !== "owner") return problem(403, "owner_only", "Only the Owner can send a stored connection's access token to an address: the token goes wherever the address points.");
+
+  const foreign = await integrationsRepo.foreignReference(workspaceId, body, user.id);
   if (foreign) return problem(404, "not_found", `That ${foreign} is not in this workspace`);
 
   const result = await integrationsRepo.createCommand({

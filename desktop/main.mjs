@@ -89,6 +89,9 @@ if (!app.requestSingleInstanceLock()) {
       event.preventDefault();
       if (mayOpenExternally(url)) void shell.openExternal(url);
     });
+    // A redirect from the server (or from a frame in it) to another site does not pass through will-navigate: refuse it the same way.
+    win.webContents.on("will-redirect", (event, url) => { if (!isInApp(url, origin)) event.preventDefault(); });
+    win.webContents.on("will-frame-navigate", (event) => { if (!isInApp(event.url, origin)) event.preventDefault(); });
     // The page's title carries the unread count ("(3) Helix"): shown as the badge, and in the window title with the server's name.
     win.webContents.on("page-title-updated", (event, title) => {
       event.preventDefault();
@@ -182,8 +185,9 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(() => {
     const ses = session.defaultSession;
-    ses.setPermissionRequestHandler((contents, permission, callback) => callback(Boolean(origin) && mayGrant(permission, contents.getURL(), origin)));
-    ses.setPermissionCheckHandler((contents, permission) => Boolean(origin) && mayGrant(permission, contents?.getURL() ?? "", origin));
+    // The page asking AND the frame asking (an embedded frame from elsewhere does not inherit what the app's page may do) must be the server's.
+    ses.setPermissionRequestHandler((contents, permission, callback, details) => callback(Boolean(origin) && mayGrant(permission, contents.getURL(), origin) && mayGrant(permission, details?.requestingUrl ?? contents.getURL(), origin)));
+    ses.setPermissionCheckHandler((contents, permission, requestingOrigin) => Boolean(origin) && mayGrant(permission, contents?.getURL() ?? "", origin) && mayGrant(permission, requestingOrigin ?? "", origin));
     // Screen sharing: the system's own picker decides what is shared; where there is none, the first screen.
     ses.setDisplayMediaRequestHandler(async (request, callback) => {
       if (!origin || !isInApp(request.securityOrigin ?? "", origin)) return callback({});

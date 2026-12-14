@@ -171,9 +171,15 @@ jobs:
           HELIX_ALLOWED_HOSTS: ${{ vars.HELIX_ALLOWED_HOSTS || '*' }}
           HELIX_URL: ${{ vars.HELIX_URL }}
         run: |
-          npm install --no-audit --no-fund
+          if [ -z "$HELIX_ALLOWED_HOSTS" ] || [ "$HELIX_ALLOWED_HOSTS" = "*" ]; then
+            echo "::warning title=Phone app accepts any server::HELIX_ALLOWED_HOSTS is not set (or is *): this APK lets the app open ANY server, with no navigation lock. Fine for trying it; set the repository variable HELIX_ALLOWED_HOSTS to your domains before giving it to people."
+          fi
+          npm ci --no-audit --no-fund
           npm run configure
           npx cap add android
+          # Capacitor's default lets adb and the cloud backup copy the app's data (cookies and signed-in sessions of every server it holds).
+          sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' android/app/src/main/AndroidManifest.xml
+          grep -q 'android:allowBackup="false"' android/app/src/main/AndroidManifest.xml
           npm run sync
       - name: Build the debug app
         working-directory: mobile/android
@@ -223,7 +229,7 @@ jobs:
           node-version: 22
       - name: Install
         working-directory: desktop
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Bake in the server address
         working-directory: desktop
         shell: bash

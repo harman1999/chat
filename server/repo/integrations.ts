@@ -132,13 +132,17 @@ export const integrationsRepo = {
   async foreignReference(
     workspaceId: string,
     refs: { channelId?: string | null; connectionId?: string | null },
+    /** Who is making the reference: when given, a private channel must be one they are in (what is said there is sent on, and an administrator who is not in it must not be able to have it sent to an address of their choosing). */
+    actorId?: string,
   ): Promise<"channel" | "connection" | null> {
     if (refs.channelId) {
-      const channel = await queryOne<{ ok: boolean }>(
-        `SELECT true AS ok FROM channels WHERE id = $1 AND workspace_id = $2 AND kind IN ('public', 'private')`,
-        [refs.channelId, workspaceId],
+      const channel = await queryOne<{ kind: string; member: boolean }>(
+        `SELECT c.kind, EXISTS (SELECT 1 FROM channel_members m WHERE m.channel_id = c.id AND m.user_id = $3) AS member
+           FROM channels c WHERE c.id = $1 AND c.workspace_id = $2 AND c.kind IN ('public', 'private')`,
+        [refs.channelId, workspaceId, actorId ?? ""],
       );
       if (!channel) return "channel";
+      if (actorId && channel.kind === "private" && !channel.member) return "channel";
     }
     if (refs.connectionId) {
       const connection = await queryOne<{ ok: boolean }>(

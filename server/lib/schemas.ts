@@ -369,7 +369,7 @@ const handle = z
  * checked in `outbound.ts`, because that needs DNS and must be re-checked at
  * send time anyway.
  */
-const targetUrl = z.string().trim().url().max(2_000);
+const targetUrl = z.string().trim().url().max(2_000).refine((value) => /^https?:\/\//i.test(value), "Must be an http or https address");
 
 export const createBotSchema = z.object({
   displayName: z.string().trim().min(1).max(80),

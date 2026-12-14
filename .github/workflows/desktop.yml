@@ -44,7 +44,7 @@ jobs:
           node-version: 22
       - name: Install
         working-directory: desktop
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Bake in the server address
         working-directory: desktop
         shell: bash

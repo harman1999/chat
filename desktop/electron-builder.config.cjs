@@ -11,6 +11,16 @@ module.exports = {
   appId: process.env.HELIX_APP_ID || "app.helix.chat",
   extraMetadata: { homepage, author: { name: "Helix", email: maintainerEmail } },
   "productName": "Helix",
+  // Switches built into the app's runtime: it cannot be started as a plain Node program (ELECTRON_RUN_AS_NODE, NODE_OPTIONS, --inspect),
+  // and it loads its code only from the packed app.asar, whose contents are checked on Windows and macOS. Without these, anyone who can
+  // run the installed app could run their own code under its name (and, on macOS, its camera and microphone permissions).
+  "electronFuses": {
+    "runAsNode": false,
+    "enableNodeOptionsEnvironmentVariable": false,
+    "enableNodeCliInspectArguments": false,
+    "enableEmbeddedAsarIntegrityValidation": true,
+    "onlyLoadAppFromAsar": true
+  },
   "files": [
     "main.mjs",
     "policy.mjs",

@@ -1,8 +1,9 @@
-import { checkText, dlpBlockedMessage, recordFlag } from "@server/lib/dlp";
+import { checkTextForChannel, dlpBlockedMessage, recordFlag } from "@server/lib/dlp";
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { publish } from "@server/lib/events";
 import { incomingWebhookPayloadSchema } from "@server/lib/schemas";
 import { integrationsRepo } from "@server/repo/integrations";
+import { channelsRepo } from "@server/repo/channels";
 import { messagesRepo } from "@server/repo/messages";
 import type { RateLimitRule } from "@server/lib/rate-limit";
 
@@ -38,7 +39,8 @@ export const POST = handler(
     const body = await parseBody(request, incomingWebhookPayloadSchema);
 
     // The same data policy as people's messages: a blocked post is refused, so the sender sees why.
-    const verdict = await checkText(hook.workspace_id, body.text);
+    // The channel's own rules too: a channel shared from another workspace belongs to its host.
+    const verdict = await checkTextForChannel(hook.workspace_id, await channelsRepo.hostWorkspaceOf(hook.channel_id), body.text);
     if (verdict.blocked.length > 0) return problem(422, "dlp_blocked", dlpBlockedMessage(verdict.blocked));
 
     const message = await messagesRepo.create({

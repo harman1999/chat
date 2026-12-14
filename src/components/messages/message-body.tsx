@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useConversationMap, useCurrentUserId, useCustomEmoji, useUsers } from "@/hooks";
-import { isJumboEmoji, parseMessage, type InlineToken } from "@/lib/message-format";
+import { isJumboEmoji, misleadingLinkHost, parseMessage, type InlineToken } from "@/lib/message-format";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/store";
 
@@ -104,6 +104,9 @@ function Inline({ tokens }: { tokens: InlineToken[] }) {
                 className="text-accent underline-offset-2 hover:underline"
               >
                 {token.label}
+                {misleadingLinkHost(token.label, token.href) && (
+                  <span className="ml-1 text-xs text-fg-muted" data-testid="link-real-host"> (goes to {misleadingLinkHost(token.label, token.href)})</span>
+                )}
               </a>
             );
           case "mention":

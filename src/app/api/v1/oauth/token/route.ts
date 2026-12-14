@@ -90,12 +90,12 @@ export const POST = handler(
       // stolen one stops working the moment the legitimate client uses theirs.
       const row = await queryOne<{ id: string; user_id: string; scopes: string[]; app_id: string }>(
         `UPDATE oauth_access_tokens SET revoked_at = now()
-          WHERE refresh_token_hash = $1 AND revoked_at IS NULL
+          WHERE refresh_token_hash = $1 AND revoked_at IS NULL AND app_id = $2 -- only the app it was issued to may spend it
             AND created_at > now() - interval '30 days' -- a refresh token does not live for ever
         RETURNING id, user_id, scopes, app_id`,
-        [hashSecret(presented)],
+        [hashSecret(presented), app.id],
       );
-      if (!row || row.app_id !== app.id) {
+      if (!row) {
         return oauthError(400, "invalid_grant", "The refresh token is unknown or revoked");
       }
 
