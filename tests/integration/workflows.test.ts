@@ -147,6 +147,32 @@ describe("workflows", () => {
     await db().query(`DELETE FROM channels WHERE id = $1`, [room]);
   });
 
+  it("stops running as its maker once they have been demoted (no longer allowed to change settings), and runs again if they are restored", async () => {
+    const admin = await createUser("admin");
+    const adminClient = await admin.signIn();
+    const room = (await adminClient.post("/channels", { name: unique("wfdemote"), kind: "public" })).data.id as string;
+    const wf = await make({ trigger: { type: "message_keyword", channelId: room, keyword: "demote-check" }, actions: [{ type: "post_message", channelId: room, text: "ran as the maker" }] }, adminClient);
+    expect(wf.status, JSON.stringify(wf.data)).toBe(201);
+    expect((await adminClient.post(`/channels/${room}/members`, { userIds: [member.id] })).status).toBeLessThan(300);
+    const roles = (await boss.get("/admin/roles")).data as { id: string; kind: string | null }[];
+    const roleOf = (kind: string) => roles.find((r) => r.kind === kind)!.id;
+
+    expect((await memberClient.post(`/channels/${room}/messages`, { body: "demote-check one" })).status).toBe(201);
+    await until(async () => (await runs(wf.data.id)).find((r) => r.status === "ok"), "a run while the maker is an administrator");
+
+    expect((await boss.put(`/admin/users/${admin.id}/role`, { roleId: roleOf("member") })).status).toBeLessThan(300);
+    expect((await memberClient.post(`/channels/${room}/messages`, { body: "demote-check two" })).status).toBe(201);
+    const failed = await until(async () => (await runs(wf.data.id)).find((r) => r.status === "failed"), "a failed run once the maker is demoted");
+    expect(failed.detail).toMatch(/no longer has the permission to change settings/);
+    const ranAsMaker = async () => ((await memberClient.get(`/channels/${room}/messages`)).data.items as { body: string }[]).filter((m) => m.body === "ran as the maker").length;
+    expect(await ranAsMaker()).toBe(1);
+
+    expect((await boss.put(`/admin/users/${admin.id}/role`, { roleId: roleOf("admin") })).status).toBeLessThan(300);
+    expect((await memberClient.post(`/channels/${room}/messages`, { body: "demote-check three" })).status).toBe(201);
+    await until(async () => (await ranAsMaker()) === 2, "it runs again once restored");
+    await db().query(`DELETE FROM channels WHERE id = $1`, [room]);
+  });
+
   it("stops relaying a channel once its maker has left it, even when every action channel is still theirs", async () => {
     const admin = await createUser("admin");
     const adminClient = await admin.signIn();

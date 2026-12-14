@@ -1,4 +1,5 @@
 import type { Message, User } from "@/types";
+import { inBackground } from "../db/client";
 import { checkTextForChannel, dlpBlockedMessage, recordFlag } from "./dlp";
 import { dispatchOutgoing } from "./dispatch";
 import { publish } from "./events";
@@ -103,8 +104,8 @@ export async function postMessage(input: {
   // The same people, and a push to their phones and browsers (also detached; see notify-push.ts).
   if (channel?.kind === "dm" || channel?.kind === "group_dm") {
     const about = { kind: "direct" as const, recipientIds: channel.memberIds, actor: user, channelId: id, channelLabel: "", text };
-    void emailAboutMessage(about);
-    void pushAboutMessage(about);
+    void inBackground(() => emailAboutMessage(about));
+    void inBackground(() => pushAboutMessage(about));
   } else if (message.mentionedUserIds.length > 0) {
     const about = {
       kind: "mention" as const,
@@ -114,8 +115,8 @@ export async function postMessage(input: {
       channelLabel: `#${channel?.name ?? "a channel"}`,
       text,
     };
-    void emailAboutMessage(about);
-    void pushAboutMessage(about);
+    void inBackground(() => emailAboutMessage(about));
+    void inBackground(() => pushAboutMessage(about));
   }
 
   // Replies in a thread someone follows, and messages containing a word someone watches: the same email and
@@ -123,7 +124,7 @@ export async function postMessage(input: {
   if (channel && channel.kind !== "dm" && channel.kind !== "group_dm") {
     const told = new Set<string>([user.id, ...message.mentionedUserIds]);
     const label = `#${channel.name}`;
-    void (async () => {
+    void inBackground(async () => {
       try {
         if (message.threadRootId) {
           const followers = (await notificationsRepo.threadFollowerIds(message.threadRootId, id)).filter((who) => !told.has(who));
@@ -148,19 +149,19 @@ export async function postMessage(input: {
       } catch (error) {
         console.error("[notify] thread and keyword notifications failed:", String(error));
       }
-    })();
+    });
   }
 
   // Detached on purpose: a slow external endpoint must not hold up the sender.
-  dispatchOutgoing({
+  inBackground(() => dispatchOutgoing({
     workspaceId,
     message,
     author: user,
     channelName: channel?.name ?? "",
-  });
+  }));
 
   if (!input.viaWorkflow) {
-    void runWorkflows({ kind: "message", workspaceId, channelId: id, channelName: channel?.name ?? "", text, userName: user.displayName, userId: user.id });
+    void inBackground(() => runWorkflows({ kind: "message", workspaceId, channelId: id, channelName: channel?.name ?? "", text, userName: user.displayName, userId: user.id }));
   }
 
   return { ok: true, message };

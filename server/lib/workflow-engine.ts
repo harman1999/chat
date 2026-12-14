@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { query, queryOne } from "../db/client";
 import { announceBoardChange } from "./board-notify";
 import { postMessage } from "./post-message";
+import { mayDo } from "./permission-checks";
 import { chooseSteps, dayIn, loginRequest, matches, MAX_RUNS_PER_MINUTE, openHeaders, pickPath, render, type Action, type Login, type Reply, type Branch, type Condition, type Trigger, type WorkflowEvent } from "./workflows";
 import { decryptSecret, hashSecret, signPayload } from "./secrets";
 import { safeFetch } from "./outbound";
@@ -112,6 +113,9 @@ async function perform(workflow: Row, event: WorkflowEvent, steps: Action[]): Pr
   if (!creatorId || (await usersRepo.accountStatus(creatorId)) !== "active") throw new Error("The person who made this workflow is no longer active.");
   const creator = await usersRepo.get(creatorId, event.workspaceId);
   if (!creator) throw new Error("The person who made this workflow is no longer in the workspace.");
+  // Workflows are made by people who may change the workspace's settings; one who has since lost that (demoted) no longer has
+  // work running in their name, relaying channels and posting as them, until they hold it again.
+  if (!(await mayDo(creator, "p_admin_settings"))) throw new Error(`${creator.displayName} no longer has the permission to change settings, which a workflow needs from the person it runs as.`);
 
   // The channel the workflow listens to: its maker must still be in it, or what is said there would keep being relayed
   // for someone who can no longer read it (it was checked only when the workflow was made).
