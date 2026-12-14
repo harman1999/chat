@@ -402,7 +402,10 @@ export const integrationsRepo = {
       `SELECT id, target_url, signing_secret, name, connection_id
        FROM outgoing_webhooks
        WHERE workspace_id = $1 AND is_enabled
-         AND (channel_id IS NULL OR channel_id = $2)
+         AND (channel_id = $2
+              -- A hook for the whole workspace hears the public channels only: what is said in a private channel or a direct
+              -- message goes to an outside address only when a hook was set up for that very channel.
+              OR (channel_id IS NULL AND EXISTS (SELECT 1 FROM channels c WHERE c.id = $2 AND c.workspace_id = $1 AND c.kind = 'public')))
          AND (cardinality(trigger_words) = 0 OR $3 = ANY(trigger_words))
        LIMIT 20`,
       [workspaceId, channelId, firstWord],
