@@ -10,6 +10,7 @@ import { usePreferences } from "@/hooks";
 import { SHORTCUTS, displayKey } from "@/lib/keyboard";
 import { useSettingsStore, useUIStore } from "@/store";
 import type { SendBehavior } from "@/types";
+import { NativeServerSettings } from "./native-server-settings";
 import {
   SegmentedControl,
   SettingRow,
@@ -24,6 +25,7 @@ export function PreferencesSettings() {
 
   return (
     <>
+      <NativeServerSettings />
       <SettingSection title="Language and region" description="Affects dates, times and the interface.">
         <SettingRow
           label="Language"
