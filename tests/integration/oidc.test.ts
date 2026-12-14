@@ -123,13 +123,18 @@ describe("OpenID Connect single sign-on", () => {
       expect((await boss.put("/admin/sso", settings({ enabled: false, enforced: true }))).data.code).toBe("not_enabled");
     });
 
-    it("refuse to require it until the person asking has signed in that way once", async () => {
+    it("only the owner may change the provider: an administrator (who holds the authentication permission) is refused", async () => {
       await configure();
       const admin = await (await createUser("admin")).signIn();
-      const refused = await admin.put("/admin/sso", settings({ enforced: true }));
-      expect(refused.status).toBe(422);
-      expect(refused.data.code).toBe("try_first");
-      // the owner is not asked: they sign in with a password, never through the provider, so cannot be locked out
+      // otherwise an administrator could point sign-in at a provider they run, which then vouches for another administrator's address
+      expect((await admin.get("/admin/sso")).status).toBe(200);
+      for (const body of [settings({ enforced: true }), settings({ issuer: idp.issuer, clientId: "attacker" })]) {
+        const refused = await admin.put("/admin/sso", body);
+        expect(refused.status).toBe(403);
+        expect(refused.data.code).toBe("owner_only");
+      }
+      expect((await boss.get("/admin/sso")).data.clientId).toBe(CLIENT_ID);
+      // the owner is not asked to sign in that way first: they sign in with a password, never through the provider, so cannot be locked out
       expect((await boss.put("/admin/sso", settings({ enforced: true }))).status).toBeLessThan(300);
     });
 
@@ -356,12 +361,8 @@ describe("OpenID Connect single sign-on", () => {
   describe("when single sign-on is required", () => {
     it("switches passwords off for everyone but the owner, and says so", async () => {
       await configure();
-      const admin = await createUser("admin");
       const member = await createUser("member");
-      // The person turning it on must have used it once.
-      landedAt((await signInWith({ sub: unique("sub"), email: admin.email })).callback);
-      const adminClient = await admin.signIn();
-      expect((await adminClient.put("/admin/sso", settings({ enforced: true }))).status).toBe(200);
+      expect((await boss.put("/admin/sso", settings({ enforced: true }))).status).toBe(200);
 
       expect((await api("GET", "/auth/sso/options")).data.enforced).toBe(true);
       const refused = await api("POST", "/auth/login", { body: { email: member.email, password: member.password }, ip: newIp() });

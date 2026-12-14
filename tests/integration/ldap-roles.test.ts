@@ -68,17 +68,18 @@ describe.skipIf(!available)("LDAP group to role mapping", () => {
       expect((await boss.get("/admin/ldap")).data.settings).toMatchObject({ groupBase: GROUPS, roleMappings: [{ group: g, roleId: roles.admin }], defaultRoleId: roles.member });
     });
 
-    it("cannot be used by an administrator to hand out Administrator", async () => {
+    it("cannot be changed by an administrator at all: only the owner configures the directory (and so who it may make an Administrator)", async () => {
       await configure(); // saved with no mappings
       const admin = await (await createUser("admin")).signIn();
       const g = `cn=a,${GROUPS}`;
-      const refused = await admin.put("/admin/ldap", settings({ groupBase: GROUPS, roleMappings: [{ group: g, roleId: roles.admin }] }));
-      expect(refused.status).toBe(422);
-      expect(refused.data.message).toMatch(/below your own level/);
-      expect((await admin.put("/admin/ldap", settings({ groupBase: GROUPS, roleMappings: [{ group: g, roleId: roles.member }] }))).status).toBe(200);
-      // An existing Administrator mapping (made by the Owner) can stay when an administrator saves something else.
+      for (const roleId of [roles.admin, roles.member]) {
+        const refused = await admin.put("/admin/ldap", settings({ groupBase: GROUPS, roleMappings: [{ group: g, roleId }] }));
+        expect(refused.status).toBe(403);
+        expect(refused.data.code).toBe("owner_only");
+      }
+      expect((await admin.get("/admin/ldap")).status).toBe(200);
+      // the owner can, including mapping a group to Administrator
       await configure({ roleMappings: [{ group: g, roleId: roles.admin }] });
-      expect((await admin.put("/admin/ldap", settings({ groupBase: GROUPS, sessionHours: 12, roleMappings: [{ group: g, roleId: roles.admin }] }))).status).toBe(200);
     });
   });
 

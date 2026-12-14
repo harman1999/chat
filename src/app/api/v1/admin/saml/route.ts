@@ -24,6 +24,8 @@ export const GET = handler(async () => {
 export const PUT = handler(async (request: Request) => {
   const { user, workspaceId } = await requireUserSession();
   await requirePermission(user.id, "p_admin_auth");
+  // Owner only (not every holder of the permission): see docs/security-scan.md.
+  if (user.role !== "owner") return problem(403, "owner_only", "Only the Owner can change how people sign in through an outside provider: a provider can vouch for anyone's email address, so whoever sets it up could sign in as another administrator.");
   const body = await parseBody(request, samlSettingsSchema);
 
   const addressProblem = ssoUrlProblem(body.ssoUrl);

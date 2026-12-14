@@ -118,9 +118,11 @@ describe("SAML single sign-on", () => {
 
     it("refuse to require SAML before the person asking has signed in with it", async () => {
       const admin = await (await createUser("admin")).signIn();
+      // only the owner changes the provider (an administrator could otherwise point it at one they run, and sign in as a peer)
       const reply = await admin.put("/admin/saml", settings({ enforced: true }));
-      expect(reply.status).toBe(422);
-      expect(reply.data.code).toBe("try_first");
+      expect(reply.status).toBe(403);
+      expect(reply.data.code).toBe("owner_only");
+      expect((await admin.get("/admin/saml")).status).toBe(200);
       // the owner is not asked: they sign in with a password, never through the provider, so cannot be locked out
       expect((await boss.put("/admin/saml", settings({ enforced: true }))).status).toBeLessThan(300);
     });
@@ -381,11 +383,8 @@ describe("SAML single sign-on", () => {
     it("switches passwords off for members once the administrator has proved it works, and never for the owner", async () => {
       await configure();
       const ownerEmail = (await db().query(`SELECT email FROM users WHERE email = 'owner@test.helix.invalid'`)).rows[0].email;
-      // an administrator proves it works by signing in through the provider; the owner never does
-      const admin = await createUser("admin");
-      expect(sess((await signInWith({ email: admin.email })).reply)).not.toBe("");
-      const adminClient = await admin.signIn();
-      expect((await adminClient.put("/admin/saml", settings({ enforced: true }))).status).toBeLessThan(300);
+      // the owner turns it on; they never sign in through the provider themselves
+      expect((await boss.put("/admin/saml", settings({ enforced: true }))).status).toBeLessThan(300);
 
       const member = await createUser("member");
       const blocked = await api("POST", "/auth/login", { body: { email: member.email, password: member.password }, ip: newIp() });
