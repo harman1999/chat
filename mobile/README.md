@@ -10,6 +10,8 @@ A Capacitor shell that shows your server, like the desktop app: the page runs fr
 
 Then open the project in Xcode / Android Studio to run it on a device and to archive for the stores.
 
+**The Android app from CI asks which server to open** (it is built with `HELIX_ALLOWED_HOSTS`, below): set the repository variable `HELIX_ALLOWED_HOSTS` to your domains; without it the debug app accepts any server. A build made with only `HELIX_URL`, or the saved `capacitor.config.json` (which names `chat.example.com`, a placeholder), opens that one server directly and never asks.
+
 CI builds an unsigned debug app for Android on every push (the `android` job in `.github/workflows/ci.yml`; the APK is kept as a build artifact for a week), so the project is known to compile. That job is the only proof so far: nothing has run on a phone. Not built here: the production server has no JDK or Android SDK, and iOS needs a Mac.
 
 **Many companies, one app (server list).** By default the app shows the one server it is built for. To let people hold several (a person at a company with many Helix servers, or one app for all your companies), build it with a list of the servers or domains it may open:

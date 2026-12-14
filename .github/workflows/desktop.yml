@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: "Address of your Helix server (https); when empty, the repository variable HELIX_URL is used"
+        description: "Address of your Helix server (https), to have it in the app from the start. When empty, the repository variable HELIX_URL is used; with neither, the app asks which server to open"
         required: false
 
 permissions:
@@ -49,7 +49,9 @@ jobs:
         working-directory: desktop
         shell: bash
         run: |
-          node -e "require('fs').writeFileSync('app-config.json', JSON.stringify({ url: process.env.HELIX_URL }))"
+          # An address set (repository variable HELIX_URL, or typed for this run) is the server in the app's list from the start; with
+          # none, the app asks which server to open, like the phone app does. Either way people can add more from the Servers menu.
+          node -e "require('fs').writeFileSync('app-config.json', JSON.stringify(process.env.HELIX_URL ? { url: process.env.HELIX_URL } : {}))"
       - name: Build the installer
         working-directory: desktop
         run: npx electron-builder --config electron-builder.config.cjs ${{ matrix.args }} --publish never

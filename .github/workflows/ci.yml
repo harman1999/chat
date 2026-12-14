@@ -163,7 +163,13 @@ jobs:
       - name: Configure and add the Android project
         working-directory: mobile
         env:
-          HELIX_URL: https://chat.example.com
+          # A phone app that asks which server to open (mobile/README.md, "Many companies, one app"). HELIX_ALLOWED_HOSTS is the
+          # list of hosts or *.domain patterns it may open: set the repository variable to your domains (for example
+          # "*.yourcompany.com, chat.other.org"). Without it this debug build accepts ANY server ("*": the navigation lock is off),
+          # which is fine for trying the app and not for one you give to people. HELIX_URL (also a repository variable, optional)
+          # is a server in the list from the start; leave it unset and the app asks.
+          HELIX_ALLOWED_HOSTS: ${{ vars.HELIX_ALLOWED_HOSTS || '*' }}
+          HELIX_URL: ${{ vars.HELIX_URL }}
         run: |
           npm install --no-audit --no-fund
           npm run configure
@@ -193,8 +199,8 @@ jobs:
           retention-days: 7
 
   # The desktop app (desktop/, Electron) for Linux, Windows and macOS: unsigned installers, kept as downloads on every run.
-  # Built for HELIX_URL when you set that repository variable, else a placeholder address. For an installer pointing at your
-  # own server by hand, use the "Desktop apps" workflow. Signing needs your certificates (desktop/README.md).
+  # Built with HELIX_URL in its list of servers when you set that repository variable; with none, the app asks which server to open.
+  # For an installer with your server in it by hand, use the "Desktop apps" workflow. Signing needs your certificates (desktop/README.md).
   desktop:
     strategy:
       fail-fast: false
@@ -206,7 +212,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
-      HELIX_URL: ${{ vars.HELIX_URL || 'https://chat.example.com' }}
+      HELIX_URL: ${{ vars.HELIX_URL }}
       HELIX_APP_ID: ${{ vars.HELIX_APP_ID }}
       HELIX_MAINTAINER_EMAIL: ${{ vars.HELIX_MAINTAINER_EMAIL }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
@@ -222,7 +228,9 @@ jobs:
         working-directory: desktop
         shell: bash
         run: |
-          node -e "require('fs').writeFileSync('app-config.json', JSON.stringify({ url: process.env.HELIX_URL }))"
+          # An address set (repository variable HELIX_URL, or typed for this run) is the server in the app's list from the start; with
+          # none, the app asks which server to open, like the phone app does. Either way people can add more from the Servers menu.
+          node -e "require('fs').writeFileSync('app-config.json', JSON.stringify(process.env.HELIX_URL ? { url: process.env.HELIX_URL } : {}))"
       - name: Build the installer
         working-directory: desktop
         run: npx electron-builder --config electron-builder.config.cjs ${{ matrix.args }} --publish never
