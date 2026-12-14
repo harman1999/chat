@@ -283,7 +283,3 @@ export class ForbiddenError extends Error {
   }
 }
 
-export async function clientIp(): Promise<string | null> {
-  const list = await headers();
-  return clientIpFromHeaders(list);
-}

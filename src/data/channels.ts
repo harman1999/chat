@@ -244,4 +244,3 @@ export const conversationsById: Record<string, Channel> = Object.fromEntries(
   allConversations.map((conversation) => [conversation.id, conversation]),
 );
 
-export const defaultChannelId = "ch_general";

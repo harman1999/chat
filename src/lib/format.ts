@@ -9,13 +9,6 @@ export function initialsOf(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-/** Stable avatar palette index so a user keeps the same colour everywhere. */
-export function avatarPaletteIndex(seed: string, buckets = 8): number {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  return hash % buckets;
-}
-
 export function formatTime(iso: string, locale = "en-US"): string {
   return new Date(iso).toLocaleTimeString(locale, {
     hour: "numeric",

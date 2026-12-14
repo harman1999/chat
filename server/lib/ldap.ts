@@ -107,8 +107,6 @@ export function validateDn(label: string, dn: string): string | null {
   return null;
 }
 
-export const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9-]{0,63}$/;
-
 export function parseLdapUrl(url: string): { secure: boolean; host: string; port: number } {
   const match = /^(ldaps?):\/\/([^/:?#\s@]+|\[[0-9a-fA-F:.]+\])(?::(\d{1,5}))?\/?$/.exec(url.trim());
   if (!match) throw new LdapError("config", "The address must look like ldaps://directory.example.com or ldap://directory.example.com:389.");
@@ -361,16 +359,6 @@ export async function testConnection(config: LdapConfig): Promise<{ baseFound: b
   } catch (error) {
     if (error instanceof LdapError) throw error;
     throw new LdapError("config", "The search base was not found, or the service account may not read it.");
-  } finally {
-    await client.unbind().catch(() => undefined);
-  }
-}
-
-/** Looks someone up, without checking a password. */
-export async function findUser(config: LdapConfig, username: string): Promise<DirectoryEntry | null> {
-  const client = await connectAsService(config);
-  try {
-    return await search(client, config, username);
   } finally {
     await client.unbind().catch(() => undefined);
   }

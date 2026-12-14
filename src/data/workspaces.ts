@@ -39,4 +39,3 @@ export const workspaces: Workspace[] = [
   },
 ];
 
-export const activeWorkspaceId = "ws_northwind";

@@ -635,7 +635,3 @@ export const messagesByChannel: Record<ID, Message[]> = {
   dm_ops_group: dmGroup,
 };
 
-export const pinnedMessageIds: Record<ID, ID[]> = {
-  ch_general: ["m_gen_2", "m_gen_4"],
-  ch_devops: ["m_dev_1"],
-};

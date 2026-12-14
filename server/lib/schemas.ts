@@ -142,10 +142,6 @@ export const profileSchema = z.object({
   timezone: z.string().trim().max(64).optional(),
 });
 
-export const emailSchema = z.object({
-  email: z.string().trim().email().max(320),
-});
-
 export const emailChangeSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(320),
   /** The current password: whoever controls the address controls sign-in. */

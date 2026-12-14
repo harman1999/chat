@@ -6,17 +6,6 @@ export const APP = {
   version: "0.1.0",
 } as const;
 
-export const LAYOUT = {
-  topBarHeight: 52,
-  sidebarWidth: 276,
-  sidebarCollapsedWidth: 64,
-  rightPanelWidth: 320,
-  rightPanelWideWidth: 400,
-  mobileBreakpoint: 768,
-  tabletBreakpoint: 1024,
-  rightPanelBreakpoint: 1280,
-} as const;
-
 export const AVATAR_PALETTE = [
   "bg-[oklch(0.62_0.15_258)]",
   "bg-[oklch(0.60_0.15_320)]",

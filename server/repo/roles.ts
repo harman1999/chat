@@ -18,15 +18,6 @@ export async function roleIdFor(workspaceId: string, kind: RoleKind): Promise<st
   return row.id;
 }
 
-/** The kind of a role, or null for a custom role or one outside the workspace. */
-export async function kindOf(workspaceId: string, roleId: string): Promise<RoleKind | null> {
-  const row = await queryOne<{ kind: RoleKind | null }>(
-    `SELECT kind FROM roles WHERE id = $1 AND workspace_id = $2`,
-    [roleId, workspaceId],
-  );
-  return row?.kind ?? null;
-}
-
 /** The name of a person's role, for showing which one they hold. */
 export async function roleNameOf(userId: string): Promise<string | null> {
   const row = await queryOne<{ name: string }>(
