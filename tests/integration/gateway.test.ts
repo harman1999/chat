@@ -365,6 +365,28 @@ describe("the live-connection gateway", () => {
       a.socket.close();
     });
 
+    it("stops sending a channel to someone an administrator removed from it (guest channel limit), without waiting for a reconnect", async () => {
+      const boss = await owner();
+      const room = (await boss.post("/channels", { name: unique("gw-removed"), kind: "public" })).data.id as string;
+      const setGuests = (on: boolean) => db().query(`UPDATE workspaces SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{allowGuestAccounts}', $1::jsonb)`, [JSON.stringify(on)]);
+      await setGuests(true);
+      const guest = await createUser("guest").finally(() => setGuests(false));
+      expect((await boss.post(`/channels/${room}/members`, { userIds: [guest.id] })).status).toBeLessThan(300);
+      const guestIn = await guest.signIn();
+      // (no userId: a guest is not announced online to anyone, so there is no "online" frame to wait for)
+      const c = connect({ cookie: guestIn.cookie });
+      await until(() => c.socket.readyState === WebSocket.OPEN, "the connection to open");
+      await sleep(1_000);
+      await publish({ event: "message.created", audience: { channelId: room }, payload: { n: "while-a-member" } });
+      await until(() => heard(c, "message.created", (payload) => payload.n === "while-a-member"), "the guest to hear the channel while a member");
+      expect((await boss.put(`/admin/users/${guest.id}/channel-limit`, { channelIds: [], removeOthers: true })).status).toBe(204);
+      await sleep(600);
+      await publish({ event: "message.created", audience: { channelId: room }, payload: { n: "after-removal" } });
+      await sleep(600);
+      expect(heard(c, "message.created", (payload) => payload.n === "after-removal"), "a removed guest must not keep receiving the channel").toBe(false);
+      c.socket.close();
+    });
+
     it("picks up a channel someone is added to without a reconnect", async () => {
       const c = await connected({ cookie: carolIn.cookie, userId: carol.id });
       await publish({ event: "message.created", audience: { channelId }, payload: { n: "before" } });

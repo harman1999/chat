@@ -84,6 +84,30 @@ describe("a hold on a channel", () => {
     await boss.delete(`/admin/legal-holds/${hold.data.id}`);
   });
 
+  it("does not serve the file of a deleted message to the channel's other members (kept for the hold only)", async () => {
+    const boss = await owner();
+    const user = await (await createUser("member")).signIn();
+    const colleagueAccount = await createUser("member");
+    const colleague = await colleagueAccount.signIn();
+    const channelId = await channelFor(user, [colleagueAccount.id]);
+    const ticket = await user.post("/files/upload-ticket", { fileName: "gone.txt", mimeType: "text/plain", sizeBytes: 3 });
+    expect((await request("PUT", ticket.data.uploadUrl, { raw: new Uint8Array(Buffer.from("abc")), cookie: user.cookie, ip: user.ip })).status).toBe(204);
+    const fileId = ticket.data.attachmentId as string;
+    const id = await send(user, channelId, "with a file", [fileId]);
+    const hold = await place(boss, { scope: "channels", channelIds: [channelId] });
+
+    expect((await colleague.get(`/files/${fileId}/content`)).status).toBe(200);
+    expect(JSON.stringify((await colleague.get(`/channels/${channelId}/files`)).data)).toContain(fileId);
+    expect((await user.delete(`/messages/${id}`)).status).toBe(204);
+
+    expect((await colleague.get(`/files/${fileId}/content`)).status).toBe(404);
+    expect(JSON.stringify((await colleague.get(`/channels/${channelId}/files`)).data)).not.toContain(fileId);
+    expect(JSON.stringify((await colleague.get(`/search?q=gone&type=file`)).data)).not.toContain(fileId);
+    // still there for the hold
+    expect((await db().query(`SELECT 1 FROM attachments WHERE id = $1`, [fileId])).rowCount).toBe(1);
+    await boss.delete(`/admin/legal-holds/${hold.data.id}`);
+  });
+
   it("does not change what happens outside the hold", async () => {
     const user = await (await createUser("member")).signIn();
     const channelId = await channelFor(user);

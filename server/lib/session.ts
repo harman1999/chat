@@ -229,7 +229,10 @@ export async function getSession(): Promise<SessionContext | null> {
   const user = await queryOne<UserRow & { workspace_id: string }>(
     // A workspace that has been put away (archived_at) lets nobody in, whatever
     // session they still hold.
+    // A deactivated account lets nobody in either, whatever session cookie is still alive: every path that deactivates
+    // someone also ends their sessions, and this makes that true even for a path added later that forgets to.
     `SELECT ${USER_COLUMNS}, u.workspace_id FROM users u WHERE u.id = $1
+       AND u.account_status <> 'deactivated'
        AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = u.workspace_id AND w.archived_at IS NOT NULL)`,
     [userId],
   );

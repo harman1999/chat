@@ -100,6 +100,23 @@ describe.skipIf(!available)("LDAP sign-in", () => {
       expect(audit).not.toContain(ADMIN_PASSWORD);
     });
 
+    it("do not reuse the saved password for another directory: a new address needs the password typed again", async () => {
+      const { bindPassword, ...elsewhere } = settings({ url: "ldaps://elsewhere.invalid:636" });
+      void bindPassword;
+      const saved = await boss.put("/admin/ldap", elsewhere);
+      expect(saved.status).toBe(422);
+      const tried = await boss.post("/admin/ldap/test", { settings: elsewhere });
+      expect(tried.status).toBe(422);
+      expect(tried.data.message).toMatch(/password/i);
+      const triedUser = await boss.post("/admin/ldap/test-user", { settings: elsewhere, username: "anyone" });
+      expect(triedUser.status).toBe(422);
+      // another service account on the same address is another credential too
+      const { bindPassword: p2, ...otherAccount } = settings({ bindDn: "cn=someone-else,dc=example,dc=org" });
+      void p2;
+      expect((await boss.put("/admin/ldap", otherAccount)).status).toBe(422);
+      await configure();
+    });
+
     it("keep the saved password when it is left blank", async () => {
       const { bindPassword, ...blank } = settings({ sessionHours: 12 });
       void bindPassword;

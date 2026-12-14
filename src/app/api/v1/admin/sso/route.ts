@@ -44,7 +44,9 @@ export const PUT = handler(async (request: Request) => {
     return problem(422, "not_enabled", "Single sign-on has to be on before it can be required.");
   }
   if (body.enabled) {
-    if (!body.clientSecret && !stored?.hasSecret) {
+    // The saved secret is kept only for the same provider and client; a new address or client id needs it entered again.
+    const keepsSecret = !!stored?.hasSecret && stored.issuer === body.issuer && stored.clientId === body.clientId;
+    if (!body.clientSecret && !keepsSecret) {
       return problem(422, "secret_required", "Enter the client secret before turning single sign-on on.");
     }
     try {

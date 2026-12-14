@@ -65,7 +65,9 @@ export async function validateRoleMappings(workspaceId: string, actorRank: Rank,
 }
 
 export async function configFor(workspaceId: string, input: LdapInput, bindPassword: string | undefined): Promise<LdapConfig | null> {
-  const password = bindPassword || (await ldapRepo.saved(workspaceId))?.config.bindPassword;
+  // The saved password is only ever sent to the directory it was saved for: typing another address (or account) needs the password again.
+  const saved = bindPassword ? null : (await ldapRepo.saved(workspaceId))?.config;
+  const password = bindPassword || (saved && saved.url === input.url && saved.bindDn === input.bindDn && saved.startTls === input.startTls ? saved.bindPassword : undefined);
   if (!password) return null;
   return {
     url: input.url,

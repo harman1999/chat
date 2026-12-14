@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createUser, db, newIp, owner, request, unique, type Client } from "./helpers";
+import { cache, createUser, db, newIp, owner, request, unique, type Client } from "./helpers";
 
 /** SCIM groups: a group the provider pushes is a team, and only a team the provider owns. */
 
@@ -122,6 +122,27 @@ describe("SCIM groups", () => {
     expect(dup.data.schemas).toContain("urn:ietf:params:scim:api:messages:2.0:Error");
     expect((await scim("GET", "/Groups/team_nope")).status).toBe(404);
     expect(g.id).toBeTruthy();
+  });
+
+  it("tells the live connections when someone leaves a group (they lose its channels), so they stop receiving them", async () => {
+    const a = await createUser("member");
+    const b = await createUser("member");
+    const g = await group(name(), { members: members(a.id, b.id) });
+    const heard: { event: string; audience?: { userIds?: string[] } }[] = [];
+    const listener = cache().duplicate();
+    await listener.subscribe("helix:events");
+    listener.on("message", (_channel, raw) => { try { heard.push(JSON.parse(raw)); } catch { /* not ours */ } });
+    try {
+      const removed = await scim("PATCH", `/Groups/${g.id}`, { schemas: [PATCH_OP], Operations: [{ op: "Remove", path: `members[value eq "${a.id}"]` }] });
+      expect(removed.status).toBe(200);
+      const end = Date.now() + 5_000;
+      while (Date.now() < end && !heard.some((e) => e.event === "channel.membership" && e.audience?.userIds?.includes(a.id))) await new Promise((r) => setTimeout(r, 50));
+      const told = heard.filter((e) => e.event === "channel.membership");
+      expect(told.some((e) => e.audience?.userIds?.includes(a.id))).toBe(true);
+      expect(told.some((e) => e.audience?.userIds?.includes(b.id)), "someone who stayed is not named").toBe(false);
+    } finally {
+      await listener.quit();
+    }
   });
 
   it("deleting a group removes the team but leaves its channels, and people keep their access", async () => {

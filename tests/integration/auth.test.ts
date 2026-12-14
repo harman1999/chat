@@ -139,6 +139,17 @@ describe("sign-in and sessions", () => {
       expect((await boss.put(`/admin/users/${target.id}/status`, { status: "active" })).status).toBe(204);
       expect((await signIn(target.email, target.password, {}, target.ip)).userId).toBe(target.id);
     });
+
+    it("refuses a session cookie of a deactivated account even when nothing ended the session (a path that forgot to)", async () => {
+      const target = await createUser("member");
+      const session = await target.signIn();
+      expect((await session.get("/auth/me")).status).toBe(200);
+      await db().query(`UPDATE users SET account_status = 'deactivated' WHERE id = $1`, [target.id]);
+      expect((await db().query(`SELECT 1 FROM sessions WHERE user_id = $1`, [target.id])).rowCount).toBeGreaterThan(0);
+      expect((await session.get("/auth/me")).status).toBe(401);
+      await db().query(`UPDATE users SET account_status = 'active' WHERE id = $1`, [target.id]);
+      expect((await session.get("/auth/me")).status).toBe(200);
+    });
   });
 
   it("keeps working from the shared request helper (sanity)", async () => {

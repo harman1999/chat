@@ -114,3 +114,23 @@ What it showed, in order: (1) nearly all opening requests were refused although 
 **Searching: 1000 people, 5 searches each, within the same minute** (about 100 a second, far beyond real use): before, 72% answered "busy" and the rest took 11 s; with the lane, 76% are answered (each waits about 30 s in line). The database is the limit (Postgres at 132% on average).
 
 **Still open:** a dedicated machine (this one ran the load generator too); more than 45 minutes (a soak of hours); a rush larger than about 1000 people on two cores. At about 6 openings a second the machine opens the app for a thousand people in a few minutes if they all arrive together, and in seconds if they arrive over a quarter of an hour, which is how a company arrives.
+
+## 3000 people on the same 2-core, 4 GB host (2026-12-13)
+
+Asked for by the owner (a company of about 1400; 3000 is double that). One web process, the gateway, Postgres, Redis and the load generator all on the machine, the live site running beside them, so the test ran with memory limits on every part and a guard that stops it if memory runs low or the live site stops answering (it never did). **This machine does not carry 3000 people at this activity.**
+
+| Run | Result |
+|---|---|
+| Everyone signs in over 15 minutes | all 3000 got in, but only by trying again: sign-in is password hashing, about 3 a second on two cores (the web process at 160–190%). 46 of 3000 were refused "busy" on the first try; 5 minutes for 3000 (10 a second) fails (2800 of 3000 refused first time, 15 000 more attempts mostly refused). |
+| 15 minutes of ordinary use (a message every ~100 s each, searches every ~3 min, 300 people sending 300 KB pictures, 30 calls, connections dropping) | messages: median 22 s to send, 25% refused "busy"; live delivery 76% with a median 21 s; searches 97% refused (the search lane by design); 780 of 3000 live connections would not open; calls: signalling median 0.3 s (all 808 joins and 38 426 signals fine); pictures: 1 411 of 1 559 uploaded, 1 321 fetched back. Memory flat (web peak 391 MB). |
+| The same for 5 minutes, searches off | the same: median 18 s to send, 49% refused, delivery 84%, 497 live connections failed. **So searches were not the cause.** |
+| The same with only ~380 people online (the first run's sign-in storm left most refused) | messages 14 ms median: the machine copes with that. |
+
+What it says and does not say:
+- One message sent on the idle stack: 35–140 ms even in the 3001-person channel. The slowness is queueing under load, not the work of one message.
+- The web process logged "timeout exceeded when trying to connect" for the work that follows each message (workflows, thread/keyword notifications, outgoing-webhook fan-out): the pool of 10 database connections per process runs dry while Postgres is only about 30% busy. That is the likely mechanism for the refused sends; it is **not proven** that it is the first limit.
+- The load generator ran on the same two cores and was not measured, so how much of the slowness is the generator itself competing with the server is **unknown**. (docker stats showed the server's containers using about 90% of one core between them while the machine had two.) That is why the two-machine run in `docs/load-test-cloud.md` is the honest answer, not more runs here.
+- 1000 people at the same activity (above) is comfortable on this machine; 3000 at about three times the message rate is not. Real activity is far lower than this test (a person does not send a message every 100 seconds all day or search every 3 minutes).
+
+Changes made to the tool: a refused sign-in is tried again like a person would (`LOGIN_RETRY=0` asks once), a person who never signed in is skipped, `SOAK_SEARCH_EVERY` (mean seconds between one person's searches, 0 = none).
+

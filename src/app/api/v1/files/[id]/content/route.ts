@@ -17,6 +17,7 @@ interface AttachmentRow {
   channel_id: string | null;
   size_bytes: string;
   scan_status: string | null;
+  message_deleted: boolean;
 }
 
 /** Hard ceiling, independent of what the ticket declared. */
@@ -24,8 +25,9 @@ const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 async function load(id: string) {
   return queryOne<AttachmentRow>(
-    `SELECT storage_key, mime_type, name, uploaded_by, channel_id, size_bytes, scan_status
-     FROM attachments WHERE id = $1`,
+    `SELECT storage_key, mime_type, name, uploaded_by, channel_id, size_bytes, scan_status,
+            EXISTS (SELECT 1 FROM messages dm WHERE dm.id = a.message_id AND dm.deleted_at IS NOT NULL) AS message_deleted
+     FROM attachments a WHERE a.id = $1`,
     [id],
   );
 }
@@ -98,6 +100,8 @@ export const GET = handler(async (_request: Request, ctx: { params: Promise<{ id
 
   const attachment = await load(id);
   if (!attachment) return problem(404, "not_found", "Attachment not found");
+  // The message was deleted (under a legal hold its files are kept for the hold, not for the channel).
+  if (attachment.message_deleted) return problem(404, "not_found", "Attachment not found");
 
   // An attachment attached to a channel is readable only by its members.
   if (attachment.channel_id) {

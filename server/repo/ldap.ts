@@ -183,10 +183,14 @@ export const ldapRepo = {
     return row?.x ?? false;
   },
 
-  /** Saves the settings. Without a new service-account password the old one is kept. */
+  /**
+   * Saves the settings. Without a new service-account password the old one is kept, but only while the directory it
+   * belongs to is unchanged (address, account, STARTTLS): pointing the settings at another server must not hand it the old password.
+   */
   async save(workspaceId: string, input: LdapInput, bindPassword: string | undefined): Promise<boolean> {
-    const existing = await queryOne<{ bind_password_enc: string }>(`SELECT bind_password_enc FROM ldap_providers WHERE workspace_id = $1`, [workspaceId]);
-    if (!bindPassword && !existing) return false; // a first save needs the password
+    const existing = await queryOne<{ bind_password_enc: string; url: string; bind_dn: string; start_tls: boolean }>(`SELECT bind_password_enc, url, bind_dn, start_tls FROM ldap_providers WHERE workspace_id = $1`, [workspaceId]);
+    const sameDirectory = !!existing && existing.url === input.url && existing.bind_dn === input.bindDn && existing.start_tls === input.startTls;
+    if (!bindPassword && !(existing && sameDirectory)) return false; // a first save, or a different directory, needs the password
     const secret = bindPassword ? encryptSecret(bindPassword) : (existing as { bind_password_enc: string }).bind_password_enc;
     await query(
       `INSERT INTO ldap_providers (workspace_id, enabled, enforced, auto_create, url, start_tls, ca_pem, bind_dn, bind_password_enc,

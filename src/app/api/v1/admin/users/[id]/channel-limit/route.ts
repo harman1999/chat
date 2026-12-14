@@ -2,6 +2,7 @@ import { z } from "zod";
 import { query } from "@server/db/client";
 import { audit } from "@server/lib/audit";
 import { isGuest } from "@server/lib/guests";
+import { publish } from "@server/lib/events";
 import { handler, noContent, parseBody, problem } from "@server/lib/http";
 import { requirePermission } from "@server/lib/permissions";
 import { assertOutranks, OWNER_RANK, rankOfUser } from "@server/lib/rank";
@@ -67,6 +68,8 @@ export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id:
   // The limit first, then the removals: nobody can add them somewhere in between.
   await query(`UPDATE users SET channel_limit = $3::text[] WHERE id = $1 AND workspace_id = $2`, [id, workspaceId, channelIds === null ? null : wanted]);
   for (const channelId of removeFrom) await channelsRepo.removeMember(channelId, id);
+  // Their open connection keeps a list of its channels for as long as it lives: tell it, or it would go on receiving what is said there.
+  if (removeFrom.length > 0) await publish("channel.membership", { channelId: removeFrom[0] }, { userIds: [id] });
   await audit({
     actorId: user.id,
     action: "user.channel_limit_set",

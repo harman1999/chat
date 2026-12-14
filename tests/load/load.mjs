@@ -38,6 +38,7 @@ const CONFIG = {
   bigUploads: Number(env("BIG_UPLOADS", 10)),   // simultaneous large files
   bigMb: Number(env("BIG_MB", 20)),
   soakSec: Number(env("SOAK_SEC", 600)),
+  searchEvery: Number(env("SOAK_SEARCH_EVERY", 180)),
   soakMean: Number(env("SOAK_MEAN", 45)),
   openSpreadSec: Number(env("OPEN_SPREAD", 300)),
   soakGeneral: Number(env("SOAK_GENERAL", 0.5)),   // share of soak messages posted in #general (everyone's channel); real life: rare
@@ -197,7 +198,12 @@ async function loginStorm() {
   console.log(`▸ phase: ${CONFIG.users} people sign in, spread over ${CONFIG.loginSpreadSec}s, each from their own address`);
   await Promise.all(people.map(async (p) => {
     await sleep(Math.random() * CONFIG.loginSpreadSec * 1000);
-    const r = await http("POST", "/auth/login", { body: { email: p.email, password: CONFIG.password }, who: p.i, label: "login (own address)" });
+    let r = await http("POST", "/auth/login", { body: { email: p.email, password: CONFIG.password }, who: p.i, label: "login (own address)" });
+    // Busy (503): a person tries again a few seconds later, so the test does too (LOGIN_RETRY=0 to ask once).
+    for (let again = 0; r.status === 503 && again < (env("LOGIN_RETRY", "1") === "0" ? 0 : 6); again++) {
+      await sleep((Number(r.retryAfter) || 2) * 1000 * (1 + again) + Math.random() * 2000);
+      r = await http("POST", "/auth/login", { body: { email: p.email, password: CONFIG.password }, who: p.i, label: "login (own address, asked again)" });
+    }
     if (r.status === 200) p.cookie = r.setCookie.split(";")[0];
   }));
   console.log(`  signed in: ${people.filter((p) => p.cookie).length}/${people.length}`);
@@ -232,6 +238,7 @@ const got = new Map(); // message id -> Set of receivers
 let dupEvents = 0;
 const latencyByPhase = {};
 function openSocket(p, label) {
+  if (!p.cookie) return Promise.resolve(false); // never signed in (counted in the sign-in numbers)
   return new Promise((resolve) => {
     const t = performance.now();
     const ws = new WebSocket(CONFIG.wsUrl, { headers: { cookie: p.cookie, origin: CONFIG.origin } });
@@ -510,9 +517,10 @@ async function soak() {
   const end = Date.now() + CONFIG.soakSec * 1000;
   const extras = Promise.all([
     // searches
+    // (SOAK_SEARCH_EVERY: mean seconds between one person's searches, 180 by default; 0 = nobody searches)
     ...people.map(async (p) => {
-      while (Date.now() < end) {
-        await sleep(60_000 + Math.random() * 240_000);
+      while (CONFIG.searchEvery > 0 && Date.now() < end) {
+        await sleep(CONFIG.searchEvery * 1000 * (0.33 + Math.random() * 1.33));
         if (Date.now() >= end) break;
         const [label, q] = SEARCHES[Math.floor(Math.random() * SEARCHES.length)];
         const r = await http("GET", `/search?q=${encodeURIComponent(q)}`, { cookie: p.cookie, who: p.i, label: "soak " + label });

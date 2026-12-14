@@ -17,3 +17,23 @@ free automated checks, run on a copy, never on the live site. Tools were used by
 - The mobile and desktop apps, the Caddy host configuration and the real network were not scanned.
 
 The independent human test is still the item that finds what these cannot.
+
+## Code review of access control and sign-in (2026-12-14)
+
+Two read-only reviews by separate reviewers (not the author), every finding checked against the code by the author before any change, each fix with a test that fails without it.
+
+**Fixed (with tests):**
+1. A person removed from channels by an administrator (a guest's channel limit) or by a directory group change (SCIM) kept receiving those channels live on their open connection until it reconnected. Both now announce the change.
+2. A slash command could post as a person whose role may not send messages. Now they see the answer, the channel does not.
+3. A file of a deleted message (kept for a legal hold) stayed downloadable, listed and searchable for the channel's members. Now it is served to nobody.
+4. A cookie session of a deactivated account was refused only because every deactivation path ends the sessions; the check is now also made on every request.
+5. The saved LDAP service-account password was sent to whatever directory address was typed next to a blank password field (the connection test, the user test and the save). It is now used only for the directory it was saved with (same address, account and STARTTLS).
+6. The saved single-sign-on client secret stayed when the provider address or client id was changed, so it could be sent to a provider of the editor's choosing. It is now dropped, and must be typed again.
+
+**Open, needs a decision (not changed):**
+- **Anyone holding the "authentication" permission (`p_admin_auth`, which an Administrator has by default) can take over a peer Administrator's account**: they point single sign-on or SAML at an identity provider they run, which then says it is the other administrator's email address; the first sign-in links that provider identity to the existing account. Only the Owner is protected today. Options: only the Owner may change SSO/SAML provider settings; or a provider identity is never linked to an existing account of equal or higher rank than whoever configured the provider (needs the configuring person's rank remembered, a migration). Until decided, give `p_admin_auth` only to people trusted at the level of every administrator.
+- A workflow keeps running as its creator after the creator is demoted (it only checks they are still active and in the channel). Low.
+
+**Noted as design, not bugs:** OAuth read scopes are not enforced (a token with only `profile` can read what the person can read); `/calls/config` gives every signed-in session, including a guest, the same TURN credential; compliance export (all DMs and private channels) needs only `p_admin_settings`; the default Member role may remove an equal-rank member from a channel; a workspace-wide outgoing webhook receives DM text.
+
+**Reviewed and found sound:** messages, channels, files, boards, threads, search, bootstrap, users, teams, invites and shared channels (membership, workspace and role checks); the gateway; OIDC (state, PKCE, nonce, issuer), SAML (signature, replay, audience), the OAuth provider (exact redirect, PKCE, single-use codes); outbound calls from workflows and link previews (resolved address pinned, private ranges refused); secrets are never returned by the admin APIs.

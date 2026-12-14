@@ -92,6 +92,22 @@ describe("OpenID Connect single sign-on", () => {
       expect(shown.data.redirectUri).toMatch(/\/api\/v1\/auth\/sso\/callback$/);
     });
 
+    it("keep the saved secret only for the same provider and client: another client id needs the secret typed again", async () => {
+      await configure();
+      expect((await boss.get("/admin/sso")).data.hasSecret).toBe(true);
+      // the same provider and client, secret left blank: kept
+      expect((await boss.put("/admin/sso", { ...settings(), clientSecret: undefined })).status).toBe(200);
+      expect((await boss.get("/admin/sso")).data.hasSecret).toBe(true);
+      // another client id, secret left blank, switched on: refused (the old secret must not be sent for a client it was not made for)
+      const moved = await boss.put("/admin/sso", { ...settings({ clientId: "another-client" }), clientSecret: undefined });
+      expect(moved.status).toBe(422);
+      expect(moved.data.code).toBe("secret_required");
+      // saved switched off: the old secret is dropped, not carried over
+      expect((await boss.put("/admin/sso", { ...settings({ clientId: "another-client", enabled: false }), clientSecret: undefined })).status).toBe(200);
+      expect((await boss.get("/admin/sso")).data.hasSecret).toBe(false);
+      await configure();
+    });
+
     it("refuse to switch on without a reachable provider, or without a secret", async () => {
       await db().query(`DELETE FROM sso_providers`);
       const noSecret = await boss.put("/admin/sso", { ...settings(), clientSecret: undefined });

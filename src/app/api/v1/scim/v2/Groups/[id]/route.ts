@@ -1,7 +1,9 @@
+import { publish } from "@server/lib/events";
 import { noContent } from "@server/lib/http";
 import { applyGroupPatch, extractGroup, type GroupOperation, ScimError } from "@server/lib/scim";
 import { readScimBody, scimJson, scimRoute, type ScimContext } from "@server/lib/scim-http";
 import { groupResource, scimGroupsRepo, type ScimGroupRow } from "@server/repo/scim-groups";
+import { teamsRepo } from "@server/repo/teams";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -14,11 +16,16 @@ async function load(scim: ScimContext, params: Params["params"]): Promise<ScimGr
 }
 
 async function write(scim: ScimContext, row: ScimGroupRow, operations: GroupOperation[]) {
+  const before = await teamsRepo.memberIds(scim.workspaceId, row.id);
   const result = await scimGroupsRepo.apply(scim.workspaceId, scim.actorId, row, operations);
   if (!result.ok) {
     if (result.reason === "unknown_member") throw new ScimError(400, "invalidValue", result.detail ?? "Unknown member");
     throw new ScimError(409, "uniqueness", result.reason === "external_id_taken" ? "externalId is already in use" : "A team with that name already exists");
   }
+  // Leaving a team takes someone out of its channels: their open connections must stop receiving them (and joining shows the new ones).
+  const after = await teamsRepo.memberIds(scim.workspaceId, row.id);
+  const changed = [...before.filter((id) => !after.includes(id)), ...after.filter((id) => !before.includes(id))];
+  if (changed.length > 0) await publish("channel.membership", { teamId: row.id }, { userIds: changed });
   return scimJson(groupResource(result.row, scim.baseUrl));
 }
 

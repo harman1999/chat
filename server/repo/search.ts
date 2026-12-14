@@ -151,7 +151,7 @@ export const searchRepo = {
          JOIN users u ON u.id = a.uploaded_by
          JOIN channels c ON c.id = a.channel_id
          JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $2
-         WHERE c.workspace_id = $3 AND a.name ILIKE $1
+         WHERE c.workspace_id = $3 AND a.name ILIKE $1 AND NOT EXISTS (SELECT 1 FROM messages dm WHERE dm.id = a.message_id AND dm.deleted_at IS NOT NULL)
          ORDER BY a.uploaded_at DESC LIMIT $4`,
         [like, userId, workspaceId, limit],
       );

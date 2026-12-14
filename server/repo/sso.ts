@@ -65,7 +65,10 @@ export const ssoRepo = {
        ON CONFLICT (workspace_id) DO UPDATE SET
          enabled = EXCLUDED.enabled, label = EXCLUDED.label, issuer = EXCLUDED.issuer,
          client_id = EXCLUDED.client_id,
-         client_secret_enc = COALESCE($6, sso_providers.client_secret_enc),
+         -- the saved secret belongs to the provider it was saved for: another issuer or client id needs it typed again
+         client_secret_enc = CASE WHEN $6::text IS NOT NULL THEN $6
+                                  WHEN sso_providers.issuer = EXCLUDED.issuer AND sso_providers.client_id = EXCLUDED.client_id THEN sso_providers.client_secret_enc
+                                  ELSE NULL END,
          allowed_domains = EXCLUDED.allowed_domains, auto_create = EXCLUDED.auto_create,
          enforced = EXCLUDED.enforced, updated_at = now()`,
       [
