@@ -14,6 +14,9 @@ module.exports = {
   "files": [
     "main.mjs",
     "policy.mjs",
+    "servers.mjs",
+    "picker-preload.cjs",
+    "add-server.html",
     "app-config.json",
     "package.json"
   ],
