@@ -5,6 +5,7 @@ import type { RateLimitRule } from "@server/lib/rate-limit";
 import { acceptInviteSchema } from "@server/lib/schemas";
 import { signInAs } from "@server/lib/session";
 import { invitesRepo, type InviteProblem } from "@server/repo/invites";
+import { ssoRepo } from "@server/repo/sso";
 import { twoFactorRepo } from "@server/repo/twoFactor";
 
 /**
@@ -35,6 +36,19 @@ export const POST = handler(
   async (request: Request, ctx: { params: Promise<{ token: string }> }) => {
     const { token } = await ctx.params;
     const body = await parseBody(request, acceptInviteSchema);
+
+    // Where single sign-on is required, people come in through the provider: a password account made here would be given a session
+    // straight away (the sign-in page refuses passwords there, this would not), skipping the provider and its rules.
+    const workspaceId = await invitesRepo.workspaceOf(token);
+    if (workspaceId && (await ssoRepo.isEnforced(workspaceId))) {
+      return problem(403, "sso_required", "This workspace requires single sign-on. Use the single sign-on button on the sign-in page.");
+    }
+
+    // The domain rule of System settings (an invite link is the one way in that skips the provider): refused before the invite is used.
+    if (workspaceId) {
+      const domainProblem = await invitesRepo.domainProblem(workspaceId, body.email);
+      if (domainProblem) return problem(403, "domain_not_allowed", domainProblem);
+    }
 
     // Before the invite is used up: a refused password leaves the link working for a better one.
     const weak = await checkPassword(body.password, { email: body.email, name: body.fullName });

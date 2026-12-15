@@ -154,6 +154,18 @@ export const integrationsRepo = {
     return null;
   },
 
+  /** True when the bot is in a private channel that `userId` is not in: a token for it would read what that person may not. */
+  async botInPrivateChannelWithout(botId: string, userId: string): Promise<boolean> {
+    const row = await queryOne<{ x: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM channel_members bm JOIN channels c ON c.id = bm.channel_id AND c.kind IN ('private', 'dm', 'group_dm')
+          WHERE bm.user_id = $1
+            AND NOT EXISTS (SELECT 1 FROM channel_members um WHERE um.channel_id = bm.channel_id AND um.user_id = $2)) AS x`,
+      [botId, userId],
+    );
+    return row?.x ?? false;
+  },
+
   /** True when `botId` is a bot of this workspace — the only accounts tokens are for. */
   async isBotOf(botId: string, workspaceId: string): Promise<boolean> {
     const row = await queryOne<{ ok: boolean }>(

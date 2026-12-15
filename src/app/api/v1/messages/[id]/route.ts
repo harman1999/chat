@@ -1,6 +1,6 @@
 import { handler, json, noContent, parseBody, problem } from "@server/lib/http";
 import { checkTextForChannel, dlpBlockedMessage, recordFlag } from "@server/lib/dlp";
-import { requireMessageAccess } from "@server/lib/access";
+import { requireMessageAccess, requireMessageWrite } from "@server/lib/access";
 import { publish } from "@server/lib/events";
 import { messageEditSchema } from "@server/lib/schemas";
 import { requireSession } from "@server/lib/session";
@@ -23,7 +23,7 @@ export const PATCH = handler(async (request: Request, ctx: { params: Promise<{ i
   const { body: text } = await parseBody(request, messageEditSchema);
   if (!(await mayDo(user, "p_msg_edit_own"))) return problem(403, "forbidden", "Your role does not allow editing messages");
   // Someone removed from a channel can no longer change what they wrote there (the edit is announced to its members).
-  await requireMessageAccess(id, user.id);
+  await requireMessageWrite(id, user.id);
 
   const verdict = await checkTextForChannel(workspaceId, await channelsRepo.hostWorkspaceOf(await messagesRepo.channelOf(id) ?? ""), text);
   if (verdict.blocked.length > 0) return problem(422, "dlp_blocked", dlpBlockedMessage(verdict.blocked));
@@ -44,7 +44,7 @@ export const DELETE = handler(async (_request: Request, ctx: { params: Promise<{
   const { user } = await requireSession();
   const { id } = await ctx.params;
   if (!(await mayDo(user, "p_msg_delete_own"))) return problem(403, "forbidden", "Your role does not allow deleting messages");
-  const channelId = await requireMessageAccess(id, user.id);
+  const channelId = await requireMessageWrite(id, user.id);
   if (!(await messagesRepo.remove(id, user.id))) {
     return problem(403, "forbidden", "You can only delete your own messages");
   }

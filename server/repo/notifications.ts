@@ -92,9 +92,12 @@ export const notificationsRepo = {
 
   async list(userId: string): Promise<AppNotification[]> {
     const rows = await query<NotificationRow>(
-      `SELECT id, kind, actor_id, channel_id, message_id, title, preview, is_read, created_at
-       FROM notifications WHERE user_id = $1
-       ORDER BY created_at DESC LIMIT 60`,
+      `SELECT n.id, n.kind, n.actor_id, n.channel_id, n.message_id, n.title, n.preview, n.is_read, n.created_at
+       FROM notifications n WHERE n.user_id = $1
+         -- Not after the person has left the channel, or the message was deleted: the preview is the message's words.
+         AND (n.channel_id IS NULL OR EXISTS (SELECT 1 FROM channel_members m WHERE m.channel_id = n.channel_id AND m.user_id = n.user_id))
+         AND (n.message_id IS NULL OR EXISTS (SELECT 1 FROM messages x WHERE x.id = n.message_id AND x.deleted_at IS NULL))
+       ORDER BY n.created_at DESC LIMIT 60`,
       [userId],
     );
 

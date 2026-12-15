@@ -73,3 +73,21 @@ Run before merging `dev` into `main`. Scanners as above, re-run on the current t
 - The CI Android build defaults to "any server" when no list is set (a debug build; CI now warns).
 - SSRF block-list gaps (NAT64, 6to4 and the documentation ranges), a role's deletion not being rank-checked, and error messages that reveal an internal address to an administrator (all low).
 - **Not tested at all here:** the apps on a real phone or desktop, and anything against a real identity provider. These need the people and accounts listed in `pendingtask.md`.
+
+## Second review pass: known and accepted gaps
+
+Fixed in the second pass: rate-limit keys (IPv6 /64, session/token liveness), DLP stall handling and alternation rule, workflow-webhook body cap, invite join vs SSO and signup domains, reset-link check before hashing, deleted messages (kept for a hold) no longer served, guest access expiry per request, notifications after leaving a channel, incoming webhooks stop when the bot leaves the channel, bot tokens for bots in private channels need the Owner (or membership), directory tests are Owner-only, per-workspace Prometheus webhook labels, desktop SSO redirect.
+
+Not fixed (design decisions or need a migration), to be decided before or after go-live:
+
+- Signing secrets (webhooks, etc.) are stored in plaintext; hashing/encrypting needs a migration.
+- Legal-hold release, retention settings and compliance export need only the settings permission (Owner-only is an option).
+- Sign-in lockout can be triggered against a named account; a race lets a few extra attempts through.
+- OAuth read scopes are free-form and not enforced on reads.
+- `restore.sh` can revive old tokens; scripts take passwords on the command line.
+- `TRUSTED_PROXY_HOPS` default; image tags are not digest-pinned; SSRF blocklist has gaps for unusual address forms.
+- DLP is not applied to board cards, comments or playbooks.
+- Shared channels: members list returns full records (email, role) across workspaces; each side manages only its own people; a partner's legal hold/retention/export does not cover its people's messages in a host-owned channel.
+- Email change has no confirmation or session revoke; static TURN credential; display-name impersonation; workspace slug enumeration through share offers.
+- Settings accepted but not enforced: `fileRetentionDays`, `maxUploadMb`, `allowPublicInvites`.
+- Custom roles are all rank 1 (an Administrator can reset a custom-role user's password).

@@ -34,7 +34,8 @@ test.describe("keyboard shortcuts", () => {
     // Someone writes in the other channel; the shortcut takes us there
     const text = unique("unread");
     expect((await asOwner("POST", `/channels/${betaId}/messages`, { body: text })).status).toBeLessThan(300);
-    await expect(row(beta)).toContainText(/1/, { timeout: 15_000 });
+    // The badge after the name: a bare /1/ would match the name itself (it ends in random hex), before the message has arrived.
+    await expect(row(beta)).toHaveText(new RegExp(`${beta}\\s*1\\s*$`), { timeout: 15_000 });
     await page.keyboard.press("Alt+Shift+ArrowDown");
     await isOpen(beta);
     await expect(composer(page)).toBeVisible();

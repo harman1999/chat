@@ -37,7 +37,7 @@ export const POST = handler(async (request: Request) => {
 
   const cookie = request.headers.get("cookie")?.match(new RegExp(`(?:^|; )${SAML_COOKIE}=([^;]+)`))?.[1];
   // The browser finishing the login must be the one that started it.
-  if (!relayState || !cookie || decodeURIComponent(cookie) !== relayState) return back("expired");
+  if (!relayState || !cookie || safeDecode(cookie) !== relayState) return back("expired");
   // Read and removed in one step: a RelayState works once.
   const saved = await redis.getdel(samlStateKey(relayState));
   if (!saved) return back("expired");
@@ -77,3 +77,8 @@ export const POST = handler(async (request: Request) => {
   return response;
   // The provider posts from its own site, so the same-origin rule cannot apply; the state cookie and RelayState do that job.
 }, { rateLimit: SSO_RULE, allowCrossOrigin: true });
+
+/** A cookie that is not valid percent-encoding is a bad cookie, not a server error. */
+function safeDecode(value: string): string | null {
+  try { return decodeURIComponent(value); } catch { return null; }
+}

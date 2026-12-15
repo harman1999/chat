@@ -28,12 +28,28 @@ function presentedMetricsToken(request: Request | undefined): boolean {
 
 export const GET = handler(
   async (request?: Request) => {
+    // An administrator's session sees its own workspace's counters; the operator's scrape token sees the whole process.
+    let ownWorkspace: string | null = null;
     if (!presentedMetricsToken(request)) {
-      const { user } = await requireSession();
+      const { user, workspaceId } = await requireSession();
       await requirePermission(user.id, "p_admin_settings");
+      ownWorkspace = workspaceId;
     }
 
-    const metrics = snapshot();
+    const raw = snapshot();
+    // Webhook counters are labelled "<workspace>/<hook>": another workspace's hook names are not this administrator's.
+    const metrics = ownWorkspace
+      ? {
+          ...raw,
+          counters: raw.counters.flatMap((counter) =>
+            !counter.name.startsWith("webhook.")
+              ? [counter]
+              : counter.label.startsWith(`${ownWorkspace}/`)
+                ? [{ ...counter, label: counter.label.slice(ownWorkspace.length + 1) }]
+                : [],
+          ),
+        }
+      : raw;
     const lines: string[] = [];
 
     // Prometheus expects metric names with underscores, not dots.

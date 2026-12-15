@@ -311,6 +311,12 @@ export const messagesRepo = {
     }
   },
 
+  /** The channel of a message that has not been deleted. A deleted one (kept for a legal hold) is for the hold, not for the channel. */
+  async liveChannelOf(id: string): Promise<string | null> {
+    const row = await queryOne<{ channel_id: string }>(`SELECT channel_id FROM messages WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    return row?.channel_id ?? null;
+  },
+
   async channelOf(id: string): Promise<string | null> {
     const row = await queryOne<{ channel_id: string }>(
       `SELECT channel_id FROM messages WHERE id = $1`,

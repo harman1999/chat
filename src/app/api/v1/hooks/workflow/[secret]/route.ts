@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { handler, json, parseBody, problem } from "@server/lib/http";
+import { readBytes } from "@server/lib/body";
+import { handler, json, problem } from "@server/lib/http";
 import type { RateLimitRule } from "@server/lib/rate-limit";
 import { runWebhookWorkflow } from "@server/lib/workflow-engine";
 
@@ -17,8 +18,20 @@ export const POST = handler(
     // A workflow's own "call a web address" step marks its request, so one workflow cannot start another (or itself) in a loop.
     if (request.headers.get("x-helix-workflow")) return problem(403, "from_workflow", "A workflow cannot start a workflow.");
     // An empty body is fine (a bare ping); anything else must be JSON like {"text": "…"}.
-    const raw = await request.clone().text();
-    const body = raw.trim() === "" ? { text: "" } : await parseBody(request, payload);
+    // Read with a limit (the text is at most 2000 characters): no credential has been checked yet, so nobody may make the server
+    // buffer a body of their choosing.
+    const bytes = await readBytes(request, 16 * 1024);
+    if (!bytes) return problem(413, "payload_too_large", "The body is too large.");
+    const raw = bytes.toString("utf8");
+    const invalid = () => problem(400, "invalid_request", "The body must be JSON like {\"text\": \"…\"}.");
+    let body = { text: "" };
+    if (raw.trim() !== "") {
+      let json: unknown;
+      try { json = JSON.parse(raw); } catch { return invalid(); }
+      const parsed = payload.safeParse(json);
+      if (!parsed.success) return invalid();
+      body = parsed.data;
+    }
     if (!(await runWebhookWorkflow(secret, body.text))) return problem(404, "not_found", "No active workflow for this address");
     return json({ ok: true }, { status: 202 });
   },

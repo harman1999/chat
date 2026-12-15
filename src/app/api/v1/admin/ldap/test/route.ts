@@ -13,6 +13,7 @@ import { requireUserSession } from "@server/lib/session";
 export const POST = handler(async (request: Request) => {
   const { user, workspaceId } = await requireUserSession();
   await requirePermission(user.id, "p_admin_auth");
+  if (user.role !== "owner") return problem(403, "owner_only", "Only the Owner can test directory settings: a test uses the saved service-account password.");
   const { settings } = await parseBody(request, ldapTestSchema);
   const { bindPassword, ...input } = settings;
 

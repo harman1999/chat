@@ -22,12 +22,19 @@ import { passwordResetsRepo } from "@server/repo/passwordResets";
 export const POST = handler(async (request: Request) => {
   const { token, newPassword } = await parseBody(request, resetPasswordSchema);
 
+  // A link that is not live is refused before any password work: the hash below is the most expensive thing the server does, and
+  // anyone can send a made-up link.
+  const tokenHash = hashSecret(token);
+  if (!(await passwordResetsRepo.isLive(tokenHash))) {
+    return problem(400, "invalid_token", "This reset link is invalid, already used, or has expired.");
+  }
+
   // Before the link is spent: a refused password must leave it usable for a better one.
   // (The reset link names no one yet, so the check cannot use the person's own name or address.)
   const weak = await checkPassword(newPassword);
   if (weak) return problem(422, "weak_password", WEAK_MESSAGES[weak]);
 
-  const person = await passwordResetsRepo.redeem(hashSecret(token), await hashPassword(newPassword));
+  const person = await passwordResetsRepo.redeem(tokenHash, await hashPassword(newPassword));
   if (!person) {
     return problem(400, "invalid_token", "This reset link is invalid, already used, or has expired.");
   }

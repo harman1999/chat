@@ -1,7 +1,7 @@
 import { env } from "../env";
 import { UnavailableError } from "./busy";
 import { increment, logThrottled } from "./metrics";
-import { clientIpFromHeaders } from "./client-ip";
+import { clientIpFromHeaders, limitKeyFor } from "./client-ip";
 import { sessionIdFor } from "./session-token";
 import { redis, sessionKey } from "./redis";
 import { bearerToken } from "./bearer";
@@ -144,7 +144,8 @@ export async function penalise(
 async function identify(request: Request | undefined, scope: "identity" | "ip"): Promise<string> {
   // "unknown" when no trusted proxy is configured: such callers share one
   // address-scoped bucket rather than each getting a fresh one by lying.
-  const ip = (request && clientIpFromHeaders(request.headers)) ?? "unknown";
+  const rawIp = request && clientIpFromHeaders(request.headers);
+  const ip = rawIp ? limitKeyFor(rawIp) : "unknown";
 
   if (scope === "ip") return `ip:${ip}`;
 
@@ -169,13 +170,17 @@ async function identify(request: Request | undefined, scope: "identity" | "ip"):
  */
 export async function identityFor(who: { ip: string; bearer?: string | null; cookieToken?: string | null }): Promise<string> {
   try {
-    if (who.bearer?.startsWith("hlx_") && who.bearer.length <= 200 && (await tokenIsLive(who.bearer))) return `token:${hashSecret(who.bearer)}`;
+    if (who.bearer?.startsWith("hlx_") && who.bearer.length <= 200 && (await tokenIsLive(who.bearer, who.ip))) return `token:${hashSecret(who.bearer)}`;
     const token = who.cookieToken;
     // The hash, never the cookie itself: a bucket name is a Redis key, and keys
     // can be listed — they must not spell out live session tokens.
     if (token && token.length <= 200) {
       const id = sessionIdFor(token);
       if ((await redis.exists(sessionKey(id))) === 1) return `session:${id}`;
+      // Redis only caches "this session is alive" (after a restart or an eviction the key is gone while the person is still signed in):
+      // ask the database, as sign-in does, so a whole office is not counted as one address meanwhile. A made-up cookie costs this query
+      // only a few times a minute per address.
+      if ((await mayProbe(who.ip)) && (await sessionIsLive(id))) return `session:${id}`;
     }
   } catch {
     /* Redis or the database is unreachable: count by address rather than not at all */
@@ -183,15 +188,48 @@ export async function identityFor(who: { ip: string; bearer?: string | null; coo
   return `ip:${who.ip}`;
 }
 
-/** Whether a bot or OAuth token is currently valid. A yes is remembered for a minute (a revoked token is refused by the sign-in itself). */
-async function tokenIsLive(token: string): Promise<boolean> {
+/**
+ * How many times a minute one address may make us look a credential up in the database to find out whether it is real. Real ones are
+ * remembered (a token for a minute; a session in Redis), so a person or a bot asks once; an address sending a stream of made-up
+ * cookies or tokens is counted by address after this many and costs nothing more.
+ */
+const PROBES_PER_MINUTE = 120;
+async function mayProbe(ip: string): Promise<boolean> {
+  const key = `rl:probe:${ip}`;
+  const n = await redis.incr(key);
+  if (n === 1) await redis.expire(key, 60);
+  return n <= PROBES_PER_MINUTE;
+}
+
+async function sessionIsLive(sessionId: string): Promise<boolean> {
+  const rows = await query<{ ok: boolean }>(
+    `SELECT true AS ok FROM sessions s JOIN users u ON u.id = s.user_id
+      WHERE s.id = $1 AND s.expires_at > now() AND u.account_status <> 'deactivated'`,
+    [sessionId],
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Whether a bot or OAuth token is currently valid, by the same conditions sign-in applies (an active account, a workspace that is not
+ * archived, an app of the account's own workspace). A yes is remembered for a minute (a revoked token is refused by the sign-in itself).
+ */
+async function tokenIsLive(token: string, ip: string): Promise<boolean> {
   const hash = hashSecret(token);
   const key = `rl:token-live:${hash}`;
   if ((await redis.get(key)) === "1") return true;
+  if (!(await mayProbe(ip))) return false;
   const rows = await query<{ ok: boolean }>(
-    `SELECT true AS ok FROM integration_tokens WHERE token_hash = $1 AND revoked_at IS NULL
+    `SELECT true AS ok FROM integration_tokens t
+       JOIN users u ON u.id = t.user_id AND u.workspace_id = t.workspace_id AND u.is_bot AND u.account_status = 'active'
+      WHERE t.token_hash = $1 AND t.revoked_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = u.workspace_id AND w.archived_at IS NOT NULL)
      UNION ALL
-     SELECT true FROM oauth_access_tokens WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
+     SELECT true FROM oauth_access_tokens t
+       JOIN users u ON u.id = t.user_id AND u.account_status = 'active'
+       JOIN oauth_apps a ON a.id = t.app_id AND a.workspace_id = u.workspace_id
+      WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > now()
+        AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = u.workspace_id AND w.archived_at IS NOT NULL)
      LIMIT 1`,
     [hash],
   );

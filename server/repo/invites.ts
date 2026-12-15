@@ -131,6 +131,25 @@ export const invitesRepo = {
    * unusable — expired, revoked, used up — because each needs a different fix,
    * and the token is too long to guess, so naming the reason leaks nothing.
    */
+  /** A reason to refuse this address, when the workspace restricts sign-up to some email domains (System settings); otherwise null. */
+  async domainProblem(workspaceId: string, email: string): Promise<string | null> {
+    const row = await queryOne<{ restrict: boolean | null; domains: string[] | null }>(
+      `SELECT (settings->>'restrictSignupDomain')::boolean AS restrict,
+              ARRAY(SELECT lower(jsonb_array_elements_text(COALESCE(settings->'signupDomains', '[]'::jsonb)))) AS domains
+         FROM workspaces WHERE id = $1`,
+      [workspaceId],
+    );
+    if (!row?.restrict) return null;
+    const domain = email.trim().toLowerCase().split("@").pop() ?? "";
+    return (row.domains ?? []).includes(domain) ? null : "This workspace only accepts people with an email address from its own domains.";
+  },
+
+  /** The workspace an invite link belongs to, or null when there is no such link. */
+  async workspaceOf(token: string): Promise<string | null> {
+    const row = await queryOne<{ workspace_id: string }>(`SELECT workspace_id FROM invite_links WHERE token_hash = $1`, [hashSecret(token)]);
+    return row?.workspace_id ?? null;
+  },
+
   async preview(token: string): Promise<{ ok: true; preview: InvitePreview } | { ok: false; reason: InviteProblem }> {
     const row = await queryOne<{
       expires_at: Date; max_uses: number | null; use_count: number; revoked_at: Date | null;

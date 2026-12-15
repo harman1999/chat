@@ -1,6 +1,7 @@
 import { audit } from "@server/lib/audit";
 import { handler, json, problem } from "@server/lib/http";
 import { declaredSize, readImage, sniffEmoji } from "@server/lib/images";
+import { isGuest } from "@server/lib/guests";
 import { UPLOAD_RULE } from "@server/lib/rate-limit";
 import { refuseIfNotClean } from "@server/lib/scan-response";
 import { requireSession } from "@server/lib/session";
@@ -18,6 +19,8 @@ export const GET = handler(async () => {
  */
 export const POST = handler(async (request: Request) => {
   const { user, workspaceId } = await requireSession();
+  // Custom emoji are shared with the whole workspace; a guest is limited to the channels they were given.
+  if (await isGuest(user.id)) return problem(403, "forbidden", "Guests cannot add custom emoji.");
   const name = (new URL(request.url).searchParams.get("name") ?? "").trim().toLowerCase();
   if (!EMOJI_NAME.test(name)) return problem(422, "invalid_name", "Use 2 to 32 lowercase letters, digits or underscores for the name.");
 

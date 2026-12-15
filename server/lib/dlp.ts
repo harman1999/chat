@@ -63,6 +63,7 @@ export function patternProblem(pattern: string): string | null {
   }
   if (/\\[1-9]|\\k</.test(pattern)) return "Backreferences are not allowed in patterns.";
   if (/\((?:[^()\\]|\\.)*[+*}](?:[^()\\]|\\.)*\)\s*[+*{]/.test(pattern)) return "Nested repetition such as (a+)+ is not allowed; it can make sending messages very slow.";
+  if (/\((?:[^()\\]|\\.)*\|(?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d*,\})/.test(pattern)) return "Alternation inside an unbounded repeated group, such as (a|b)+, is not allowed; it can make sending messages very slow.";
   return null;
 }
 
@@ -100,18 +101,22 @@ export function testPattern(pattern: string, text: string, timeoutMs = 100): boo
 /** The names of the rules `text` trips, strongest action first. Never returns what matched. */
 export function scan(rules: DlpRule[], text: string): { block: string[]; flag: string[] } {
   const hits = { block: [] as string[], flag: [] as string[] };
-  // Once one custom pattern has run out of time, the rest are not run (each could cost as much again, and a workspace may have
-  // many): a blocking rule that cannot be checked is treated as tripped, a flagging one is skipped.
-  let stalled = false;
+  // Once a custom pattern has run out of time, more of the same kind are not run (each could cost as much again, and a workspace may
+  // have many). A BLOCKING rule that stalls blocks the message, so the rest (which cannot change that) are skipped: those that block
+  // count as tripped. A FLAGGING rule that stalls only flags; the remaining flagging rules are skipped, but blocking rules still run
+  // normally (one slow flag-only pattern must not block everyone's long messages).
+  let stalledBlock = false;
+  let stalledFlag = false;
   for (const rule of rules) {
     if (!rule.enabled) continue;
     let matched = false;
     if (rule.builtin) matched = BUILTINS[rule.builtin]?.test(text) ?? false;
     else if (rule.pattern) {
-      if (stalled) matched = rule.action === "block";
+      if (stalledBlock) matched = rule.action === "block";
+      else if (stalledFlag && rule.action === "flag") matched = false;
       else {
         const result = runPattern(rule.pattern, text, 100);
-        stalled = result === "timeout";
+        if (result === "timeout") { if (rule.action === "block") stalledBlock = true; else stalledFlag = true; }
         matched = result !== "no";
       }
     }

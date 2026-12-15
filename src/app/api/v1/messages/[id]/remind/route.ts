@@ -12,7 +12,7 @@ export const POST = handler(async (request: Request, ctx: { params: Promise<{ id
   const { user, workspaceId } = await requireSession();
   const { id } = await ctx.params;
   // A message in a conversation they are not in is the same as one that does not exist.
-  const channelId = await messagesRepo.channelOf(id);
+  const channelId = await messagesRepo.liveChannelOf(id);
   if (!channelId || !(await channelsRepo.isMember(channelId, user.id))) return problem(404, "not_found", "That message does not exist.");
 
   const body = await parseBody(request, schema);

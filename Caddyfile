@@ -64,6 +64,11 @@
 		}
 	}
 
+	# No request is bigger than the largest upload (50 MB) plus overhead: the proxy refuses the rest before the app reads any of it.
+	request_body {
+		max_size 64MB
+	}
+
 	# The app sets its own security headers; these only drop the server banner.
 	header -Server
 }

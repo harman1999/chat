@@ -84,14 +84,24 @@ if (!app.requestSingleInstanceLock()) {
       if (mayOpenExternally(url) && !isInApp(url, origin)) void shell.openExternal(url);
       return { action: "deny" };
     });
+    // The sign-in buttons for single sign-on are links to the app's own /api/v1/auth/{sso,saml}/start, which answers with a redirect to the
+    // identity provider: that one redirect, from that address, is how signing in works. Any other redirect away from the server is refused.
+    let startedSignIn = false;
+    const isSignInStart = (url) => { try { return /^\/api\/v1\/auth\/(sso|saml)\/start\/?$/.test(new URL(url).pathname); } catch { return false; } };
     win.webContents.on("will-navigate", (event, url) => {
-      if (isInApp(url, origin)) return;
+      if (isInApp(url, origin)) { startedSignIn = isSignInStart(url); return; }
       event.preventDefault();
       if (mayOpenExternally(url)) void shell.openExternal(url);
     });
-    // A redirect from the server (or from a frame in it) to another site does not pass through will-navigate: refuse it the same way.
-    win.webContents.on("will-redirect", (event, url) => { if (!isInApp(url, origin)) event.preventDefault(); });
-    win.webContents.on("will-frame-navigate", (event) => { if (!isInApp(event.url, origin)) event.preventDefault(); });
+    // A redirect does not pass through will-navigate: refuse one that leaves the server, except the provider hop of a sign-in the person started.
+    win.webContents.on("will-redirect", (event, url) => {
+      if (isInApp(url, origin)) return;
+      if (startedSignIn && /^https:\/\//i.test(url)) return;
+      event.preventDefault();
+    });
+    win.webContents.on("did-navigate", (_event, url) => { if (isInApp(url, origin)) startedSignIn = false; });
+    // Frames inside the page (the app has none) may not go elsewhere; the window itself is handled above.
+    win.webContents.on("will-frame-navigate", (event) => { if (!event.isMainFrame && !isInApp(event.url, origin)) event.preventDefault(); });
     // The page's title carries the unread count ("(3) Helix"): shown as the badge, and in the window title with the server's name.
     win.webContents.on("page-title-updated", (event, title) => {
       event.preventDefault();

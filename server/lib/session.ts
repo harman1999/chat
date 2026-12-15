@@ -1,7 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { env } from "../env";
 import { bearerToken } from "./bearer";
-import { query, queryOne } from "../db/client";
+import { inBackground, query, queryOne } from "../db/client";
 import { redis, sessionKey } from "./redis";
 import { clientIpFromHeaders } from "./client-ip";
 import { newSessionToken, sessionIdFor } from "./session-token";
@@ -188,7 +188,7 @@ async function getTokenSession(): Promise<SessionContext | null> {
   );
   if (!row) return null;
 
-  void query(`UPDATE integration_tokens SET last_used_at = now() WHERE id = $1`, [row.token_id]);
+  void inBackground(() => query(`UPDATE integration_tokens SET last_used_at = now() WHERE id = $1`, [row.token_id]));
 
   return {
     sessionId: row.token_id,
@@ -233,12 +233,13 @@ export async function getSession(): Promise<SessionContext | null> {
     // someone also ends their sessions, and this makes that true even for a path added later that forgets to.
     `SELECT ${USER_COLUMNS}, u.workspace_id FROM users u WHERE u.id = $1
        AND u.account_status <> 'deactivated'
+       AND (u.access_expires_at IS NULL OR u.access_expires_at > now())
        AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = u.workspace_id AND w.archived_at IS NOT NULL)`,
     [userId],
   );
   if (!user) return null;
 
-  void query(`UPDATE sessions SET last_active_at = now() WHERE id = $1`, [sessionId]);
+  void inBackground(() => query(`UPDATE sessions SET last_active_at = now() WHERE id = $1`, [sessionId]));
 
   return { sessionId, user: mapUser(user), actor: "user", workspaceId: user.workspace_id };
 }

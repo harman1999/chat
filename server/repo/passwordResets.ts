@@ -1,4 +1,4 @@
-import { query, transaction } from "../db/client";
+import { query, queryOne, transaction } from "../db/client";
 
 /** How long an emailed reset link stays valid. */
 export const RESET_LINK_MINUTES = 60;
@@ -27,6 +27,17 @@ export const passwordResetsRepo = {
    * be used twice and a failed update does not burn it. Null when the link is
    * unknown, used, expired, or belongs to a deactivated account.
    */
+  /** Whether this link could still be spent (without spending it): a cheap check made before the costly password hash. */
+  async isLive(tokenHash: string): Promise<boolean> {
+    const row = await queryOne<{ ok: boolean }>(
+      `SELECT true AS ok FROM password_reset_tokens t
+        WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
+          AND EXISTS (SELECT 1 FROM users u WHERE u.id = t.user_id AND u.account_status <> 'deactivated')`,
+      [tokenHash],
+    );
+    return row !== null;
+  },
+
   async redeem(
     tokenHash: string,
     passwordHash: string,

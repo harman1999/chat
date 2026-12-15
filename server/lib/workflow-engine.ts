@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { query, queryOne } from "../db/client";
+import { inBackground, query, queryOne } from "../db/client";
 import { announceBoardChange } from "./board-notify";
 import { postMessage } from "./post-message";
 import { mayDo } from "./permission-checks";
@@ -224,7 +224,10 @@ export async function runWebhookWorkflow(secret: string, text: string): Promise<
 }
 
 /** For a card moved to a column: finds the names the templates may use, then runs the workflows. */
-export async function runCardMovedWorkflows(input: { workspaceId: string; channelId: string; columnId: string; cardTitle: string; userName: string; userId: string }): Promise<void> {
+export function runCardMovedWorkflows(input: Parameters<typeof cardMovedWorkflows>[0]): Promise<void> {
+  return inBackground(() => cardMovedWorkflows(input));
+}
+async function cardMovedWorkflows(input: { workspaceId: string; channelId: string; columnId: string; cardTitle: string; userName: string; userId: string }): Promise<void> {
   const column = await queryOne<{ name: string }>(`SELECT name FROM board_columns WHERE id = $1 AND channel_id = $2`, [input.columnId, input.channelId]);
   const channel = await queryOne<{ name: string }>(`SELECT name FROM channels WHERE id = $1`, [input.channelId]);
   if (!column) return;
@@ -232,7 +235,10 @@ export async function runCardMovedWorkflows(input: { workspaceId: string; channe
 }
 
 /** For a reaction: the words of the message reacted to are what the text condition and {{text}} see. */
-export async function runReactionWorkflows(input: { workspaceId: string; channelId: string; messageId: string; emoji: string; userName: string; userId: string }): Promise<void> {
+export function runReactionWorkflows(input: Parameters<typeof reactionWorkflows>[0]): Promise<void> {
+  return inBackground(() => reactionWorkflows(input));
+}
+async function reactionWorkflows(input: { workspaceId: string; channelId: string; messageId: string; emoji: string; userName: string; userId: string }): Promise<void> {
   const message = await queryOne<{ body: string }>(`SELECT body FROM messages WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL`, [input.messageId, input.channelId]);
   const channel = await queryOne<{ name: string }>(`SELECT name FROM channels WHERE id = $1`, [input.channelId]);
   if (!message) return;

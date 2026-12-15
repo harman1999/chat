@@ -89,7 +89,7 @@ export const GET = handler(async (request: Request) => {
   const code = params.get("code");
   const cookie = request.headers.get("cookie")?.match(new RegExp(`(?:^|; )${SSO_COOKIE}=([^;]+)`))?.[1];
   // The browser finishing the login must be the one that started it.
-  if (!state || !code || !cookie || decodeURIComponent(cookie) !== state) return back("expired");
+  if (!state || !code || !cookie || safeDecode(cookie) !== state) return back("expired");
 
   // Read and removed in one step: a state works once.
   const saved = await redis.getdel(ssoStateKey(state));
@@ -136,3 +136,8 @@ export const GET = handler(async (request: Request) => {
   response.cookies.delete({ name: SSO_COOKIE, path: "/api/v1/auth/sso" });
   return response;
 }, { rateLimit: SSO_RULE });
+
+/** A cookie that is not valid percent-encoding is a bad cookie, not a server error. */
+function safeDecode(value: string): string | null {
+  try { return decodeURIComponent(value); } catch { return null; }
+}

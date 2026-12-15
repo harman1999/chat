@@ -1,4 +1,4 @@
-import { query, queryOne } from "../db/client";
+import { inBackground, query, queryOne } from "../db/client";
 import { env } from "../env";
 import { clientIpFromHeaders } from "./client-ip";
 import { locate } from "./geoip";
@@ -39,7 +39,12 @@ const DEDUPE_SECONDS: Partial<Record<SecurityEvent["kind"], number>> = {
 
 const when = (date: Date) => `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
-export async function notifySecurity(
+/** Told after the request is answered: on the background database pool, so a burst of notices cannot take connections people are waiting for. */
+export function notifySecurity(...args: Parameters<typeof notifySecurityNow>): Promise<void> {
+  return inBackground(() => notifySecurityNow(...args));
+}
+
+async function notifySecurityNow(
   userId: string,
   event: SecurityEvent,
   context: { request?: Request; /** Send here rather than to the account's current address (an email change goes to the old one). */ to?: string } = {},

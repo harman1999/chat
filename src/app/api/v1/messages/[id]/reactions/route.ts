@@ -1,5 +1,5 @@
 import { handler, noContent, parseBody, problem } from "@server/lib/http";
-import { requireMessageAccess } from "@server/lib/access";
+import { requireMessageWrite } from "@server/lib/access";
 import { publish } from "@server/lib/events";
 import { reactionSchema } from "@server/lib/schemas";
 import { requireSession } from "@server/lib/session";
@@ -10,7 +10,7 @@ import { messagesRepo } from "@server/repo/messages";
 export const POST = handler(async (request: Request, ctx: { params: Promise<{ id: string }> }) => {
   const { user, workspaceId } = await requireSession();
   const { id } = await ctx.params;
-  await requireMessageAccess(id, user.id);
+  await requireMessageWrite(id, user.id);
   const body = await parseBody(request, reactionSchema);
   // `:name:` is a custom emoji, and must be one this workspace has; anything else is a plain emoji.
   const custom = /^:([a-z0-9_]{2,32}):$/.exec(body.emoji)?.[1];

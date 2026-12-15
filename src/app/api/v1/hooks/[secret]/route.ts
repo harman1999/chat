@@ -36,6 +36,12 @@ export const POST = handler(
       return problem(404, "not_found", "No active webhook for this URL");
     }
 
+    // The bot must still be in the channel: when a channel share ends or the bot is removed, the web address stops working (it
+    // would otherwise keep posting into a channel its owner no longer belongs to). Same answer as an unknown address.
+    if (!(await channelsRepo.isMember(hook.channel_id, hook.bot_user_id))) {
+      return problem(404, "not_found", "No active webhook for this URL");
+    }
+
     const body = await parseBody(request, incomingWebhookPayloadSchema);
 
     // The same data policy as people's messages: a blocked post is refused, so the sender sees why.
