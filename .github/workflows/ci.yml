@@ -87,7 +87,7 @@ jobs:
         run: npm run test:e2e
       - name: Keep the traces of a failure
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-failures
           path: |
@@ -198,7 +198,7 @@ jobs:
           test -s "$APK"
           unzip -l "$APK" | grep -q classes.dex
           unzip -l "$APK" | grep -q AndroidManifest.xml
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: helix-android-debug
           path: mobile/android/app/build/outputs/apk/debug/*.apk
@@ -240,7 +240,7 @@ jobs:
       - name: Build the installer
         working-directory: desktop
         run: npx electron-builder --config electron-builder.config.cjs ${{ matrix.args }} --publish never
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: helix-desktop-${{ matrix.name }}
           path: |
