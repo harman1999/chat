@@ -26,10 +26,12 @@ import { createKeyRing } from "../server/lib/secrets";
 config({ path: ".env.local", quiet: true });
 
 /** Every place a reversible secret is stored: table, its key column, and the encrypted columns. */
-const ENCRYPTED_COLUMNS: { table: string; key: string; columns: string[] }[] = [
+const ENCRYPTED_COLUMNS: { table: string; key: string; columns: string[]; /** Values saved before the column was encrypted (they do not start with "v2.") are plain text, and are encrypted by --apply. */ legacyPlain?: boolean }[] = [
   { table: "user_totp", key: "user_id", columns: ["secret_enc"] },
   { table: "sso_providers", key: "workspace_id", columns: ["client_secret_enc"] },
   { table: "ldap_providers", key: "workspace_id", columns: ["bind_password_enc"] },
+  { table: "outgoing_webhooks", key: "id", columns: ["signing_secret"], legacyPlain: true },
+  { table: "slash_commands", key: "id", columns: ["signing_secret"], legacyPlain: true },
   { table: "outgoing_oauth_connections", key: "id", columns: ["client_secret_enc", "access_token_enc", "refresh_token_enc"] },
 ];
 
@@ -41,12 +43,23 @@ async function main() {
   let current = 0, rotated = 0, stale = 0, unreadable = 0;
   const unreadableWhere: string[] = [];
 
-  for (const { table, key, columns } of ENCRYPTED_COLUMNS) {
+  for (const { table, key, columns, legacyPlain } of ENCRYPTED_COLUMNS) {
     const rows = await query<Record<string, string | null>>(`SELECT ${key}, ${columns.join(", ")} FROM ${table}`);
     for (const row of rows) {
       for (const column of columns) {
         const stored = row[column];
         if (!stored) continue;
+        if (legacyPlain && !stored.startsWith("v2.")) {
+          // Plain text from before the column was encrypted.
+          if (!apply) {
+            stale++;
+            continue;
+          }
+          const result = await pool.query(`UPDATE ${table} SET ${column} = $1 WHERE ${key} = $2 AND ${column} = $3`, [ring.encrypt(stored), row[key], stored]);
+          if (result.rowCount) rotated++;
+          else stale++;
+          continue;
+        }
         const found = ring.keyFor(stored);
         if (!found) {
           unreadable++;

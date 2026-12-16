@@ -16,27 +16,37 @@ import { ForbiddenError } from "./session";
 export type Rank = 1 | 2 | 3;
 export const OWNER_RANK: Rank = 3;
 
-export function rankOfKind(kind: string | null): Rank {
-  return kind === "owner" ? 3 : kind === "admin" ? 2 : 1;
+export function rankOfKind(kind: string | null, holdsMoreThanAdmin = false): Rank {
+  return kind === "owner" ? 3 : kind === "admin" || holdsMoreThanAdmin ? 2 : 1;
 }
 
+/**
+ * SQL for "this custom role holds a permission the Administrator role does not" (`roleAlias` is the roles row). Such a role ranks with
+ * the Administrator: otherwise an Administrator could take over an account of that role (reset its password, switch off its two-factor)
+ * and so gain permissions they were never given.
+ */
+export const holdsMoreThanAdminSql = (roleAlias: string) => `(${roleAlias}.kind IS NULL AND EXISTS (
+  SELECT 1 FROM role_permissions rp WHERE rp.role_id = ${roleAlias}.id AND NOT EXISTS (
+    SELECT 1 FROM role_permissions ap JOIN roles ar ON ar.id = ap.role_id AND ar.kind = 'admin' AND ar.workspace_id = ${roleAlias}.workspace_id
+     WHERE ap.permission_id = rp.permission_id)))`;
+
 export async function rankOfUser(workspaceId: string, userId: string): Promise<Rank | null> {
-  const row = await queryOne<{ kind: string | null }>(
-    `SELECT r.kind FROM users u
+  const row = await queryOne<{ kind: string | null; above: boolean | null }>(
+    `SELECT r.kind, ${holdsMoreThanAdminSql("r")} AS above FROM users u
        LEFT JOIN roles r ON r.id = u.role_id AND r.workspace_id = u.workspace_id
       WHERE u.id = $1 AND u.workspace_id = $2`,
     [userId, workspaceId],
   );
-  return row ? rankOfKind(row.kind) : null;
+  return row ? rankOfKind(row.kind, Boolean(row.above)) : null;
 }
 
 /** Null when there is no such role in this workspace. */
 export async function rankOfRole(workspaceId: string, roleId: string): Promise<Rank | null> {
-  const row = await queryOne<{ kind: string | null }>(
-    `SELECT kind FROM roles WHERE id = $1 AND workspace_id = $2`,
+  const row = await queryOne<{ kind: string | null; above: boolean | null }>(
+    `SELECT r.kind, ${holdsMoreThanAdminSql("r")} AS above FROM roles r WHERE r.id = $1 AND r.workspace_id = $2`,
     [roleId, workspaceId],
   );
-  return row ? rankOfKind(row.kind) : null;
+  return row ? rankOfKind(row.kind, Boolean(row.above)) : null;
 }
 
 export async function permissionsHeldBy(userId: string): Promise<Set<string>> {

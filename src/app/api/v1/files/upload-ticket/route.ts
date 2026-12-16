@@ -1,7 +1,7 @@
 import { mayDo } from "@server/lib/permissions";
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { increment } from "@server/lib/metrics";
-import { BLOCKED_TYPE_MESSAGE, blocksExecutables, hasExecutableName } from "@server/lib/upload-policy";
+import { BLOCKED_TYPE_MESSAGE, blocksExecutables, hasExecutableName, uploadLimitBytes } from "@server/lib/upload-policy";
 import { UPLOAD_RULE } from "@server/lib/rate-limit";
 import { query, queryOne } from "@server/db/client";
 import { uploadTicketSchema } from "@server/lib/schemas";
@@ -30,6 +30,9 @@ export const POST = handler(async (request: Request) => {
   const { user, workspaceId } = await requireSession();
   const body = await parseBody(request, uploadTicketSchema);
   if (!(await mayDo(user, "p_file_upload"))) return problem(403, "forbidden", "Your role does not allow uploading files");
+
+  const limit = await uploadLimitBytes(workspaceId);
+  if (body.sizeBytes > limit) return problem(413, "file_too_large", `Files can be at most ${Math.floor(limit / 1024 / 1024)} MB in this workspace.`);
 
   // Refused up front by name; the bytes are checked again when they arrive.
   if (hasExecutableName(body.fileName) && (await blocksExecutables(workspaceId))) {

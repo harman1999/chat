@@ -134,9 +134,15 @@ export const customStatusSchema = z
   })
   .nullable();
 
+/** A name with no invisible or direction-changing characters: those make two different names look the same, or reorder what is shown. */
+const visibleName = (max: number) =>
+  shortText.max(max).refine((value) => !/[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/.test(value), {
+    message: "A name cannot contain invisible or direction-changing characters",
+  });
+
 export const profileSchema = z.object({
-  displayName: shortText.max(64).optional(),
-  fullName: shortText.max(96).optional(),
+  displayName: visibleName(64).optional(),
+  fullName: visibleName(96).optional(),
   title: z.string().trim().max(96).optional(),
   department: z.string().trim().max(96).optional(),
   timezone: z.string().trim().max(64).optional(),
@@ -260,7 +266,7 @@ export const systemSettingsSchema = z
       .refine((days) => days === 0 || days >= 30, "Use 0 to keep forever, or at least 30 days")
       .nullable(),
     fileRetentionDays: z.number().int().min(0).max(36_500).nullable(),
-    maxUploadMb: z.number().int().min(1).max(5_000),
+    maxUploadMb: z.number().int().min(1).max(50),
     sessionTimeoutHours: z.number().int().min(1).max(8_760),
     twoFactorRequired: z.boolean(),
     passkeysRequired: z.boolean(),

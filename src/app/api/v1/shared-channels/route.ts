@@ -1,6 +1,7 @@
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { audit } from "@server/lib/audit";
 import { requirePermission } from "@server/lib/permissions";
+import { SHARE_OFFER_RULE } from "@server/lib/rate-limit";
 import { shareChannelSchema } from "@server/lib/schemas";
 import { requireSession } from "@server/lib/session";
 import { sharedChannelsRepo } from "@server/repo/shared-channels";
@@ -37,4 +38,4 @@ export const POST = handler(async (request: Request) => {
     target: `#${result.share.channelName} → ${result.share.partnerWorkspaceName}`, request,
   });
   return json(result.share, { status: 201 });
-});
+}, { rateLimit: SHARE_OFFER_RULE });

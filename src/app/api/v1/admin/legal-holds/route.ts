@@ -16,6 +16,7 @@ export const GET = handler(async () => {
 export const POST = handler(async (request: Request) => {
   const { user, workspaceId } = await requireUserSession();
   await requirePermission(user.id, "p_admin_settings");
+  if (user.role !== "owner") return problem(403, "owner_only", "Only the Owner can place a legal hold: it overrides every deletion rule.");
   const input = await parseBody(request, legalHoldSchema);
   const id = await legalHoldsRepo.create(workspaceId, user.id, input);
   if (!id) return problem(409, "too_many_holds", `A workspace can have at most ${MAX_ACTIVE_HOLDS} active holds. Release one you no longer need.`);

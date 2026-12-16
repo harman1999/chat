@@ -1,6 +1,6 @@
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { audit } from "@server/lib/audit";
-import { LDAP_ATTEMPT_RULE, LOGIN_ACCOUNT_RULE, LOGIN_IP_RULE, peek, penalise, reset } from "@server/lib/rate-limit";
+import { LDAP_ATTEMPT_RULE, LOGIN_ACCOUNT_RULE, LOGIN_IP_RULE, peek, penalise, refund, reset } from "@server/lib/rate-limit";
 import { recordLockout } from "@server/lib/lockout";
 import { difficultyFor, issue as issuePuzzle, recordFailure, verify as verifyPuzzle } from "@server/lib/pow";
 import { notifySecurity } from "@server/lib/security-mail";
@@ -82,6 +82,16 @@ export const POST = handler(async (request: Request) => {
       },
       { status: 428 },
     );
+  }
+
+  // The attempt is paid for BEFORE the password is checked, and given back if it turns out not to be a failure (or cleared at once
+  // by a success). Counting only after the check let any number of parallel guesses all pass the check above before the first
+  // failure was written down.
+  const reserved = await penalise(request, LOGIN_ACCOUNT_RULE, account);
+  if (!reserved.allowed) {
+    return problem(429, "rate_limited", "Too many failed sign-in attempts. Try again later, or reset your password.", {
+      "Retry-After": String(reserved.retryAfterSeconds),
+    });
   }
 
   // A bare username (no "@") can only be resolved by a directory, which says who they are.
@@ -181,11 +191,12 @@ export const POST = handler(async (request: Request) => {
 
   // A directory that cannot be reached is not a wrong password, and does not count against the account.
   if (matches.length === 0 && directoryDown) {
+    await refund(LOGIN_ACCOUNT_RULE, account);
     return problem(503, "directory_unavailable", "The directory could not be reached. Try again in a moment, or ask an administrator.");
   }
 
   if (matches.length === 0) {
-    const spent = await penalise(request, LOGIN_ACCOUNT_RULE, account);
+    const spent = reserved; // already counted, up front
     await recordFailure(request);
     // This failure filled the bucket: the account is locked from now on. Tell the
     // people who own it (not the caller — that would confirm the address exists).

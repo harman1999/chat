@@ -22,4 +22,16 @@ describe("private-address guard (what a webhook or SSO URL may not reach)", () =
       expect(isPrivateAddress(value)).toBe(true);
     }
   });
+
+  it("sees through every spelling of an IPv6 address that wraps a private IPv4 one", () => {
+    for (const address of [
+      "::ffff:7f00:1", "::ffff:127.0.0.1", "0:0:0:0:0:ffff:a00:1", "::127.0.0.1", "::7f00:1", "::1",
+      "64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe", "2002:7f00:1::", "2002:a9fe:a9fe::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+      "fec0::1", "fe80::1%eth0", "fd12::1", "ff02::1", "2001:db8::1", "[::1]",
+      "192.0.2.5", "198.18.0.1", "198.51.100.7", "203.0.113.9",
+    ]) expect(isPrivateAddress(address), address).toBe(true);
+    for (const address of ["2606:4700:4700::1111", "2a00:1450:4001:81b::200e", "::ffff:8.8.8.8", "64:ff9a::1", "8.8.8.8", "1.1.1.1"]) {
+      expect(isPrivateAddress(address), address).toBe(false);
+    }
+  });
 });

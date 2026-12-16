@@ -9,6 +9,7 @@ import type {
   StorageBucket,
   WorkspaceStats,
 } from "../../src/types";
+import { holdsMoreThanAdminSql, rankOfKind } from "../lib/rank";
 import { lockedUserIds } from "../lib/lockout";
 import { mapUser, USER_COLUMNS, type UserRow } from "./users";
 
@@ -159,8 +160,8 @@ export const adminRepo = {
     | { ok: true; userId: string; username: string }
     | { ok: false; reason: "not_found" | "self" | "bot" | "outranked" }
   > {
-    const rows = await query<{ id: string; username: string; is_bot: boolean; kind: string | null }>(
-      `SELECT u.id, u.username, u.is_bot, r.kind
+    const rows = await query<{ id: string; username: string; is_bot: boolean; kind: string | null; above: boolean | null }>(
+      `SELECT u.id, u.username, u.is_bot, r.kind, ${holdsMoreThanAdminSql("r")} AS above
          FROM users u LEFT JOIN roles r ON r.id = u.role_id AND r.workspace_id = u.workspace_id
         WHERE u.workspace_id = $1 AND u.id = ANY($2::text[])`,
       [input.workspaceId, [input.actorId, input.targetId]],
@@ -172,8 +173,7 @@ export const adminRepo = {
     // A bot signs in with a token, not a password.
     if (target.is_bot) return { ok: false, reason: "bot" };
 
-    const rank = (kind: string | null) => (kind === "owner" ? 3 : kind === "admin" ? 2 : 1);
-    const allowed = actor.kind === "owner" || rank(actor.kind) > rank(target.kind);
+    const allowed = actor.kind === "owner" || rankOfKind(actor.kind, Boolean(actor.above)) > rankOfKind(target.kind, Boolean(target.above));
     if (!allowed) return { ok: false, reason: "outranked" };
 
     await query(`UPDATE users SET password_hash = $2 WHERE id = $1`, [target.id, input.passwordHash]);

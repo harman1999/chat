@@ -30,6 +30,11 @@ export const PATCH = handler(async (request: Request) => {
   // Closed schema — same jsonb-merge reasoning as user preferences.
   const { workspaceName, ...patch } = await parseBody(request, systemSettingsSchema);
 
+  // How long messages and files are kept decides what is deleted for good: the Owner's call, like a legal hold.
+  if ((patch.messageRetentionDays !== undefined || patch.fileRetentionDays !== undefined) && user.role !== "owner") {
+    return problem(403, "owner_only", "Only the Owner can change how long messages and files are kept.");
+  }
+
   // Requiring it before having it yourself would lock you out at the next sign-in.
   if (patch.twoFactorRequired && !(await twoFactorRepo.isEnabled(user.id))) {
     return problem(409, "enrol_first", "Set up two-factor for your own account first, in Settings → Profile.");

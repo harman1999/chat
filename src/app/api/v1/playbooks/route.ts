@@ -1,4 +1,5 @@
 import { handler, json, parseBody, problem } from "@server/lib/http";
+import { refuseIfSensitive } from "@server/lib/dlp-http";
 import { isGuest } from "@server/lib/guests";
 import { requireSession } from "@server/lib/session";
 import { playbookProblem } from "@server/lib/playbook-http";
@@ -18,6 +19,8 @@ export const POST = handler(async (request: Request) => {
   const { user, workspaceId } = await requireSession();
   if (await isGuest(user.id)) return problem(403, "forbidden", "Guests cannot make playbooks");
   const body = await parseBody(request, playbookSchema);
+  const sensitive = await refuseIfSensitive(workspaceId, null, [body.name, ...body.steps], user.id);
+  if (sensitive) return sensitive;
   const result = await playbooksRepo.create(workspaceId, user.id, body);
   return result.ok ? json({ id: result.value }, { status: 201 }) : playbookProblem(result);
 });

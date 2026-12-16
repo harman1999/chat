@@ -75,6 +75,30 @@ export async function purgeMessages(workspaceId: string, cutoff: Date): Promise<
 }
 
 /**
+ * Permanently deletes the files of a workspace's messages that were uploaded before `cutoff` (the "file retention" setting). The
+ * message and its words stay; only the file goes. Files on a message under a legal hold are kept.
+ */
+export async function purgeFiles(workspaceId: string, cutoff: Date): Promise<number> {
+  let removed = 0;
+  for (let batch = 0; batch < MAX_BATCHES; batch += 1) {
+    const gone = await query<{ storage_key: string }>(
+      `DELETE FROM attachments WHERE id IN (
+         SELECT a.id FROM attachments a
+           JOIN messages m ON m.id = a.message_id
+           JOIN channels c ON c.id = m.channel_id
+          WHERE c.workspace_id = $1 AND a.uploaded_at < $2 AND NOT ${heldMessage("m")}
+          LIMIT $3)
+       RETURNING storage_key`,
+      [workspaceId, cutoff, BATCH],
+    );
+    await Promise.all(gone.map((file) => storage.remove(file.storage_key)));
+    removed += gone.length;
+    if (gone.length < BATCH) break;
+  }
+  return removed;
+}
+
+/**
  * One pass over every workspace that has a message retention set, or only
  * `onlyWorkspaceIds` — which tests use, because they share a database with a
  * real workspace and this deletes for good.
@@ -83,8 +107,8 @@ export async function runRetention(
   now = new Date(),
   onlyWorkspaceIds?: string[],
 ): Promise<Record<string, PurgeResult>> {
-  const workspaces = await query<{ id: string; days: string | null }>(
-    `SELECT id, settings->>'messageRetentionDays' AS days FROM workspaces
+  const workspaces = await query<{ id: string; days: string | null; file_days: string | null }>(
+    `SELECT id, settings->>'messageRetentionDays' AS days, settings->>'fileRetentionDays' AS file_days FROM workspaces
       WHERE $1::text[] IS NULL OR id = ANY($1::text[])`,
     [onlyWorkspaceIds ?? null],
   );
@@ -93,11 +117,14 @@ export async function runRetention(
   for (const workspace of workspaces) {
     const days = workspace.days === null ? null : Number(workspace.days);
     const cutoff = cutoffFor(days, now);
-    if (!cutoff) continue;
+    const fileDays = workspace.file_days === null ? null : Number(workspace.file_days);
+    const fileCutoff = cutoffFor(fileDays, now);
+    if (!cutoff && !fileCutoff) continue;
 
-    const result = await purgeMessages(workspace.id, cutoff);
+    const result = cutoff ? await purgeMessages(workspace.id, cutoff) : { messages: 0, files: 0 };
+    if (fileCutoff) result.files += await purgeFiles(workspace.id, fileCutoff);
     results[workspace.id] = result;
-    if (result.messages === 0) continue;
+    if (result.messages === 0 && result.files === 0) continue;
 
     // No actor: the system did this, on the workspace's own setting. The trail
     // is the only record of a deletion that cannot be undone.
@@ -107,7 +134,7 @@ export async function runRetention(
       [
         `audit_${randomUUID()}`,
         workspace.id,
-        `${result.messages} messages and ${result.files} files older than ${days} days`,
+        `${result.messages} messages and ${result.files} files older than ${[cutoff ? `${days} days (messages)` : null, fileCutoff ? `${fileDays} days (files)` : null].filter(Boolean).join(", ")}`,
       ],
     );
   }

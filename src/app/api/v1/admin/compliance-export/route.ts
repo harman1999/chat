@@ -24,6 +24,7 @@ const paramsSchema = z.object({
 export const GET = handler(async (request: Request) => {
   const { user, workspaceId } = await requireUserSession();
   await requirePermission(user.id, "p_admin_settings");
+  if (user.role !== "owner") return problem(403, "owner_only", "Only the Owner can export the workspace's messages.");
   const url = new URL(request.url);
   const parsed = paramsSchema.safeParse(Object.fromEntries(url.searchParams));
   if (!parsed.success) return problem(400, "invalid_request", "from and to must be dates");

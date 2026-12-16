@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createUser, db, owner, unique, type Client } from "./helpers";
+import { createUser, db, newIp, OWNER, owner, signIn, unique, type Client } from "./helpers";
 
 /** The compliance export: every message in a range, as newline-delimited JSON. */
 
@@ -13,9 +13,13 @@ async function room(client: Client, memberIds: string[] = []) {
 }
 const send = async (c: Client, channelId: string, body: string, extra: Record<string, unknown> = {}) => (await c.post(`/channels/${channelId}/messages`, { body, ...extra })).data.id as string;
 
+// The export is the Owner's (an Administrator with the settings permission is refused). A session of its own for each test: the export has
+// a rate limit per session, and the last test counts it.
+const exporter = () => signIn(OWNER.email, OWNER.password, {}, newIp());
+
 describe("compliance export", () => {
   it("lists a channel's messages oldest first, with who wrote them, and includes deleted ones", async () => {
-    const admin = await (await createUser("admin")).signIn();
+    const admin = await exporter();
     const author = await createUser("member");
     const a = await author.signIn();
     const channelId = await room(a);
@@ -36,7 +40,7 @@ describe("compliance export", () => {
   });
 
   it("narrows by author and by date, and rejects a bad date", async () => {
-    const admin = await (await createUser("admin")).signIn();
+    const admin = await exporter();
     const a = await createUser("member");
     const b = await createUser("member");
     const ca = await a.signIn(); const cb = await b.signIn();
@@ -56,7 +60,7 @@ describe("compliance export", () => {
 
   it("covers direct messages, and carries what a legal hold kept", async () => {
     const boss = await owner();
-    const admin = await (await createUser("admin")).signIn();
+    const admin = await exporter();
     const a = await createUser("member");
     const b = await createUser("member");
     const ca = await a.signIn();
@@ -75,7 +79,7 @@ describe("compliance export", () => {
   });
 
   it("pages through more messages than one batch, with none missed or repeated", async () => {
-    const admin = await (await createUser("admin")).signIn();
+    const admin = await exporter();
     const a = await createUser("member");
     const ca = await a.signIn();
     const channelId = await room(ca);
@@ -93,19 +97,22 @@ describe("compliance export", () => {
     expect(records.map((r) => r.id)).toEqual([...ids].sort());
   });
 
-  it("is for people with the settings permission, and is audited", async () => {
+  it("is the Owner's alone, and is audited", async () => {
     const member = await (await createUser("member")).signIn();
     expect((await member.get("/admin/compliance-export")).status).toBe(403);
-    const admin = await createUser("admin");
-    const c = await admin.signIn();
-    expect((await c.get("/admin/compliance-export?userId=nobody")).status).toBe(200);
-    const row = (await db().query(`SELECT target, actor_id FROM audit_log WHERE action = 'compliance.exported' AND actor_id = $1`, [admin.id])).rows;
-    expect(row).toHaveLength(1);
+    const administrator = await (await createUser("admin")).signIn();
+    const refused = await administrator.get("/admin/compliance-export?userId=nobody");
+    expect(refused.status).toBe(403);
+    expect(refused.data.code).toBe("owner_only");
+    const boss = await exporter();
+    expect((await boss.get("/admin/compliance-export?userId=nobody")).status).toBe(200);
+    const row = (await db().query(`SELECT target, actor_id FROM audit_log WHERE action = 'compliance.exported' AND actor_id = $1 AND target LIKE '%author nobody%'`, [boss.userId])).rows;
+    expect(row.length).toBeGreaterThanOrEqual(1);
     expect(row[0].target).toContain("author nobody");
   });
 
   it("is rate limited", async () => {
-    const c = await (await createUser("admin")).signIn();
+    const c = await exporter();
     const statuses: number[] = [];
     for (let i = 0; i < 12; i += 1) statuses.push((await c.get("/admin/compliance-export?userId=nobody")).status);
     expect(statuses.slice(0, 10).every((s) => s === 200)).toBe(true);

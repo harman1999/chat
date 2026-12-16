@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { query, queryOne, transaction } from "../db/client";
-import { encryptSecret, generateSecret, hashSecret } from "../lib/secrets";
+import { decryptSecret, encryptSecret, generateSecret, hashSecret } from "../lib/secrets";
+
+/**
+ * Signing secrets are stored encrypted (the server must be able to read them to sign with them, so they cannot be hashed). A value that
+ * does not start with `v2.` is one saved before that: still read as it is, and encrypted by `rotate-secrets --apply`.
+ */
+const readSigningSecret = (stored: string): string => (stored.startsWith("v2.") ? decryptSecret(stored) : stored);
 import type {
   BotAccount,
   IncomingWebhook,
@@ -401,7 +407,7 @@ export const integrationsRepo = {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
       [
         hookId, input.workspaceId, input.channelId, input.name,
-        input.targetUrl, input.triggerWords, signingSecret,
+        input.targetUrl, input.triggerWords, encryptSecret(signingSecret),
         input.connectionId ?? null, input.createdBy,
       ],
     );
@@ -411,7 +417,7 @@ export const integrationsRepo = {
   /** The webhooks a message should be delivered to, matched in SQL. */
   async matchOutgoing(workspaceId: string, channelId: string, body: string) {
     const firstWord = body.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-    return query<{
+    const rows = await query<{
       id: string; target_url: string; signing_secret: string; name: string;
       connection_id: string | null;
     }>(
@@ -426,6 +432,7 @@ export const integrationsRepo = {
        LIMIT 20`,
       [workspaceId, channelId, firstWord],
     );
+    return rows.map((row) => ({ ...row, signing_secret: readSigningSecret(row.signing_secret) }));
   },
 
   async recordDelivery(
@@ -507,7 +514,7 @@ export const integrationsRepo = {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
       [
         commandId, input.workspaceId, input.command, input.name, input.description,
-        input.usageHint, input.targetUrl, signingSecret,
+        input.usageHint, input.targetUrl, encryptSecret(signingSecret),
         input.connectionId ?? null, input.createdBy,
       ],
     );
@@ -515,7 +522,7 @@ export const integrationsRepo = {
   },
 
   async findCommand(workspaceId: string, command: string) {
-    return queryOne<{
+    const row = await queryOne<{
       id: string; target_url: string; signing_secret: string; command: string;
       connection_id: string | null;
     }>(
@@ -523,6 +530,7 @@ export const integrationsRepo = {
        WHERE workspace_id = $1 AND command = $2 AND is_enabled`,
       [workspaceId, command],
     );
+    return row ? { ...row, signing_secret: readSigningSecret(row.signing_secret) } : row;
   },
 
   async recordCommandUse(commandId: string): Promise<void> {

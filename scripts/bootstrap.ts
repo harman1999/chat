@@ -26,7 +26,9 @@ config({ path: ".env.local", quiet: true });
 
 function arg(name: string): string | undefined {
   const index = process.argv.indexOf(`--${name}`);
-  return index === -1 ? undefined : process.argv[index + 1];
+  if (index !== -1) return process.argv[index + 1];
+  // A password given on the command line is visible to everyone on the machine in the process list: HELIX_PASSWORD keeps it out of it.
+  return name === "password" ? process.env.HELIX_PASSWORD || undefined : undefined;
 }
 
 function fail(message: string): never {

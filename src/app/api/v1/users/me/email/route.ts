@@ -5,18 +5,19 @@ import { verifyPassword } from "@server/lib/password";
 import { PASSWORD_RULE } from "@server/lib/rate-limit";
 import { emailChangeSchema } from "@server/lib/schemas";
 import { notifySecurity } from "@server/lib/security-mail";
+import { redis, sessionKey } from "@server/lib/redis";
 import { requireUserSession } from "@server/lib/session";
 
 /**
  * Changes the caller's sign-in email, at once.
  *
- * There is no mail transport, so no confirmation link can be sent; the
- * current password stands in for it, proving the change is made by the
- * account holder and not by someone at an unlocked screen. Only this
+ * The current password proves the change is made by the account holder and
+ * not by someone at an unlocked screen; the address being replaced is told, and
+ * every other session ends. Only this
  * workspace's account changes — accounts in other workspaces are separate.
  */
 export const PUT = handler(async (request: Request) => {
-  const { user, workspaceId } = await requireUserSession();
+  const { user, workspaceId, sessionId } = await requireUserSession();
   const { email, password } = await parseBody(request, emailChangeSchema);
 
   const row = await queryOne<{ email: string; password_hash: string | null }>(
@@ -43,12 +44,16 @@ export const PUT = handler(async (request: Request) => {
     return problem(409, "email_taken", "Someone in this workspace already uses that email");
   }
 
+  // The address is where reset links go, so a change ends every other session, as a password change does.
+  const revoked = await query<{ id: string }>(`DELETE FROM sessions WHERE user_id = $1 AND id <> $2 RETURNING id`, [user.id, sessionId]);
+  if (revoked.length) await redis.del(...revoked.map((session) => sessionKey(session.id)));
+
   await audit({
     actorId: user.id,
     action: "auth.email_changed",
     category: "auth",
     severity: "warning",
-    target: `${row.email} → ${email}`,
+    target: `${row.email} → ${email} (${revoked.length} other sessions revoked)`,
     request,
   });
   // To the address that is being replaced — whoever just took the password may

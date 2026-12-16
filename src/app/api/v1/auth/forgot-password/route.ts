@@ -1,3 +1,4 @@
+import { inBackground } from "@server/db/client";
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { mailEnabled, sendMail } from "@server/lib/mail";
 import { passwordResetEmail } from "@server/lib/mail-templates";
@@ -36,7 +37,7 @@ export const POST = handler(async (request: Request) => {
   }
 
   const allowance = await consume(request, FORGOT_ACCOUNT_RULE, `account:${body.email.toLowerCase()}`);
-  if (allowance.allowed) void deliver(body.email);
+  if (allowance.allowed) void inBackground(() => deliver(body.email));
 
   return json(ACCEPTED, { status: 202 });
 }, { rateLimit: FORGOT_IP_RULE });

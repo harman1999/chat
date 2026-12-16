@@ -8,6 +8,8 @@ import { requirePermission } from "@server/lib/permissions";
 import { INVITE_RULE } from "@server/lib/rate-limit";
 import { createInviteSchema } from "@server/lib/schemas";
 import { requireUserSession } from "@server/lib/session";
+import { rankOfUser } from "@server/lib/rank";
+import { adminRepo } from "@server/repo/admin";
 import { invitesRepo } from "@server/repo/invites";
 import { usersRepo } from "@server/repo/users";
 import { workspacesRepo } from "@server/repo/workspaces";
@@ -24,6 +26,10 @@ export const GET = handler(async () => {
 export const POST = handler(async (request: Request) => {
   const { user, workspaceId } = await requireUserSession();
   await requirePermission(user.id, "p_user_invite");
+  // "Anyone can invite" (System settings): when it is off, only administrators make invitations.
+  if ((await adminRepo.settings(workspaceId)).allowPublicInvites !== true && ((await rankOfUser(workspaceId, user.id)) ?? 1) < 2) {
+    return problem(403, "forbidden", "Only administrators can invite people to this workspace.");
+  }
   const body = await parseBody(request, createInviteSchema);
 
   // Asked before anything is created: a link nobody was told about, made by a

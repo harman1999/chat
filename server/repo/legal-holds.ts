@@ -25,10 +25,14 @@ export interface LegalHold {
 export function heldMessage(alias = "m"): string {
   return `EXISTS (
     SELECT 1 FROM legal_holds h JOIN channels hc ON hc.id = ${alias}.channel_id
-     WHERE h.released_at IS NULL AND h.workspace_id = hc.workspace_id
-       AND (h.scope = 'workspace'
-         OR (h.scope = 'channels' AND ${alias}.channel_id = ANY(h.channel_ids))
-         OR (h.scope = 'users' AND ${alias}.author_id = ANY(h.user_ids))))`;
+     WHERE h.released_at IS NULL
+       AND ((h.workspace_id = hc.workspace_id
+             AND (h.scope = 'workspace'
+               OR (h.scope = 'channels' AND ${alias}.channel_id = ANY(h.channel_ids))
+               OR (h.scope = 'users' AND ${alias}.author_id = ANY(h.user_ids))))
+         -- A hold on a person is their own workspace's: it follows what they wrote into a channel another workspace hosts.
+         OR (h.scope = 'users' AND ${alias}.author_id = ANY(h.user_ids)
+             AND h.workspace_id = (SELECT au.workspace_id FROM users au WHERE au.id = ${alias}.author_id))))`;
 }
 
 interface Row {

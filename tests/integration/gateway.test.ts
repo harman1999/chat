@@ -259,6 +259,13 @@ describe("the live-connection gateway", () => {
       expect((await Promise.race([a.closed, sleep(4_000).then(() => ({ code: -1 }))])).code).toBe(4029);
     });
 
+    it("does not give an ordinary frame the call-signal allowance by escaping the key (\\u0065vent reads as event)", async () => {
+      const a = await connected({ cookie: aliceIn.cookie, userId: alice.id });
+      const sneaky = `{"event":"call.signal","\\u0065vent":"typing.started","payload":${JSON.stringify({ channelId })}}`;
+      for (let i = 0; i < 60; i++) a.send(sneaky);
+      expect((await Promise.race([a.closed, sleep(4_000).then(() => ({ code: -1 }))])).code).toBe(4029);
+    });
+
     it("lets a connection send steadily below the limit", async () => {
       const a = await connected({ cookie: aliceIn.cookie, userId: alice.id });
       for (let i = 0; i < 15; i++) a.send(JSON.stringify({ event: "typing.started", payload: { channelId } }));

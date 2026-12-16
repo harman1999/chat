@@ -21,6 +21,13 @@ export async function publish<T>(
 ): Promise<void> {
   // The change is already saved by the time it is announced. With Redis unreachable the live
   // update is lost (people see it on their next load) but the request itself must still succeed.
+  // A message is read for one person, and "saved" is theirs alone: the author's value must not reach (or overwrite) anyone else's.
+  if ((event === "message.created" || event === "message.updated") && payload && typeof payload === "object" && "isSaved" in payload) {
+    const copy = { ...(payload as Record<string, unknown>) };
+    if (event === "message.created") copy.isSaved = false;
+    else delete copy.isSaved;
+    payload = copy as T;
+  }
   try {
     const envelope: RealtimeEnvelope<T> & { audience: typeof audience } = {
       event,

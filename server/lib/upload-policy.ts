@@ -32,6 +32,12 @@ export function looksExecutable(data: Buffer): boolean {
 }
 
 /** The workspace's setting; blocking is on unless an administrator switched it off. */
+/** The largest file this workspace takes, in bytes: its "maximum upload" setting, never above the 50 MB the server reads. */
+export async function uploadLimitBytes(workspaceId: string): Promise<number> {
+  const configured = Number((await adminRepo.settings(workspaceId)).maxUploadMb);
+  return Math.min(Number.isFinite(configured) && configured >= 1 ? Math.floor(configured) : 50, 50) * 1024 * 1024;
+}
+
 export async function blocksExecutables(workspaceId: string): Promise<boolean> {
   const settings = await adminRepo.settings(workspaceId);
   return settings.blockExecutableUploads !== false;

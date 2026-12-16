@@ -129,6 +129,13 @@ export async function peek(
   }
 }
 
+/** Gives back one spend (a reservation that turned out not to be a failure, such as a directory that could not be reached). */
+export async function refund(rule: RateLimitRule, subject: string): Promise<void> {
+  await redis
+    .eval("local c = tonumber(redis.call('GET', KEYS[1])); if c and c > 0 then return redis.call('DECR', KEYS[1]) end return 0", 1, bucketKey(rule, subject))
+    .catch(() => undefined);
+}
+
 /**
  * Records a spend, for paths that only count failures. `remaining` is 0 on the
  * failure that fills the bucket — the moment the account becomes locked.
@@ -331,6 +338,14 @@ export const FORGOT_IP_RULE: RateLimitRule = {
   scope: "ip",
   name: "forgot:ip",
   failClosed: true,
+};
+
+/** Offering a channel to another workspace names that workspace by address, so an answer of "no such workspace" must not be a free guessing game. */
+export const SHARE_OFFER_RULE: RateLimitRule = {
+  limit: 10,
+  windowSeconds: 3600,
+  scope: "identity",
+  name: "share-offer",
 };
 
 /** Creating an invite can send up to 20 emails, so creating them is limited. */

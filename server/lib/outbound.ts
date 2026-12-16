@@ -37,18 +37,51 @@ function isPrivateIPv4(address: string): boolean {
   if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
   if (a === 192 && b === 168) return true; // RFC1918
   if (a === 100 && b >= 64 && b <= 127) return true; // carrier-grade NAT
+  if (a === 192 && b === 0 && parts[2] <= 2) return true; // IETF protocol assignments and documentation
+  if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
+  if (a === 198 && b === 51 && parts[2] === 100) return true; // documentation
+  if (a === 203 && b === 0 && parts[2] === 113) return true; // documentation
   if (a >= 224) return true; // multicast and reserved
   return false;
 }
 
+/** The eight 16-bit groups of an IPv6 address (any spelling: `::`, an embedded dotted IPv4, hex-mapped), or null if it is not one. */
+function groupsOf(address: string): number[] | null {
+  let text = address.toLowerCase().split("%")[0];
+  const dotted = text.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
+  if (dotted) {
+    const v4 = dotted[2].split(".").map(Number);
+    if (v4.some((n) => !(n >= 0 && n <= 255))) return null;
+    text = `${dotted[1]}${((v4[0] << 8) | v4[1]).toString(16)}:${((v4[2] << 8) | v4[3]).toString(16)}`;
+  }
+  const halves = text.split("::");
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return null;
+  const all = [...head, ...Array(halves.length === 2 ? missing : 0).fill("0"), ...tail].map((g) => parseInt(g, 16));
+  return all.length === 8 && all.every((g) => Number.isInteger(g) && g >= 0 && g <= 0xffff) ? all : null;
+}
+
+const v4From = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+
 function isPrivateIPv6(address: string): boolean {
-  const value = address.toLowerCase();
-  if (value === "::1" || value === "::") return true;
-  if (value.startsWith("fe80")) return true; // link-local
-  if (value.startsWith("fc") || value.startsWith("fd")) return true; // unique local
-  // An IPv4-mapped address bypasses the v6 checks entirely unless unwrapped.
-  const mapped = value.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return isPrivateIPv4(mapped[1]);
+  const g = groupsOf(address);
+  if (!g) return true; // cannot read it: do not reach it
+  const [g0, g1, g2, g3, g4, g5, g6, g7] = g;
+  if (g.every((x) => x === 0)) return true; // ::
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return true; // ::/96 — ::1 and the IPv4-compatible form
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) return isPrivateIPv4(v4From(g6, g7)); // IPv4-mapped, in any spelling
+  if (g0 === 0x64 && g1 === 0xff9b) return true; // NAT64: it reaches whatever IPv4 address it wraps
+  if (g0 === 0x2002) return true; // 6to4: wraps an IPv4 address
+  if (g0 === 0x2001 && g1 === 0) return true; // Teredo
+  if (g0 === 0x2001 && g1 === 0xdb8) return true; // documentation
+  if (g0 === 0x100 && g1 === 0 && g2 === 0 && g3 === 0) return true; // discard-only
+  if ((g0 & 0xffc0) === 0xfe80) return true; // link-local
+  if ((g0 & 0xffc0) === 0xfec0) return true; // site-local (deprecated)
+  if ((g0 & 0xfe00) === 0xfc00) return true; // unique local
+  if ((g0 & 0xff00) === 0xff00) return true; // multicast
   return false;
 }
 

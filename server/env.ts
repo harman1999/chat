@@ -27,7 +27,14 @@ export const env = {
    * firewalls also need TURN (set TURN_URL, TURN_USERNAME and TURN_CREDENTIAL). STUN_URL defaults to Google's.
    */
   stunUrl: process.env.STUN_URL || "stun:stun.l.google.com:19302",
-  turn: process.env.TURN_URL ? { url: process.env.TURN_URL, username: process.env.TURN_USERNAME ?? "", credential: process.env.TURN_CREDENTIAL ?? "" } : undefined,
+  /**
+   * With TURN_SECRET set (the `static-auth-secret` of coturn, `use-auth-secret`), every person gets their own username and password that
+   * stop working after an hour; the secret itself never leaves the server. TURN_USERNAME and TURN_CREDENTIAL are the older way: one
+   * credential shared with everyone signed in, for as long as the server is configured with it.
+   */
+  turn: process.env.TURN_URL
+    ? { url: process.env.TURN_URL, username: process.env.TURN_USERNAME ?? "", credential: process.env.TURN_CREDENTIAL ?? "", secret: process.env.TURN_SECRET ?? "" }
+    : undefined,
   /**
    * Encrypts outgoing OAuth client secrets and tokens at rest.
    *

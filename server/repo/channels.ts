@@ -245,16 +245,24 @@ export const channelsRepo = {
    * links to a full list, so a 400-member channel must not ship 400 rows to
    * render five avatars.
    */
-  async members(channelId: string, limit = 100): Promise<User[]> {
-    const rows = await query<UserRow>(
-      `SELECT ${USER_COLUMNS} FROM users u
+  /**
+   * Who is in a channel. For a viewer from another workspace (a shared channel) the people of the other side show as a name and a
+   * presence only: no address, title, department, role or last-seen time.
+   */
+  async members(channelId: string, limit = 100, viewerWorkspaceId?: string): Promise<User[]> {
+    const rows = await query<UserRow & { member_workspace_id: string }>(
+      `SELECT ${USER_COLUMNS}, u.workspace_id AS member_workspace_id FROM users u
        JOIN channel_members cm ON cm.user_id = u.id
        WHERE cm.channel_id = $1
        ORDER BY u.display_name
        LIMIT $2`,
       [channelId, limit],
     );
-    return rows.map(mapUser);
+    return rows.map((row) => {
+      const user = mapUser(row);
+      if (!viewerWorkspaceId || row.member_workspace_id === viewerWorkspaceId) return user;
+      return { ...user, email: "", title: "", department: "", timezone: "", role: "member", lastActiveAt: new Date(0).toISOString() };
+    });
   },
 
   /**

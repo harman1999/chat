@@ -1,0 +1,20 @@
+# Keeps what is pinned from going stale: the base images are pinned to digests (so a changed tag cannot slip in unnoticed), and these
+# proposals bring new digests, packages and actions in as reviewable pull requests instead of silently.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /caddy
+    schedule: { interval: weekly }
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

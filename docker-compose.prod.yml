@@ -56,6 +56,7 @@ x-app: &app
     TURN_URL: ${TURN_URL:-}
     TURN_USERNAME: ${TURN_USERNAME:-}
     TURN_CREDENTIAL: ${TURN_CREDENTIAL:-}
+    TURN_SECRET: ${TURN_SECRET:-}
     # How many of the heaviest reads run at once per web process (README → When the server is busy). Empty: the defaults (4 and 3).
     LANE_OPEN: ${LANE_OPEN:-}
     LANE_SEARCH: ${LANE_SEARCH:-}
@@ -121,7 +122,7 @@ services:
         condition: service_healthy
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     logging: *logging
     environment:
       POSTGRES_USER: helix
@@ -137,7 +138,7 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     logging: *logging
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
@@ -199,7 +200,7 @@ services:
   # sets are written to BACKUP_PATH on the host: copy that folder off this machine
   # (see the README). One-off backup, drill and restore: the `tools` service below
   backup:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     logging: *logging
     restart: unless-stopped
     depends_on:
@@ -260,7 +261,7 @@ services:
   # Needs about 1.5 GB of memory and internet access for its signature updates; the first start
   # downloads the signatures, which takes a few minutes (uploads are refused until it answers).
   clamav:
-    image: clamav/clamav:stable
+    image: clamav/clamav:stable@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
     profiles: ["scan"]
     logging: *logging
     restart: unless-stopped
@@ -280,7 +281,7 @@ services:
   # Separate from `backup` because restoring must WRITE the files volume, while the
   # scheduled service only ever reads it.
   tools:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     profiles: ["tools"]
     depends_on:
       postgres:

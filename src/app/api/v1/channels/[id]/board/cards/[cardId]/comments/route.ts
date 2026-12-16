@@ -1,4 +1,5 @@
 import { handler, json, parseBody } from "@server/lib/http";
+import { refuseIfSensitive } from "@server/lib/dlp-http";
 import { requireSession } from "@server/lib/session";
 import { announceBoardChange, notifyCardComment } from "@server/lib/board-notify";
 import { boardProblem, refuseIfArchived, requireBoardAccess } from "@server/lib/board-access";
@@ -17,10 +18,12 @@ export const GET = handler(async (_request: Request, ctx: Ctx) => {
 
 /** Comments on a card (up to 200). The person the card is given to is told, unless they wrote it. */
 export const POST = handler(async (request: Request, ctx: Ctx) => {
-  const { user } = await requireSession();
+  const { user, workspaceId } = await requireSession();
   const { id, cardId } = await ctx.params;
   await requireBoardAccess(id, user.id);
   const body = await parseBody(request, boardCommentSchema);
+  const sensitive = await refuseIfSensitive(workspaceId, id, [body.body], user.id);
+  if (sensitive) return sensitive;
   const archived = await refuseIfArchived(id);
   if (archived) return archived;
   const result = await boardsRepo.addComment(id, cardId, user.id, body.body);

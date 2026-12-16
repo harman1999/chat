@@ -11,6 +11,7 @@
 #       --clean-files                            empty the files directory first
 #                                                (default: extract over it)
 #       --keep-sessions                          do NOT sign everyone out (see below)
+#       --revoke-integration-tokens              also revoke every bot token (use after a compromise)
 #
 # TIME is the stamp in the file names (20261204T023000Z); the newest if omitted.
 # Same connection settings as backup.sh (DATABASE_URL, or PG_DOCKER_CONTAINER).
@@ -44,6 +45,7 @@ for ARG in "$@"; do
     --files-only) DO_DB=0 ;;
     --clean-files) CLEAN_FILES=1 ;;
     --keep-sessions) KEEP_SESSIONS=1 ;;
+    --revoke-integration-tokens) REVOKE_BOT_TOKENS=1 ;;
     -*) die "unknown option $ARG" ;;
     *) STAMP=$ARG ;;
   esac
@@ -154,6 +156,17 @@ if [ $DO_DB -eq 1 ]; then
   if [ $KEEP_SESSIONS -eq 0 ]; then
     psql_db "$LIVE" -c "DELETE FROM sessions" > /dev/null
     say "  everyone has been signed out (use --keep-sessions to keep the backed-up sessions)"
+    # The same reasoning for what else opens a door: a reset link or an app's sign-in grant that was spent or cancelled after the backup
+    # was made is live again in it. (Reset links last an hour and app tokens are short; a person can ask for new ones.)
+    psql_db "$LIVE" -c "DELETE FROM password_reset_tokens; DELETE FROM oauth_authorization_codes; UPDATE oauth_access_tokens SET revoked_at = now() WHERE revoked_at IS NULL" > /dev/null
+    say "  password reset links and app sign-in grants have been cleared"
+  fi
+  if [ ${REVOKE_BOT_TOKENS:-0} -eq 1 ]; then
+    psql_db "$LIVE" -c "UPDATE integration_tokens SET revoked_at = now() WHERE revoked_at IS NULL" > /dev/null
+    say "  every integration (bot) token has been revoked: issue new ones under Administration → Integrations"
+  else
+    say "  NOTE: integration (bot) tokens are as the backup had them. If one was revoked after this backup, or you restore after a compromise,"
+    say "        run again with --revoke-integration-tokens (integrations then need new tokens)."
   fi
 fi
 

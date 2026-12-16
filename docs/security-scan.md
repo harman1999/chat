@@ -74,20 +74,32 @@ Run before merging `dev` into `main`. Scanners as above, re-run on the current t
 - SSRF block-list gaps (NAT64, 6to4 and the documentation ranges), a role's deletion not being rank-checked, and error messages that reveal an internal address to an administrator (all low).
 - **Not tested at all here:** the apps on a real phone or desktop, and anything against a real identity provider. These need the people and accounts listed in `pendingtask.md`.
 
-## Second review pass: known and accepted gaps
+## Later review passes (second to fourth)
 
-Fixed in the second pass: rate-limit keys (IPv6 /64, session/token liveness), DLP stall handling and alternation rule, workflow-webhook body cap, invite join vs SSO and signup domains, reset-link check before hashing, deleted messages (kept for a hold) no longer served, guest access expiry per request, notifications after leaving a channel, incoming webhooks stop when the bot leaves the channel, bot tokens for bots in private channels need the Owner (or membership), directory tests are Owner-only, per-workspace Prometheus webhook labels, desktop SSO redirect.
+Each finding was checked in the code before any change, and each fix has a test that fails without it (`tests/integration/security-review.test.ts`, `security-batch.test.ts`, `gateway.test.ts`, and unit tests).
 
-Not fixed (design decisions or need a migration), to be decided before or after go-live:
+**Fixed**
 
-- Signing secrets (webhooks, etc.) are stored in plaintext; hashing/encrypting needs a migration.
-- Legal-hold release, retention settings and compliance export need only the settings permission (Owner-only is an option).
-- Sign-in lockout can be triggered against a named account; a race lets a few extra attempts through.
-- OAuth read scopes are free-form and not enforced on reads.
-- `restore.sh` can revive old tokens; scripts take passwords on the command line.
-- `TRUSTED_PROXY_HOPS` default; image tags are not digest-pinned; SSRF blocklist has gaps for unusual address forms.
-- DLP is not applied to board cards, comments or playbooks.
-- Shared channels: members list returns full records (email, role) across workspaces; each side manages only its own people; a partner's legal hold/retention/export does not cover its people's messages in a host-owned channel.
-- Email change has no confirmation or session revoke; static TURN credential; display-name impersonation; workspace slug enumeration through share offers.
-- Settings accepted but not enforced: `fileRetentionDays`, `maxUploadMb`, `allowPublicInvites`.
-- Custom roles are all rank 1 (an Administrator can reset a custom-role user's password).
+- Rate limits: IPv6 callers counted by /64; a limit key only for a live session or token; wrong passwords are counted *before* they are tried, so parallel guesses cannot all be checked.
+- Data-loss prevention: a pattern that stalls is time-limited and fails closed for blocking rules only; an unbounded repeated alternation such as `(a|a)*$` is refused when saved; the rules now cover board cards, comments and playbooks too.
+- Anonymous endpoints: the workflow webhook reads at most 16 KiB; a reset link is checked before any password is hashed; a malformed cookie is not a server error; an invite link cannot bypass single sign-on or the allowed email domains.
+- Reading: a message deleted under a legal hold is no longer served to its channel; a notification no longer keeps a message's words after you leave the channel; guest access ends on the next request; an archived channel is read-only (pin, react, edit, delete, delete file); a deleted message cannot be pinned.
+- Integrations: an administrator needs to be in the private channels of a bot to issue it a token; an incoming webhook stops when its bot leaves the channel; directory (LDAP) tests are the Owner's; signing secrets for outgoing webhooks and slash commands are stored encrypted (existing rows are encrypted by `rotate-secrets --apply`); outgoing webhooks and OAuth apps are held to their scopes, for reading as well as writing.
+- Owner-only: legal-hold placing and release, the compliance export, and changing how long messages or files are kept.
+- Accounts: changing the email ends every other session; a name cannot be taken that someone else here goes by, or hidden in invisible or direction-changing characters; a custom role that holds more than the Administrator ranks with it (an Administrator cannot reset its password); adding people to a channel needs the member-management permission; guests cannot add emoji.
+- Settings that were saved but not enforced now are: maximum upload size, "anyone can invite", the file-retention window, the allowed sign-up domains.
+- Shared channels: the other workspace's people appear as a name and presence only (no address, title, role); a partner's hold on a person follows what they wrote into a channel another workspace hosts; share offers are rate limited.
+- Gateway: a frame is read before its rate allowance is chosen (an escaped `"event"` key could borrow the call-signal allowance); removal from a channel cuts delivery at once, before the membership is re-read; an archive no longer makes every connection re-query.
+- Outbound requests: the private-address check reads every spelling of an IPv6 address that wraps an IPv4 one (hex-mapped, NAT64, 6to4, Teredo, site-local), and more reserved IPv4 ranges.
+- Calls: with `TURN_SECRET` each person gets their own relay credential that lasts an hour.
+- Deployment: base images pinned to digests (Dependabot proposes updates); scripts take the owner password from `HELIX_PASSWORD`, not the command line; `restore.sh` clears reset links and app grants, and `--revoke-integration-tokens` revokes bot tokens.
+- Desktop: single sign-on redirects work under the stricter navigation rules; the shipped Caddyfile limits request bodies to 64 MB.
+
+**Left as they are, by design or because they cannot be removed**
+
+- Sign-in lockout can be triggered against a named account by someone who knows the address (the usual trade-off of locking at all). It is softened by the proof-of-work puzzle after three wrong passwords, the per-address limit, an email to the account's owner, an alert to administrators when it looks like an attack, and unlock by an administrator or a password reset.
+- Whether an address is already used in the workspace is visible when changing an email or joining (people here can see each other's addresses anyway); whether a workspace address exists is visible to someone offering a channel (now rate limited).
+- Retention and the compliance export of a channel stay with the workspace that hosts it; a partner's hold now protects its own people's messages there, but its export does not include them.
+- Each side of a shared channel manages its own people: the host cannot remove an individual partner user, only end the share.
+- `TRUSTED_PROXY_HOPS` assumes one proxy in production (the bundled Caddy); `preflight.sh` fails on 0 and a wrong value shows as everyone sharing one address.
+- A `request_body` size limit in the live `/etc/caddy/Caddyfile` is the operator's to add (`request_body { max_size 64MB }`).

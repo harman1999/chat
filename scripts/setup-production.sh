@@ -310,7 +310,7 @@ has_workspace="$(dc exec -T postgres psql -U helix -d helix -Atc 'SELECT count(*
 if [ "$has_workspace" = "0" ]; then
   [ -n "$WORKSPACE" ] && [ -n "$OWNER_EMAIL" ] && [ -n "$OWNER_NAME" ] || { ask WORKSPACE "Workspace name"; ask OWNER_NAME "Owner's full name"; ask OWNER_EMAIL "Owner's email address"; }
   if [ -z "$OWNER_PASSWORD" ]; then OWNER_PASSWORD="$(openssl rand -base64 18 | tr -d '/+=\n')Aa1"; GENERATED_PASSWORD=1; fi
-  if ! bootstrap_out="$(dc exec -T web node dist/scripts/bootstrap.mjs --workspace "$WORKSPACE" --email "$OWNER_EMAIL" --name "$OWNER_NAME" --password "$OWNER_PASSWORD" 2>&1)"; then
+  if ! bootstrap_out="$(HELIX_PASSWORD="$OWNER_PASSWORD" dc exec -T -e HELIX_PASSWORD web node dist/scripts/bootstrap.mjs --workspace "$WORKSPACE" --email "$OWNER_EMAIL" --name "$OWNER_NAME" 2>&1)"; then
     printf '%s\n' "$bootstrap_out" | grep -v "$OWNER_PASSWORD" | sed 's/^/    /' >&2
     die "Could not create the owner (reason above). The stack is running; fix the value and run this script again."
   fi

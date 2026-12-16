@@ -1,4 +1,5 @@
 import { handler, noContent, parseBody, problem } from "@server/lib/http";
+import { refuseIfSensitive } from "@server/lib/dlp-http";
 import { requireSession } from "@server/lib/session";
 import { boardProblem, mayAssign, refuseIfArchived, requireBoardAccess } from "@server/lib/board-access";
 import { boardCardPatchSchema } from "@server/lib/schemas";
@@ -14,6 +15,8 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
   const { id, cardId } = await ctx.params;
   await requireBoardAccess(id, user.id);
   const body = await parseBody(request, boardCardPatchSchema);
+  const sensitive = await refuseIfSensitive(workspaceId, id, [body.title, body.description], user.id);
+  if (sensitive) return sensitive;
   const archived = await refuseIfArchived(id);
   if (archived) return archived;
   if (body.assigneeId && !(await mayAssign(id, body.assigneeId))) return problem(400, "bad_assignee", "Cards can only be given to people in the channel.");

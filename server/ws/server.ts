@@ -294,11 +294,18 @@ async function main() {
       // amplified to everyone in the channel.
       const now = Date.now();
       const text = raw.toString();
+      // The frame is read first and the allowance chosen from the event it really names: looking at the raw text is not enough, because
+      // JSON.parse reads the LAST of two "event" keys and decodes escapes (\u0065vent), so text that looks like a call signal can be a
+      // typing notice. (The transport already caps every frame at the signal size.)
+      let frame: { event?: unknown; payload?: unknown } | null = null;
+      try {
+        const parsed: unknown = JSON.parse(text);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) frame = parsed as { event?: unknown; payload?: unknown };
+      } catch {
+        /* malformed: counted below as an ordinary frame, then ignored */
+      }
       // Only a call signal may be bigger than a typing notice, and it has its own, larger allowance.
-      // (And its one "event" key: a frame that names the event twice is read by JSON.parse as its LAST one, so a prefix alone
-      // let {"event":"call.signal","event":"call.join",…} borrow the larger allowance for any event.)
-      const isSignal = text.startsWith('{"event":"call.signal"') && text.indexOf('"event"', 8) === -1;
-      if (isSignal) {
+      if (frame?.event === "call.signal") {
         if (now - client.signalWindowStart >= 1_000) {
           client.signalWindowStart = now;
           client.signals = 0;
@@ -322,8 +329,8 @@ async function main() {
         }
       }
       if (!ready) return; // still loading who this is; nothing to relay yet
+      if (!frame) return;
       try {
-        const frame = JSON.parse(text) as { event: string; payload: unknown };
         if (frame.event === "call.join" || frame.event === "call.leave" || frame.event === "call.signal") {
           await handleCallFrame(client, frame.event, frame.payload);
           return;
@@ -416,6 +423,7 @@ async function main() {
       event?: string;
       audience?: { userIds?: string[]; channelId?: string; workspaceId?: string };
       origin?: string;
+      payload?: unknown;
     };
     try {
       envelope = JSON.parse(raw);
@@ -433,8 +441,13 @@ async function main() {
     if (envelope.event === "channel.membership") {
       const affected = envelope.audience?.userIds;
       for (const client of clients) {
-        const isNamed = affected ? affected.includes(client.userId) : true;
+        // Named people, or (for a change addressed to a channel) the people who are in it: not every connection on the gateway.
+        const isNamed = affected ? affected.includes(client.userId) : false;
         if (!isNamed && !shouldDeliver(client, envelope.audience ?? {})) continue;
+        // Cut off at once, then re-read: if this change removed the person from the channel, nothing more may reach them while the
+        // database is being asked (the re-read puts the channel back if they are still in it).
+        const changed = (envelope.payload as { channelId?: unknown } | null)?.channelId;
+        if (isNamed && typeof changed === "string") client.channelIds.delete(changed);
         void channelsFor(client.userId)
           .then(async (channelIds) => {
             client.channelIds = channelIds;
