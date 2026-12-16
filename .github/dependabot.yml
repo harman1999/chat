@@ -11,6 +11,13 @@ updates:
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly }
+    ignore:
+      # The test stack is built around osixia/openldap 1.5.0 (its certificate script runs in the image with bash, and the
+      # container's TLS settings): 2.x is a different image and breaks it. Redis stays on the major the production stack runs.
+      - dependency-name: osixia/openldap
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: redis
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly }
