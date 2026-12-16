@@ -1,7 +1,15 @@
 # Pending tasks — what Helix lacks
 
-Started 2026-11-12, last updated 2026-12-12. Not every item was re-checked against
+Started 2026-11-12, last updated 2026-12-16. Not every item was re-checked against
 the code, so confirm before starting one. `[x]` = done, `[ ]` = still to do.
+
+## 00. Done 2026-12-16 (security passes 4 to 6)
+
+- [x] Fourth and fifth review passes committed (`10c11f2`), built and live on `helix-web`, `helix-web2` and `helix-ws`: Owner-only legal holds, compliance export and retention; sign-in counts guesses before checking; upload size, invite policy and file retention now enforced; OAuth read scopes; encrypted signing secrets; IPv6 SSRF ranges; gateway membership fixes; pinned base images and Dependabot. A sixth spot-check found nothing new. Details: `docs/security-scan.md`.
+- [x] `rotate-secrets --apply` run on the live host: nothing to convert (no stored signing, 2FA, SSO, LDAP or OAuth secrets yet). New secrets are encrypted when saved.
+- [x] Caddy `request_body max_size 64MB` added to the live `/etc/caddy/Caddyfile` and reloaded.
+- [ ] **Set the GitHub variable `HELIX_ALLOWED_HOSTS`** to your domains and re-run the build (the Android build warns it accepts any server until then).
+- [ ] Optional: bump `actions/upload-artifact` to silence the Node 20 warning.
 
 ## 0. Open after the 2026-12-08 deploy (needs you)
 
