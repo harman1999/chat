@@ -6,6 +6,7 @@ export const defaultPreferences: UserPreferences = {
   density: "comfortable",
   language: "en-GB",
   timezone: "Asia/Kolkata",
+  appearance: { sidebarColor: null, topbarColor: null },
   messages: {
     sendBehavior: "enter",
     use24HourTime: false,
@@ -19,11 +20,33 @@ export const defaultPreferences: UserPreferences = {
     channelLevel: "mentions",
     directMessages: "all",
     threadReplies: true,
-    keywords: ["deploy", "incident", "on-call"],
-    emailDigest: "daily",
+    keywords: [], // nobody is emailed about a word they did not choose
+    emailNotifications: true,
     doNotDisturb: { enabled: true, from: "20:00", to: "08:00" },
   },
 };
+
+/**
+ * Fills whatever a saved copy is missing from the defaults, one level down.
+ *
+ * Saved preferences are written a section at a time, so an account saved before
+ * a setting existed has the section but not the new field. A plain spread would
+ * keep that older section and lose the field; this keeps both.
+ */
+export function withDefaults(stored?: Partial<UserPreferences> | null): UserPreferences {
+  const d = defaultPreferences;
+  return {
+    ...d,
+    ...stored,
+    appearance: { ...d.appearance, ...stored?.appearance },
+    messages: { ...d.messages, ...stored?.messages },
+    notifications: {
+      ...d.notifications,
+      ...stored?.notifications,
+      doNotDisturb: { ...d.notifications.doNotDisturb, ...stored?.notifications?.doNotDisturb },
+    },
+  };
+}
 
 export const LANGUAGES = [
   { value: "en-GB", label: "English (United Kingdom)" },

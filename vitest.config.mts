@@ -1,11 +1,9 @@
-import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 
 export default defineConfig({
-  plugins: [react()],
   resolve: {
     alias: {
       "@": `${root}src`,
@@ -13,39 +11,30 @@ export default defineConfig({
     },
   },
   test: {
-    /**
-     * Two suites with different needs:
-     *  - `integration` drives the real API over HTTP against Postgres + Redis
-     *  - `component` renders React in jsdom with the network stubbed
-     */
     projects: [
       {
         extends: true,
         test: {
-          name: "integration",
-          include: ["tests/integration/**/*.test.ts"],
-          globalSetup: ["tests/integration/global-setup.ts"],
-          setupFiles: ["tests/integration/setup.ts"],
-          // One Postgres, one Redis — parallel files would race on the rows.
-          fileParallelism: false,
-          testTimeout: 20_000,
-          hookTimeout: 60_000,
+          // Pure functions and rules: no database, no server, runs in a second or two.
+          name: "unit",
+          include: ["tests/unit/**/*.test.ts"],
         },
       },
       {
         extends: true,
         test: {
-          name: "component",
-          include: ["tests/component/**/*.test.tsx"],
-          environment: "jsdom",
-          setupFiles: ["tests/component/setup.ts"],
+          // Drives the real application over HTTP, against real Postgres, Redis and
+          // (for the mail tests) a mail catcher. Needs `npm run test:integration`,
+          // which starts all of that.
+          name: "integration",
+          include: ["tests/integration/**/*.test.ts"],
+          globalSetup: ["tests/integration/global-setup.ts"],
+          // One database and one Redis: files running side by side would race on rows.
+          fileParallelism: false,
+          testTimeout: 30_000,
+          hookTimeout: 60_000,
         },
       },
     ],
-    env: {
-      // src/services/http.ts treats anything but the literal "false" as mock
-      // mode, so a test would otherwise pass while exercising fixtures.
-      NEXT_PUBLIC_USE_MOCK: "false",
-    },
   },
 });

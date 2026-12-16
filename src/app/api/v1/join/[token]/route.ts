@@ -1,9 +1,12 @@
 import { handler, json, parseBody, problem } from "@server/lib/http";
+import { checkPassword, WEAK_MESSAGES } from "@server/lib/password-policy";
 import { audit } from "@server/lib/audit";
 import type { RateLimitRule } from "@server/lib/rate-limit";
 import { acceptInviteSchema } from "@server/lib/schemas";
 import { signInAs } from "@server/lib/session";
 import { invitesRepo, type InviteProblem } from "@server/repo/invites";
+import { ssoRepo } from "@server/repo/sso";
+import { twoFactorRepo } from "@server/repo/twoFactor";
 
 /**
  * Public by necessity: the person opening an invite has no account yet. The
@@ -34,6 +37,23 @@ export const POST = handler(
     const { token } = await ctx.params;
     const body = await parseBody(request, acceptInviteSchema);
 
+    // Where single sign-on is required, people come in through the provider: a password account made here would be given a session
+    // straight away (the sign-in page refuses passwords there, this would not), skipping the provider and its rules.
+    const workspaceId = await invitesRepo.workspaceOf(token);
+    if (workspaceId && (await ssoRepo.isEnforced(workspaceId))) {
+      return problem(403, "sso_required", "This workspace requires single sign-on. Use the single sign-on button on the sign-in page.");
+    }
+
+    // The domain rule of System settings (an invite link is the one way in that skips the provider): refused before the invite is used.
+    if (workspaceId) {
+      const domainProblem = await invitesRepo.domainProblem(workspaceId, body.email);
+      if (domainProblem) return problem(403, "domain_not_allowed", domainProblem);
+    }
+
+    // Before the invite is used up: a refused password leaves the link working for a better one.
+    const weak = await checkPassword(body.password, { email: body.email, name: body.fullName });
+    if (weak) return problem(422, "weak_password", WEAK_MESSAGES[weak]);
+
     const result = await invitesRepo.accept({ token, ...body });
 
     if (!result.ok) {
@@ -48,7 +68,11 @@ export const POST = handler(
 
     // Signed straight in: joining and then being asked to sign in again with
     // the password just chosen is a step with no purpose.
-    await signInAs(result.userId, request);
+    // Unless the workspace requires two-factor: a brand-new account has none, and a
+    // session here would let them in without it. They sign in next, which walks
+    // them through setting it up.
+    const signInRequired = await twoFactorRepo.isRequiredForUser(result.userId);
+    if (!signInRequired) await signInAs(result.userId, request);
 
     await audit({
       actorId: result.userId,
@@ -59,7 +83,7 @@ export const POST = handler(
       request,
     });
 
-    return json({ ok: true }, { status: 201 });
+    return json({ ok: true, signInRequired }, { status: 201 });
   },
   { rateLimit: JOIN_RULE },
 );

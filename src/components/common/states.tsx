@@ -84,7 +84,7 @@ export function ListSkeleton({ rows = 5, className }: { rows?: number; className
           <Skeleton className="size-3.5 rounded-sm bg-sidebar-hover" />
           <Skeleton
             className="h-2.5 rounded-full bg-sidebar-hover"
-            style={{ width: `${45 + ((index * 17) % 40)}%` }}
+            css={{ width: `${45 + ((index * 17) % 40)}%` }}
           />
         </div>
       ))}

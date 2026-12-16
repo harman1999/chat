@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { query, queryOne, transaction } from "../db/client";
+import { storage } from "../lib/storage";
+import { heldMessage, legalHoldsRepo } from "./legal-holds";
 import type { Attachment, Message, MessageKind, Paginated } from "../../src/types";
 
 export const MESSAGE_PAGE_SIZE = 40;
@@ -160,6 +162,7 @@ export const messagesRepo = {
     const rows = await query<MessageRow>(
       `${MESSAGE_SELECT}
        JOIN message_mentions mm ON mm.message_id = m.id AND mm.user_id = $1
+       JOIN channel_members cm ON cm.channel_id = m.channel_id AND cm.user_id = $1
        WHERE m.deleted_at IS NULL
        ORDER BY m.created_at DESC LIMIT $2`,
       [userId, limit],
@@ -171,6 +174,7 @@ export const messagesRepo = {
     const rows = await query<MessageRow>(
       `${MESSAGE_SELECT}
        JOIN message_saves ms ON ms.message_id = m.id AND ms.user_id = $1
+       JOIN channel_members cm ON cm.channel_id = m.channel_id AND cm.user_id = $1
        WHERE m.deleted_at IS NULL
        ORDER BY m.created_at DESC LIMIT $2`,
       [userId, limit],
@@ -198,9 +202,12 @@ export const messagesRepo = {
       // Mentions are resolved server-side: the client sends text, never ids it
       // could forge. Usernames are unique only per workspace, so they resolve
       // in the channel's — "@alice" must not notify every Alice everywhere.
+      // And only people who are in the channel: a mention otherwise sends the first
+      // words of a private message (and a live alert) to someone who cannot read it.
       await client.query(
         `INSERT INTO message_mentions (message_id, user_id)
          SELECT $1, u.id FROM users u
+         JOIN channel_members cm ON cm.user_id = u.id AND cm.channel_id = $3
          WHERE u.username = ANY($2::text[])
            AND u.workspace_id = (SELECT workspace_id FROM channels WHERE id = $3)
          ON CONFLICT DO NOTHING`,
@@ -232,6 +239,13 @@ export const messagesRepo = {
   },
 
   async update(id: string, authorId: string, body: string): Promise<boolean> {
+    // Under a legal hold the words before an edit are kept.
+    await query(
+      `INSERT INTO held_message_versions (id, message_id, body, reason)
+       SELECT 'hv_' || gen_random_uuid(), m.id, m.body, 'edited' FROM messages m
+        WHERE m.id = $1 AND m.author_id = $2 AND m.deleted_at IS NULL AND m.body <> $3 AND ${heldMessage("m")}`,
+      [id, authorId, body],
+    );
     const rows = await query<{ id: string }>(
       `UPDATE messages SET body = $3, edited_at = now()
        WHERE id = $1 AND author_id = $2 AND deleted_at IS NULL
@@ -243,12 +257,27 @@ export const messagesRepo = {
 
   /** Soft delete: threads and audit history must survive the message. */
   async remove(id: string, authorId: string): Promise<boolean> {
-    const rows = await query<{ id: string }>(
-      `UPDATE messages SET deleted_at = now(), body = ''
-       WHERE id = $1 AND author_id = $2 RETURNING id`,
+    // Under a legal hold it disappears for everyone, but the words and files are kept for the hold.
+    const held = await query<{ id: string }>(
+      `UPDATE messages m SET deleted_at = now()
+       WHERE m.id = $1 AND m.author_id = $2 AND m.deleted_at IS NULL AND ${heldMessage("m")} RETURNING m.id`,
       [id, authorId],
     );
-    return rows.length > 0;
+    if (held.length > 0) {
+      await legalHoldsRepo.saveVersion(id, (await queryOne<{ body: string }>(`SELECT body FROM messages WHERE id = $1`, [id]))?.body ?? "", "deleted");
+      return true;
+    }
+    const rows = await query<{ id: string }>(
+      `UPDATE messages SET deleted_at = now(), body = ''
+       WHERE id = $1 AND author_id = $2 AND deleted_at IS NULL RETURNING id`,
+      [id, authorId],
+    );
+    if (rows.length === 0) return false;
+    // Deleting a message deletes what it carried: otherwise the file stays downloadable by every
+    // member (Files tab, search, or the address) after someone removes a document posted by mistake.
+    const gone = await query<{ storage_key: string }>(`DELETE FROM attachments WHERE message_id = $1 RETURNING storage_key`, [id]);
+    await Promise.all(gone.map((file) => storage.remove(file.storage_key)));
+    return true;
   },
 
   async addReaction(id: string, userId: string, emoji: string, name: string): Promise<void> {
@@ -280,6 +309,12 @@ export const messagesRepo = {
     } else {
       await query(`DELETE FROM message_saves WHERE user_id = $1 AND message_id = $2`, [userId, id]);
     }
+  },
+
+  /** The channel of a message that has not been deleted. A deleted one (kept for a legal hold) is for the hold, not for the channel. */
+  async liveChannelOf(id: string): Promise<string | null> {
+    const row = await queryOne<{ channel_id: string }>(`SELECT channel_id FROM messages WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    return row?.channel_id ?? null;
   },
 
   async channelOf(id: string): Promise<string | null> {

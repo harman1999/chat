@@ -17,6 +17,7 @@ export function SidebarGroup({
   onToggle,
   onAdd,
   addLabel,
+  actions,
   children,
 }: {
   id: string;
@@ -27,6 +28,8 @@ export function SidebarGroup({
   onToggle: () => void;
   onAdd?: () => void;
   addLabel?: string;
+  /** Extra controls beside the heading (a category's menu). */
+  actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const contentId = `sidebar-group-${id}`;
@@ -57,6 +60,8 @@ export function SidebarGroup({
           />
           <span className="truncate">{title}</span>
         </button>
+
+        {actions}
 
         {onAdd && (
           <Hint label={addLabel ?? `Add ${title.toLowerCase()}`} side="top">

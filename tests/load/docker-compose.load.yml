@@ -1,0 +1,40 @@
+# Layered over docker-compose.prod.yml for load tests ONLY:
+#   docker compose -p helixload -f docker-compose.prod.yml -f tests/load/docker-compose.load.yml --env-file .env.production up -d
+# It publishes the web app and the gateway so the load tool can reach them without going through Caddy (which would make every
+# simulated person appear to come from one address). On one machine they are on its loopback (host ports 13000/13101 are
+# deliberately not 3000/3101, which a development server on the same machine uses). With the load tool on ANOTHER machine, set
+# LOAD_BIND to this machine's private address (never a public one) and let only the load machine reach ports 13000-13004 and 13101.
+# Never use it in production.
+services:
+  web:
+    ports:
+      - "${LOAD_BIND:-127.0.0.1}:13000:3000"
+  ws:
+    ports:
+      - "${LOAD_BIND:-127.0.0.1}:13101:3101"
+
+  # More web processes (the live host runs two behind Caddy; a bigger machine can run one per core or two). Only started when asked for:
+  #   docker compose ... --profile two-web up -d     (web2)       then run the load tool with
+  #   BASE=http://127.0.0.1:13000,http://127.0.0.1:13002
+  #   docker compose ... --profile four-web up -d    (web2, web3, web4) and add 13003, 13004
+  web2:
+    extends:
+      file: docker-compose.prod.yml
+      service: web
+    profiles: ["two-web", "four-web"]
+    ports:
+      - "${LOAD_BIND:-127.0.0.1}:13002:3000"
+  web3:
+    extends:
+      file: docker-compose.prod.yml
+      service: web
+    profiles: ["four-web"]
+    ports:
+      - "${LOAD_BIND:-127.0.0.1}:13003:3000"
+  web4:
+    extends:
+      file: docker-compose.prod.yml
+      service: web
+    profiles: ["four-web"]
+    ports:
+      - "${LOAD_BIND:-127.0.0.1}:13004:3000"

@@ -37,7 +37,7 @@ export const permissions: Permission[] = [
   { id: "p_admin_settings", group: "Administration", label: "Manage workspace settings", description: "Change org-wide configuration." },
   { id: "p_admin_auth", group: "Administration", label: "Manage authentication", description: "Configure SSO, SCIM and password policy." },
   { id: "p_admin_audit", group: "Administration", label: "View audit logs", description: "Read the workspace audit trail." },
-  { id: "p_workspace_create", group: "Administration", label: "Create workspaces", description: "Start a new, separate workspace and become its owner." },
+  { id: "p_team_manage", group: "People", label: "Manage teams", description: "Create teams, and add or remove their people and channels." },
   { id: "p_admin_billing", group: "Administration", label: "Manage billing", description: "Change the plan and payment details." },
 ];
 
@@ -130,6 +130,13 @@ function generateDirectory(): AdminUser[] {
     lastSignInAt: hoursAgo(index * 3),
     createdAt: daysAgo(400 - index * 17),
     messageCount: 2400 - index * 137,
+    twoFactorEnabled: index % 2 === 0,
+    passkeyOnly: false,
+    locked: false,
+    emailUnverified: false,
+    accessExpiresAt: null,
+    channelLimit: null,
+    channelCap: null,
   }));
 
   const generated: AdminUser[] = Array.from({ length: 48 }, (_, index) => {
@@ -162,6 +169,13 @@ function generateDirectory(): AdminUser[] {
       lastSignInAt: status === "invited" ? null : daysAgo((index % 21) + 0.2),
       createdAt: daysAgo(360 - index * 6),
       messageCount: status === "invited" ? 0 : 40 + ((index * 53) % 900),
+      twoFactorEnabled: index % 3 === 0,
+      passkeyOnly: false,
+      locked: false,
+      emailUnverified: false,
+    accessExpiresAt: null,
+    channelLimit: null,
+    channelCap: null,
     };
   });
 
@@ -248,6 +262,9 @@ export const systemSettings: SystemSettings = {
   fileRetentionDays: 730,
   maxUploadMb: 50,
   sessionTimeoutHours: 720,
+  twoFactorRequired: false,
+  passkeysRequired: false,
+  blockExecutableUploads: true,
 };
 
 /* -------------------------------------------------------------------------- */

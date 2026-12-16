@@ -1,16 +1,22 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Plus, X } from "lucide-react";
+import { FolderPlus, Plus, X } from "lucide-react";
+import { useState } from "react";
 import { ListSkeleton } from "@/components/common";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { channelService, workspaceService } from "@/services";
+import { useSidebarCategories, useTeamRail, useTeams } from "@/hooks";
+import { ALL_TEAMS, NO_TEAM, sectionChannels } from "@/lib/team-filter";
+import { channelService, sidebarService, workspaceService } from "@/services";
 import { useUIStore, useWorkspaceStore } from "@/store";
 import { cn } from "@/lib/utils";
+import { CategoryGroup } from "./category-group";
+import { CategoryNameDialog } from "./category-name-dialog";
 import { ChannelItem } from "./channel-item";
 import { DirectMessageItem } from "./dm-item";
 import { SidebarGroup } from "./sidebar-group";
 import { SidebarNav } from "./sidebar-nav";
+import { TeamFilter } from "./team-filter";
 import { WorkspaceSwitcher } from "./workspace-switcher";
 
 /**
@@ -31,6 +37,8 @@ export function WorkspaceSidebar({
 }) {
   const workspaceId = useWorkspaceStore((state) => state.workspaceId);
   const collapsedGroups = useWorkspaceStore((state) => state.collapsedGroups);
+  const teamFilter = useWorkspaceStore((state) => state.teamFilter);
+  const { select: selectTeam } = useTeamRail();
   const toggleGroup = useWorkspaceStore((state) => state.toggleGroup);
   const openCreateChannel = useUIStore((state) => state.setCreateChannelOpen);
   const openNewDirectMessage = useUIStore((state) => state.setNewDirectMessageOpen);
@@ -44,13 +52,29 @@ export function WorkspaceSidebar({
   const channelsQuery = useQuery({
     queryKey: ["channels", workspaceId],
     queryFn: () => channelService.listChannels(workspaceId),
+    // The workspace id arrives a moment after the first render; without this the request goes out with no id and is a 404.
+    enabled: Boolean(workspaceId),
   });
 
   const dmQuery = useQuery({
     queryKey: ["dms", workspaceId],
     queryFn: () => channelService.listDirectMessages(workspaceId),
+    enabled: Boolean(workspaceId),
   });
 
+  // Channels that belong to a team sit under that team's name, so what a team
+  // is working on is together; the rest stay under Channels. The team filter
+  // narrows this to one team. The narrow rail has no room to show a picker, so
+  // it always shows everything rather than filter by a choice you cannot see.
+  const teamsQuery = useTeams();
+  // What the person has filed in their own categories is shown there, and not again below.
+  const { categories, refresh: refreshCategories } = useSidebarCategories();
+  const [newCategoryOpen, setNewCategoryOpen] = useState(false);
+  const filed = new Set(categories.flatMap((category) => category.channelIds));
+  const everyConversation = new Map([...(channelsQuery.data ?? []), ...(dmQuery.data ?? [])].map((conversation) => [conversation.id, conversation]));
+  const sections = sectionChannels((channelsQuery.data ?? []).filter((channel) => !filed.has(channel.id)), teamsQuery.data ?? [], isCollapsed ? "all" : teamFilter);
+  // On desktop the team column does this job; the drawer has no room for a column.
+  const showTeamFilter = Boolean(onClose) && !isCollapsed && sections.options.length > 0;
   return (
     <div
       className={cn(
@@ -86,35 +110,83 @@ export function WorkspaceSidebar({
 
         <div className="h-3" />
 
-        <SidebarGroup
-          id="channels"
-          title="Channels"
-          isCollapsed={isCollapsed}
-          isOpen={!collapsedGroups.channels}
-          onToggle={() => toggleGroup("channels")}
-          onAdd={() => openCreateChannel(true)}
-          addLabel="Create a channel"
-        >
-          {channelsQuery.isPending ? (
-            <ListSkeleton rows={6} />
-          ) : (
-            <>
-              {channelsQuery.data?.map((channel) => (
+        {showTeamFilter && (
+          <>
+            <TeamFilter
+              teams={sections.options}
+              value={sections.filter}
+              onChange={selectTeam}
+              hidden={sections.hidden}
+              badges={sections.badges}
+            />
+            <div className="h-2" />
+          </>
+        )}
+
+        {categories.map((category, index) => (
+          <CategoryGroup
+            key={category.id}
+            category={category}
+            index={index}
+            total={categories.length}
+            isCollapsed={isCollapsed}
+            conversations={category.channelIds.map((id) => everyConversation.get(id)).filter((c): c is NonNullable<typeof c> => Boolean(c))}
+          />
+        ))}
+
+        {/* Channels without a team. Hidden while one team is chosen: they are not that team's. */}
+        {(sections.filter === ALL_TEAMS || sections.filter === NO_TEAM) && (
+          <SidebarGroup
+            id="channels"
+            title="Channels"
+            isCollapsed={isCollapsed}
+            isOpen={!collapsedGroups.channels}
+            onToggle={() => toggleGroup("channels")}
+            onAdd={() => openCreateChannel(true)}
+            addLabel="Create a channel"
+          >
+            {channelsQuery.isPending ? (
+              <ListSkeleton rows={6} />
+            ) : (
+              <>
+                {sections.loose.map((channel) => (
+                  <ChannelItem key={channel.id} channel={channel} isCollapsed={isCollapsed} />
+                ))}
+                {!isCollapsed && (
+                  <button
+                    type="button"
+                    onClick={() => openCreateChannel(true)}
+                    className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-sm text-sidebar-subtle transition-colors hover:bg-sidebar-hover hover:text-sidebar-fg focus-sidebar"
+                  >
+                    <Plus className="size-4 shrink-0" aria-hidden />
+                    <span className="truncate">Add channels</span>
+                  </button>
+                )}
+              </>
+            )}
+          </SidebarGroup>
+        )}
+
+
+        {sections.teams.map(({ team, channels }) => (
+          <div key={team.id}>
+            <div className="h-3" />
+            <SidebarGroup
+              id={`team-${team.id}`}
+              title={team.name}
+              isCollapsed={isCollapsed}
+              isOpen={!collapsedGroups[`team-${team.id}`]}
+              onToggle={() => toggleGroup(`team-${team.id}`)}
+            >
+              {channels.map((channel) => (
                 <ChannelItem key={channel.id} channel={channel} isCollapsed={isCollapsed} />
               ))}
-              {!isCollapsed && (
-                <button
-                  type="button"
-                  onClick={() => openCreateChannel(true)}
-                  className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-sm text-sidebar-subtle transition-colors hover:bg-sidebar-hover hover:text-sidebar-fg focus-sidebar"
-                >
-                  <Plus className="size-4 shrink-0" aria-hidden />
-                  <span className="truncate">Add channels</span>
-                </button>
+              {channels.length === 0 && !isCollapsed && (
+                <p className="px-2 py-1.5 text-xs text-sidebar-subtle">No channels in {team.name} yet.</p>
               )}
-            </>
-          )}
-        </SidebarGroup>
+            </SidebarGroup>
+          </div>
+        ))}
 
         <div className="h-3" />
 
@@ -131,7 +203,7 @@ export function WorkspaceSidebar({
             <ListSkeleton rows={4} />
           ) : (
             <>
-              {dmQuery.data?.map((conversation) => (
+              {dmQuery.data?.filter((conversation) => !filed.has(conversation.id)).map((conversation) => (
                 <DirectMessageItem
                   key={conversation.id}
                   conversation={conversation}
@@ -151,6 +223,27 @@ export function WorkspaceSidebar({
             </>
           )}
         </SidebarGroup>
+
+        {!isCollapsed && (
+          <button
+            type="button"
+            onClick={() => setNewCategoryOpen(true)}
+            className="mt-3 flex h-7 w-full items-center gap-2 rounded-md px-2 text-sm text-sidebar-subtle transition-colors hover:bg-sidebar-hover hover:text-sidebar-fg focus-sidebar"
+          >
+            <FolderPlus className="size-4 shrink-0" aria-hidden />
+            <span className="truncate">New category</span>
+          </button>
+        )}
+        <CategoryNameDialog
+          open={newCategoryOpen}
+          onOpenChange={setNewCategoryOpen}
+          title="New category"
+          confirmLabel="Create"
+          onSubmit={async (name) => {
+            await sidebarService.create(name);
+            await refreshCategories();
+          }}
+        />
 
         <div className="h-4" />
       </ScrollArea>

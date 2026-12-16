@@ -1,13 +1,18 @@
 "use client";
 
 import * as React from "react";
+import { CallDock } from "@/components/chat/call-dock";
 import { ChannelDialogs } from "@/components/chat/channel-dialogs";
-import { SearchDialog } from "@/components/search";
+import { JumpDialog, SearchDialog } from "@/components/search";
 import { WorkspaceBootstrap } from "@/components/workspace/workspace-bootstrap";
-import { WorkspaceSidebar } from "@/components/sidebar";
+import { TeamRail, WorkspaceSidebar } from "@/components/sidebar";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { useHotkeys, useMediaQuery, useRealtimeBridge } from "@/hooks";
+import { useTheme } from "next-themes";
+import { useConversationMap, useHotkeys, useMediaQuery, usePreferences, useRealtimeBridge, useTeamRail } from "@/hooks";
+import { nextUnreadConversation } from "@/lib/conversation-order";
+import { enableNativePush, nativePush } from "@/lib/native-push";
 import { cn } from "@/lib/utils";
+import { pushService } from "@/services/pushService";
 import { useUIStore, useWorkspaceStore } from "@/store";
 import { RightPanel } from "./right-panel";
 import { MobileTabBar } from "./mobile-tab-bar";
@@ -36,6 +41,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const toggleSidebar = useUIStore((state) => state.toggleSidebar);
   const toggleRightPanel = useUIStore((state) => state.toggleRightPanel);
   const setSearchOpen = useUIStore((state) => state.setSearchOpen);
+  const setJumpOpen = useUIStore((state) => state.setJumpOpen);
+  const setActiveConversation = useWorkspaceStore((state) => state.setActiveConversation);
+  const conversations = useConversationMap();
   const setShortcutsOpen = useUIStore((state) => state.setShortcutsOpen);
   const rightPanelView = useUIStore((state) => state.rightPanelView);
   // Below xl the right-hand surface is a slide-over. Mounting it only there
@@ -49,11 +57,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const showRightPanel = isRightPanelOpen && (activeNavSection === "home" || isThreadOpen);
 
   useRealtimeBridge();
+  // In the native phone app: ask for notification permission once signed in, and give the server this phone's token.
+  React.useEffect(() => {
+    const native = nativePush();
+    if (!native) return;
+    void enableNativePush(native.plugin, native.platform, (device) => pushService.addNative(device), (url) => window.location.assign(url)).catch(() => undefined);
+  }, []);
+  const teamRail = useTeamRail();
+  const { resolvedTheme, setTheme: setBrowserTheme } = useTheme();
+  const { setTheme: savePreference } = usePreferences();
 
   useHotkeys(
     React.useMemo(
       () => [
         { key: "k", mod: true, allowInInput: true, handler: () => setSearchOpen(true) },
+        { key: "j", mod: true, allowInInput: true, handler: () => setJumpOpen(true) },
+        {
+          // The first conversation with something unread (mentions first), other than the one open.
+          key: "ArrowDown",
+          alt: true,
+          shift: true,
+          allowInInput: true,
+          handler: () => {
+            const next = nextUnreadConversation(Object.values(conversations), useWorkspaceStore.getState().activeConversationId);
+            if (next) setActiveConversation(next.id);
+          },
+        },
         { key: "b", mod: true, handler: toggleSidebar },
         {
           key: ".",
@@ -65,8 +94,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               : setDetailsSheetOpen(!useUIStore.getState().isDetailsSheetOpen),
         },
         { key: "/", mod: true, handler: () => setShortcutsOpen(true) },
+        {
+          // Light <-> dark, from whatever is showing now (so "system" becomes the other one). Saved like the menu does.
+          key: "l",
+          mod: true,
+          shift: true,
+          allowInInput: true,
+          handler: () => {
+            const next = resolvedTheme === "dark" ? "light" : "dark";
+            setBrowserTheme(next);
+            savePreference(next);
+          },
+        },
       ],
-      [setDetailsSheetOpen, setSearchOpen, setShortcutsOpen, toggleRightPanel, toggleSidebar],
+      [conversations, resolvedTheme, savePreference, setActiveConversation, setBrowserTheme, setDetailsSheetOpen, setJumpOpen, setSearchOpen, setShortcutsOpen, toggleRightPanel, toggleSidebar],
     ),
   );
 
@@ -76,6 +117,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <TopBar />
 
       <div className="flex min-h-0 flex-1">
+        {/* Team tiles beside the channel list — desktop, when there are teams. Below
+            lg the drawer has a picker instead, which has room for a name. */}
+        {teamRail.isVisible && (
+          <div className="hidden shrink-0 lg:block">
+            <TeamRail sections={teamRail.sections} onSelect={teamRail.select} />
+          </div>
+        )}
+
         {/* Inline sidebar — desktop and large tablets */}
         <aside
           aria-label="Workspace"
@@ -130,8 +179,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       <SearchDialog />
+      <JumpDialog />
       <ShortcutsDialog />
       <ChannelDialogs />
+      <CallDock />
     </div>
   );
 }

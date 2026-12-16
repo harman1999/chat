@@ -61,7 +61,11 @@ export interface NotificationPreferences {
   threadReplies: boolean;
   /** Also notify when these words appear, not just @mentions. */
   keywords: string[];
-  emailDigest: "never" | "daily" | "weekly";
+  /**
+   * Email me about mentions and direct messages while I am away. Mail is only
+   * sent when the workspace has email set up.
+   */
+  emailNotifications: boolean;
   doNotDisturb: {
     enabled: boolean;
     /** 24-hour "HH:mm". */
@@ -80,11 +84,19 @@ export interface MessagePreferences {
   groupConsecutive: boolean;
 }
 
+/** Custom colours for the two bars; null means the theme's own colour. */
+export interface AppearancePreferences {
+  /** `#rrggbb`. */
+  sidebarColor: string | null;
+  topbarColor: string | null;
+}
+
 export interface UserPreferences {
   theme: ThemePreference;
   density: Density;
   language: string;
   timezone: string;
+  appearance: AppearancePreferences;
   messages: MessagePreferences;
   notifications: NotificationPreferences;
 }
@@ -115,7 +127,7 @@ export interface Workspace {
   initials: string;
   /** Uploaded logo, or null to show the default mark. */
   logoUrl: string | null;
-  /** The one signed in to. Others are separate accounts, reached by switching. */
+  /** Always the workspace you are in; there is one. */
   isCurrent: boolean;
   plan: "free" | "business" | "enterprise";
   memberCount: number;
@@ -152,6 +164,24 @@ export interface Channel {
   createdBy: ID;
   /** For DMs: the other participant(s). */
   participantIds?: ID[];
+  /** The team this channel belongs to, if any. */
+  teamId: ID | null;
+  /** On a shared channel: true when it belongs to another workspace, false when this workspace is the host. */
+  external?: boolean;
+  /** The other workspaces in on a shared channel (never this viewer's own). */
+  sharedWith?: string[];
+}
+
+/** A named group of people inside the workspace, with channels of its own. */
+export interface Team {
+  id: ID;
+  name: string;
+  description: string;
+  memberCount: number;
+  channelCount: number;
+  /** Whether the person asking is in it. */
+  isMember: boolean;
+  createdAt: string;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -286,7 +316,17 @@ export type RealtimeEventName =
   | "typing.stopped"
   | "notification.created"
   /** Channel membership changed — recipients must re-read their channel list. */
-  | "channel.membership";
+  | "channel.membership"
+  /** A channel's task board changed; anyone with it open should re-read it. */
+  | "board.updated"
+  /** Who is in a channel's call changed: `{ channelId, participants: userId[] }`. */
+  /** Sent by a client: join or leave the call in a channel. */
+  | "call.join"
+  | "call.leave"
+  | "call.state"
+  /** A call setup message from another participant, sent to one person. */
+  | "call.signal"
+  | "call.error";
 
 export interface RealtimeEnvelope<T = unknown> {
   event: RealtimeEventName;
@@ -328,6 +368,20 @@ export interface AdminUser extends User {
   lastSignInAt: string | null;
   createdAt: string;
   messageCount: number;
+  /** Whether they have set up two-factor sign-in. */
+  twoFactorEnabled: boolean;
+  /** Can sign in only with a passkey; the password is refused. */
+  passkeyOnly: boolean;
+  /** Locked out by too many failed sign-ins right now. */
+  locked: boolean;
+  /** The address was typed or changed by the person and not yet confirmed by an administrator, so single sign-on and the directory will not link to it. */
+  emailUnverified: boolean;
+  /** When this account stops working by itself (a guest or contractor); null for open-ended access. */
+  accessExpiresAt: string | null;
+  /** A guest kept to exactly these channels (ids); null when there is no limit. */
+  channelLimit: string[] | null;
+  /** The most channels a guest may be in (null: no cap). */
+  channelCap: number | null;
 }
 
 export interface Permission {
@@ -437,6 +491,12 @@ export interface SystemSettings {
   fileRetentionDays: number | null;
   maxUploadMb: number;
   sessionTimeoutHours: number;
+  /** Everyone must sign in with a code from an authenticator app. */
+  twoFactorRequired: boolean;
+  /** Everyone must have a passkey (which also counts as two-factor). */
+  passkeysRequired: boolean;
+  /** Refuse programs and scripts (.exe, .sh …), by name and by their first bytes. On unless switched off. */
+  blockExecutableUploads: boolean;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -568,6 +628,12 @@ export interface InviteLink {
   maxUses: number | null;
   useCount: number;
   createdByName: string;
+  /** A guest link: whoever joins is a guest, in `channelNames` only, for `accessDays` days. */
+  guest: boolean;
+  accessDays: number | null;
+  channelNames: string[];
+  /** Of those, the private ones the maker chose to let this link into. */
+  privateChannelNames: string[];
 }
 
 /** What someone opening an invite link sees before joining. */
@@ -575,4 +641,42 @@ export interface InvitePreview {
   workspaceName: string;
   invitedByName: string;
   expiresAt: string;
+  /** Joining as a guest: limited to these channels, and ending `accessDays` days after joining. */
+  guest: boolean;
+  accessDays: number | null;
+  channelNames: string[];
+  /** Of those, the private ones. */
+  privateChannelNames: string[];
+}
+
+export interface LegalHold {
+  id: ID;
+  name: string;
+  reason: string;
+  scope: "workspace" | "channels" | "users";
+  channelIds: ID[];
+  userIds: ID[];
+  createdAt: string;
+  createdByName: string | null;
+  releasedAt: string | null;
+  releasedByName: string | null;
+  messages: number;
+}
+
+export interface DlpRule {
+  id: ID;
+  name: string;
+  builtin: string | null;
+  pattern: string | null;
+  action: "block" | "flag";
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface ScimMapping {
+  displayName: "displayName" | "formatted" | "givenName" | "ignore";
+  fullName: "name" | "displayName" | "ignore";
+  title: "title" | "ignore";
+  department: "department" | "ignore";
+  email: "userName" | "emails";
 }

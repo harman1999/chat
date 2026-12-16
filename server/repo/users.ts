@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { query, queryOne, transaction } from "../db/client";
+import { visibleToGuest } from "../lib/guests";
 import { hashPassword } from "../lib/password";
 import { defaultPreferences } from "../../src/config";
 import { roleIdFor } from "./roles";
-import { storage } from "../lib/storage";
+import { datedKey, storage } from "../lib/storage";
 import type { ImageMime } from "../lib/images";
 import type { PresenceStatus, User, UserPreferences, UserSession } from "../../src/types";
 
 export const USER_COLUMNS = `
   u.id, u.username, u.display_name, u.full_name, u.email, u.title, u.department,
   u.timezone, u.avatar_url, u.avatar_color, u.presence, u.status_emoji, u.status_text,
-  u.status_expires_at, u.role, u.is_bot, u.last_active_at
+  u.status_expires_at, u.role, u.is_bot, u.last_active_at, u.email_unverified
 `;
 
 export interface UserRow {
@@ -30,6 +31,8 @@ export interface UserRow {
   status_expires_at: Date | null;
   role: User["role"];
   is_bot: boolean;
+  /** The address was claimed, not proved (migration 0041): single sign-on and the directory do not link to it. */
+  email_unverified: boolean;
   last_active_at: Date;
 }
 
@@ -72,6 +75,8 @@ export interface CreateUserInput {
   timezone?: string;
   /** Public channels to join, by name. */
   channels?: string[];
+  /** Private channels to join, by id: only for a caller that has already decided they may (see the invite link). */
+  privateChannelIds?: string[];
 }
 
 /** Why a create was refused, so the caller can say which field to fix. */
@@ -107,13 +112,14 @@ export const usersRepo = {
    * whoever fell off the end. Past this size the directory needs a different
    * shape — search-on-demand rather than a full list.
    */
-  async list(workspaceId: string, limit = 1_000): Promise<User[]> {
+  /** With `guestViewer`, only the people that guest may see (themselves and those they share a channel with). */
+  async list(workspaceId: string, limit = 1_000, guestViewer: string | null = null): Promise<User[]> {
     const rows = await query<UserRow>(
       `SELECT ${USER_COLUMNS} FROM users u
-       WHERE u.workspace_id = $1 AND u.account_status <> 'deactivated'
+       WHERE u.workspace_id = $1 AND u.account_status <> 'deactivated' AND ${visibleToGuest("$3", "u.id")}
        ORDER BY u.display_name
        LIMIT $2`,
-      [workspaceId, limit],
+      [workspaceId, limit, guestViewer],
     );
     return rows.map(mapUser);
   },
@@ -148,16 +154,38 @@ export const usersRepo = {
         : { ok: false, reason: "username_taken", username };
     }
 
+    // Channels named by the caller; or, when none are named at all, the workspace's default channels
+    // (Administration → System). Naming an empty list means "none". Without this a new person belonged
+    // to no channel and opened the app to nothing.
+    // A guest gets only what is named: never the workspace's default channels.
     const wanted = input.channels ?? [];
-    const channels = wanted.length
-      ? await query<{ id: string; name: string }>(
-          `SELECT id, name FROM channels
-           WHERE workspace_id = $1 AND kind = 'public' AND name = ANY($2::text[])`,
-          [input.workspaceId, wanted],
-        )
-      : [];
+    const channels =
+      input.channels === undefined && role.kind !== "guest"
+        ? await query<{ id: string; name: string }>(
+            `SELECT c.id, c.name FROM channels c
+             WHERE c.workspace_id = $1 AND c.kind = 'public' AND NOT c.is_archived
+               AND c.id IN (SELECT jsonb_array_elements_text(COALESCE(w.settings->'defaultChannelIds', '[]'::jsonb))
+                            FROM workspaces w WHERE w.id = $1)`,
+            [input.workspaceId],
+          )
+        : wanted.length
+          ? await query<{ id: string; name: string }>(
+              `SELECT id, name FROM channels
+               WHERE workspace_id = $1 AND kind = 'public' AND name = ANY($2::text[])`,
+              [input.workspaceId, wanted],
+            )
+          : [];
     const missing = wanted.filter((name) => !channels.some((channel) => channel.name === name));
     if (missing.length) return { ok: false, reason: "unknown_channels", names: missing };
+    // Private channels are only ever joined by id, from a caller that has already checked who may let whom in (an invite link
+    // that names them on purpose); a name in `channels` never reaches a private one.
+    const privateChannels = input.privateChannelIds?.length
+      ? await query<{ id: string; name: string }>(
+          `SELECT id, name FROM channels WHERE workspace_id = $1 AND kind = 'private' AND NOT is_archived AND id = ANY($2::text[])`,
+          [input.workspaceId, input.privateChannelIds],
+        )
+      : [];
+    channels.push(...privateChannels);
 
     const id = `u_${randomUUID()}`;
     const passwordHash = await hashPassword(input.password);
@@ -217,7 +245,7 @@ export const usersRepo = {
       `SELECT avatar_key FROM users WHERE id = $1`,
       [userId],
     );
-    const key = `avatars/${userId}/${randomUUID()}`;
+    const key = datedKey("avatars", userId, randomUUID());
     await storage.put(key, data);
     // Versioned, so every screen that cached the old photo fetches the new one.
     const url = `/api/v1/users/${userId}/avatar?v=${Date.now()}`;
@@ -264,18 +292,25 @@ export const usersRepo = {
    */
   async accountsForSignIn(email: string, workspaceSlug?: string) {
     return query<UserRow & {
-      password_hash: string | null; account_status: string;
+      password_hash: string | null; account_status: string; passkey_only: boolean;
       workspace_id: string; workspace_slug: string; workspace_name: string;
     }>(
-      `SELECT ${USER_COLUMNS}, u.password_hash, u.account_status,
+      `SELECT ${USER_COLUMNS}, u.password_hash, u.account_status, u.passkey_only,
               w.id AS workspace_id, w.slug AS workspace_slug, w.name AS workspace_name
          FROM users u JOIN workspaces w ON w.id = u.workspace_id
         WHERE lower(u.email) = lower($1) AND NOT u.is_bot
+          AND w.archived_at IS NULL
           AND ($2::text IS NULL OR w.slug = $2)
         ORDER BY w.name
         LIMIT 50`,
       [email, workspaceSlug ?? null],
     );
+  },
+
+  /** "active", "deactivated", …; null when there is no such person. */
+  async accountStatus(userId: string): Promise<string | null> {
+    const row = await queryOne<{ account_status: string }>(`SELECT account_status FROM users WHERE id = $1`, [userId]);
+    return row?.account_status ?? null;
   },
 
   async findByEmail(workspaceId: string, email: string) {

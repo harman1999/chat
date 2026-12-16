@@ -3,14 +3,16 @@ import { audit } from "@server/lib/audit";
 import { generateTemporaryPassword, hashPassword } from "@server/lib/password";
 import { requirePermission } from "@server/lib/permissions";
 import { PASSWORD_RULE } from "@server/lib/rate-limit";
+import { liftLockout } from "@server/lib/lockout";
+import { notifySecurity } from "@server/lib/security-mail";
 import { requireUserSession, revokeAllSessions } from "@server/lib/session";
 import { adminRepo } from "@server/repo/admin";
 
 /**
  * Resets someone's password to a temporary one, returned once.
  *
- * Nothing here can send email, so there is no reset link: the administrator
- * gets the password and passes it on. The person's every session ends, so a
+ * This is the administrator's route: they get a temporary password and pass
+ * it on. People who can reach their own email use "Forgot password?" instead. The person's every session ends, so a
  * forgotten or stolen password stops working immediately. The password is
  * chosen here, never by the client, and appears only in this response — not in
  * the audit log.
@@ -50,6 +52,9 @@ export const POST = handler(async (request: Request, ctx: { params: Promise<{ id
     target: `@${result.username} (${signedOut} sessions ended)`,
     request,
   });
+
+  void notifySecurity(result.userId, { kind: "password_reset_by_admin" }, { request });
+  await liftLockout(result.userId);
 
   return json({ password, username: result.username }, { headers: { "Cache-Control": "no-store" } });
 }, { rateLimit: PASSWORD_RULE });

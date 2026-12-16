@@ -15,6 +15,7 @@ interface ChannelRow {
   last_message_at: Date | null;
   created_by: string | null;
   created_at: Date;
+  team_id: string | null;
   is_muted: boolean | null;
   is_favorite: boolean | null;
   unread_count: string | null;
@@ -22,6 +23,8 @@ interface ChannelRow {
   member_ids: string[] | null;
   participant_ids: string[] | null;
   dm_name: string | null;
+  host_workspace_id: string;
+  shared_workspaces: { id: string; name: string }[] | null;
 }
 
 /**
@@ -30,8 +33,8 @@ interface ChannelRow {
  * it in one query avoids an N+1 per channel in the sidebar.
  */
 const CHANNEL_SELECT = `
-  SELECT c.id, c.kind, c.name, c.purpose, c.description, c.topic,
-         c.member_count, c.is_archived, c.last_message_at, c.created_by, c.created_at,
+  SELECT c.id, c.workspace_id AS host_workspace_id, c.kind, c.name, c.purpose, c.description, c.topic,
+         c.member_count, c.is_archived, c.last_message_at, c.created_by, c.created_at, c.team_id,
          cm.is_muted, cm.is_favorite,
          (SELECT count(*) FROM messages m
             WHERE m.channel_id = c.id AND m.thread_root_id IS NULL
@@ -41,6 +44,10 @@ const CHANNEL_SELECT = `
             JOIN message_mentions mm ON mm.message_id = m.id AND mm.user_id = $2
             WHERE m.channel_id = c.id AND m.deleted_at IS NULL
               AND m.created_at > cm.last_read_at) AS mention_count,
+         (SELECT jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name)) FROM workspaces w
+            WHERE w.id = c.workspace_id OR w.id IN (
+              SELECT s.partner_workspace_id FROM channel_shares s WHERE s.channel_id = c.id AND s.status = 'active')
+         ) AS shared_workspaces,
          (SELECT array_agg(cm2.user_id ORDER BY cm2.joined_at) FROM channel_members cm2
             WHERE cm2.channel_id = c.id) AS member_ids,
          -- A conversation with yourself has nobody "else" in it, so both of
@@ -58,6 +65,16 @@ const CHANNEL_SELECT = `
   FROM channels c
   JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $2
 `;
+
+/**
+ * Whether the channel belongs to another workspace and is open to this one, and who else is in on it.
+ * A channel that was never shared carries no extra fields.
+ */
+function externalOf(row: ChannelRow, viewerWorkspaceId: string): { external?: boolean; sharedWith?: string[] } {
+  const others = (row.shared_workspaces ?? []).filter((w) => w.id !== viewerWorkspaceId);
+  if (others.length === 0) return {};
+  return { external: row.host_workspace_id !== viewerWorkspaceId, sharedWith: others.map((w) => w.name) };
+}
 
 function mapChannel(row: ChannelRow, workspaceId: string): Channel {
   const isDm = row.kind === "dm" || row.kind === "group_dm";
@@ -81,6 +98,8 @@ function mapChannel(row: ChannelRow, workspaceId: string): Channel {
     lastMessageAt: row.last_message_at?.toISOString() ?? null,
     createdAt: row.created_at.toISOString(),
     createdBy: row.created_by ?? "",
+    teamId: row.team_id,
+    ...externalOf(row, workspaceId),
   };
 }
 
@@ -88,7 +107,7 @@ export const channelsRepo = {
   async listChannels(workspaceId: string, userId: string): Promise<Channel[]> {
     const rows = await query<ChannelRow>(
       `${CHANNEL_SELECT}
-       WHERE c.workspace_id = $1 AND c.kind IN ('public','private') AND NOT c.is_archived
+       WHERE (c.workspace_id = $1 OR EXISTS (SELECT 1 FROM channel_shares sx WHERE sx.channel_id = c.id AND sx.partner_workspace_id = $1 AND sx.status = 'active')) AND c.kind IN ('public','private') AND NOT c.is_archived
        ORDER BY c.name
        LIMIT 500`,
       [workspaceId, userId],
@@ -129,25 +148,29 @@ export const channelsRepo = {
     // there are exactly as many as expected. So a group DM that includes both
     // is never mistaken for their private one, and your note-to-self is never
     // mistaken for a conversation you merely belong to.
-    const existing = await queryOne<{ id: string }>(
-      `SELECT c.id
-         FROM channels c
-         JOIN channel_members m ON m.channel_id = c.id
-        WHERE c.workspace_id = $1 AND c.kind = 'dm'
-        GROUP BY c.id
-       HAVING count(*) = $3
-          AND bool_and(m.user_id = ANY($2::text[]))
-        LIMIT 1`,
-      [workspaceId, memberIds, memberIds.length],
-    );
-    if (existing) return channelsRepo.get(existing.id, userId, workspaceId);
+    // Looked up and created under one lock keyed by the pair, so two people opening a conversation with each
+    // other at the same moment end up in the same channel instead of two (a split history).
+    const lockKey = [...memberIds].sort().join("|");
+    const id = await transaction(async (client) => {
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`dm:${workspaceId}:${lockKey}`]);
+      const found = await client.query<{ id: string }>(
+        `SELECT c.id
+           FROM channels c
+           JOIN channel_members m ON m.channel_id = c.id
+          WHERE c.workspace_id = $1 AND c.kind = 'dm'
+          GROUP BY c.id
+         HAVING count(*) = $3
+            AND bool_and(m.user_id = ANY($2::text[]))
+          LIMIT 1`,
+        [workspaceId, memberIds, memberIds.length],
+      );
+      if (found.rows[0]) return { id: found.rows[0].id, isNew: false };
 
-    const id = `ch_${randomUUID()}`;
-    await transaction(async (client) => {
+      const newId = `ch_${randomUUID()}`;
       await client.query(
         `INSERT INTO channels (id, workspace_id, kind, name, purpose, description, member_count, created_by)
          VALUES ($1,$2,'dm','','','',0,$3)`,
-        [id, workspaceId, userId],
+        [newId, workspaceId, userId],
       );
       // member_count follows from the trigger in migration 0003.
       await client.query(
@@ -159,22 +182,24 @@ export const channelsRepo = {
          SELECT $1, u.id, now() FROM users u
           WHERE u.id = ANY($2::text[]) AND u.workspace_id = $3
             AND u.account_status <> 'deactivated'`,
-        [id, memberIds, workspaceId],
+        [newId, memberIds, workspaceId],
       );
+      return { id: newId, isNew: true };
     });
+    if (!id.isNew) return channelsRepo.get(id.id, userId, workspaceId);
 
     // A deactivated or absent counterpart inserts fewer members than asked for
     // — a conversation with nobody on the other end.
-    const created = await channelsRepo.get(id, userId, workspaceId);
+    const created = await channelsRepo.get(id.id, userId, workspaceId);
     if (created && created.memberCount < memberIds.length) {
-      await query(`DELETE FROM channels WHERE id = $1`, [id]);
+      await query(`DELETE FROM channels WHERE id = $1`, [id.id]);
       return null;
     }
     return created;
   },
 
   async get(channelId: string, userId: string, workspaceId: string): Promise<Channel | null> {
-    const row = await queryOne<ChannelRow>(`${CHANNEL_SELECT} WHERE c.id = $1 AND c.workspace_id = $3`, [
+    const row = await queryOne<ChannelRow>(`${CHANNEL_SELECT} WHERE c.id = $1 AND (c.workspace_id = $3 OR EXISTS (SELECT 1 FROM channel_shares sx WHERE sx.channel_id = c.id AND sx.partner_workspace_id = $3 AND sx.status = 'active'))`, [
       channelId,
       userId,
       workspaceId,
@@ -190,10 +215,21 @@ export const channelsRepo = {
   ): Promise<Map<string, Channel>> {
     if (channelIds.length === 0) return new Map();
     const rows = await query<ChannelRow>(
-      `${CHANNEL_SELECT} WHERE c.id = ANY($1::text[]) AND c.workspace_id = $3`,
+      `${CHANNEL_SELECT} WHERE c.id = ANY($1::text[]) AND (c.workspace_id = $3 OR EXISTS (SELECT 1 FROM channel_shares sx WHERE sx.channel_id = c.id AND sx.partner_workspace_id = $3 AND sx.status = 'active'))`,
       [channelIds, userId, workspaceId],
     );
     return new Map(rows.map((row) => [row.id, mapChannel(row, workspaceId)]));
+  },
+
+  async isArchived(channelId: string): Promise<boolean> {
+    const row = await queryOne<{ is_archived: boolean }>(`SELECT is_archived FROM channels WHERE id = $1`, [channelId]);
+    return Boolean(row?.is_archived);
+  },
+
+  /** The workspace a channel belongs to (for a shared channel: the host's, not the viewer's). */
+  async hostWorkspaceOf(channelId: string): Promise<string | null> {
+    const row = await queryOne<{ workspace_id: string }>(`SELECT workspace_id FROM channels WHERE id = $1`, [channelId]);
+    return row?.workspace_id ?? null;
   },
 
   async isMember(channelId: string, userId: string): Promise<boolean> {
@@ -209,16 +245,24 @@ export const channelsRepo = {
    * links to a full list, so a 400-member channel must not ship 400 rows to
    * render five avatars.
    */
-  async members(channelId: string, limit = 100): Promise<User[]> {
-    const rows = await query<UserRow>(
-      `SELECT ${USER_COLUMNS} FROM users u
+  /**
+   * Who is in a channel. For a viewer from another workspace (a shared channel) the people of the other side show as a name and a
+   * presence only: no address, title, department, role or last-seen time.
+   */
+  async members(channelId: string, limit = 100, viewerWorkspaceId?: string): Promise<User[]> {
+    const rows = await query<UserRow & { member_workspace_id: string }>(
+      `SELECT ${USER_COLUMNS}, u.workspace_id AS member_workspace_id FROM users u
        JOIN channel_members cm ON cm.user_id = u.id
        WHERE cm.channel_id = $1
        ORDER BY u.display_name
        LIMIT $2`,
       [channelId, limit],
     );
-    return rows.map(mapUser);
+    return rows.map((row) => {
+      const user = mapUser(row);
+      if (!viewerWorkspaceId || row.member_workspace_id === viewerWorkspaceId) return user;
+      return { ...user, email: "", title: "", department: "", timezone: "", role: "member", lastActiveAt: new Date(0).toISOString() };
+    });
   },
 
   /**
@@ -232,14 +276,16 @@ export const channelsRepo = {
     name: string;
     purpose: string;
     createdBy: string;
+    /** A team of this workspace, whose members are all added (see teamsRepo). */
+    teamId?: string | null;
   }): Promise<Channel | null> {
     const id = `ch_${randomUUID()}`;
 
     await transaction(async (client) => {
       await client.query(
-        `INSERT INTO channels (id, workspace_id, kind, name, purpose, description, member_count, created_by)
-         VALUES ($1,$2,$3,$4,$5,$5,1,$6)`,
-        [id, input.workspaceId, input.kind, input.name, input.purpose, input.createdBy],
+        `INSERT INTO channels (id, workspace_id, kind, name, purpose, description, member_count, created_by, team_id)
+         VALUES ($1,$2,$3,$4,$5,$5,1,$6,$7)`,
+        [id, input.workspaceId, input.kind, input.name, input.purpose, input.createdBy, input.teamId ?? null],
       );
       await client.query(
         `INSERT INTO channel_members (channel_id, user_id, last_read_at) VALUES ($1,$2,now())`,
@@ -266,7 +312,7 @@ export const channelsRepo = {
    * from elsewhere would hand them this channel. A DM's members are fixed when
    * it is opened, so it is never added to here.
    */
-  async addMembers(channelId: string, userIds: string[]): Promise<string[]> {
+  async addMembers(channelId: string, userIds: string[], byWorkspaceId?: string): Promise<string[]> {
     if (userIds.length === 0) return [];
 
     return transaction(async (client) => {
@@ -274,12 +320,16 @@ export const channelsRepo = {
         `INSERT INTO channel_members (channel_id, user_id, last_read_at)
          SELECT $1, u.id, now() FROM users u
          WHERE u.id = ANY($2::text[]) AND u.account_status = 'active'
-           AND u.workspace_id = (
-             SELECT c.workspace_id FROM channels c
-              WHERE c.id = $1 AND c.kind IN ('public', 'private'))
+           AND u.workspace_id = COALESCE($3::text, (SELECT c.workspace_id FROM channels c WHERE c.id = $1))
+           AND EXISTS (
+             SELECT 1 FROM channels c
+              WHERE c.id = $1 AND c.kind IN ('public', 'private')
+                AND (c.workspace_id = u.workspace_id OR EXISTS (
+                  SELECT 1 FROM channel_shares s WHERE s.channel_id = c.id
+                     AND s.partner_workspace_id = u.workspace_id AND s.status = 'active')))
          ON CONFLICT (channel_id, user_id) DO NOTHING
          RETURNING user_id`,
-        [channelId, userIds],
+        [channelId, userIds, byWorkspaceId ?? null],
       );
       // member_count is maintained by a trigger (0003). Two mechanisms for one
       // invariant is how it drifted in the first place.

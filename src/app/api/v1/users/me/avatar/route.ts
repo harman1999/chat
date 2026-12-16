@@ -1,6 +1,7 @@
 import { handler, json, noContent, problem } from "@server/lib/http";
 import { MAX_AVATAR_BYTES, readImage } from "@server/lib/images";
 import { UPLOAD_RULE } from "@server/lib/rate-limit";
+import { refuseIfNotClean } from "@server/lib/scan-response";
 import { requireUserSession } from "@server/lib/session";
 import { usersRepo } from "@server/repo/users";
 
@@ -18,6 +19,9 @@ export const PUT = handler(async (request: Request) => {
     const [code, message] = REFUSED[image.status];
     return problem(image.status, code, message);
   }
+  // An image by its bytes is not necessarily harmless (a file can be a valid image and something else too).
+  const unclean = await refuseIfNotClean(image.data, "profile photo", user.id, request);
+  if (unclean) return unclean;
   const avatarUrl = await usersRepo.setAvatar(user.id, image.data, image.mime);
   return json({ avatarUrl });
 }, { rateLimit: UPLOAD_RULE });

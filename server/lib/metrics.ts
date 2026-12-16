@@ -16,10 +16,22 @@ export type MetricName =
   | "ratelimit.allowed"
   | "ratelimit.rejected"
   | "ratelimit.degraded"
+  | "ratelimit.unavailable"
+  | "redis.unavailable"
+  | "database.busy"
+  | "realtime.dropped"
+  | "upload.scanned"
+  | "upload.infected"
+  | "upload.scan_failed"
+  | "upload.blocked_type"
+  | "push.sent"
+  | "push.failed"
   | "audit.written"
   | "audit.failed"
   | "webhook.delivered"
-  | "webhook.failed";
+  | "webhook.failed"
+  | "mail.sent"
+  | "mail.failed";
 
 export interface Counter {
   name: MetricName;

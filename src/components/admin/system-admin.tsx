@@ -17,6 +17,11 @@ import { useActiveWorkspace } from "@/hooks";
 import { adminService } from "@/services";
 import { isApiError } from "@/services/http";
 import { AdminPage } from "./admin-page";
+import { ComplianceExport } from "./compliance-export";
+import { DlpSettings } from "./dlp-settings";
+import { LegalHoldSettings } from "./legal-hold-settings";
+import { SharedChannelSettings } from "./shared-channel-settings";
+import { WorkflowSettings } from "./workflow-settings";
 
 /** Mirrors the server: raster only (SVG can carry script), 1 MB. */
 const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
@@ -380,7 +385,15 @@ export function SystemAdmin() {
 
         </SettingSection>
 
+        <LegalHoldSettings />
 
+        <ComplianceExport />
+
+        <DlpSettings />
+
+        <WorkflowSettings />
+
+        <SharedChannelSettings />
       </div>
     </AdminPage>
   );

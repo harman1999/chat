@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Box } from "@/components/ui/inline-style";
 import { Lock, Plus, ShieldCheck, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -130,10 +131,7 @@ export function RolesAdmin() {
                           role="img"
                           aria-label={`${ratio}% of permissions granted`}
                         >
-                          <span
-                            className="block h-full rounded-full bg-accent"
-                            style={{ width: `${ratio}%` }}
-                          />
+                          <Box as="span" className="block h-full rounded-full bg-accent" css={{ width: `${ratio}%` }} />
                         </span>
                       </span>
                     </div>

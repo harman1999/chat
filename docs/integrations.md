@@ -102,6 +102,8 @@ it an intercepted code is redeemable by whoever holds it.
 
 ## Outgoing webhook dispatch
 
+**Which messages a hook hears.** A hook made for one channel hears that channel, including a private one: choosing it is the administrator's decision. A hook made for no channel ("every public channel") hears the **public** channels only. A private channel or a direct message reaches an outside address only through a hook made for that very channel. (Before this was so, a hook for everything also received direct messages and private channels.) Tested in `tests/integration/outgoing-webhooks.test.ts`.
+
 Fan-out is **not awaited** by the route that posts the message. A slow or broken
 external endpoint must not delay the sender, and a failed delivery must not fail
 the message — the message is the product, the webhook is a side effect.

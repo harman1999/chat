@@ -9,6 +9,8 @@ export {
   useUserMap,
   useUsers,
 } from "./useDirectory";
+export { useCustomEmoji, CUSTOM_EMOJI_KEY } from "./useCustomEmoji";
+export { useSidebarCategories } from "./useSidebarCategories";
 export { useElementWidth } from "./useElementWidth";
 export { useHotkeys } from "./useHotkeys";
 export { useJumpToMessage } from "./useJumpToMessage";
@@ -24,6 +26,8 @@ export { useSaved } from "./useSaved";
 export { useMessageActions } from "./useMessageActions";
 export { useMessages } from "./useMessages";
 export { useRealtimeBridge } from "./useRealtimeBridge";
+export { useTeamRail } from "./useTeamRail";
+export { useTeams } from "./useTeams";
 export { useThread } from "./useThread";
 export { useThreadInbox, useThreadUnreadTotal } from "./useThreadInbox";
 export type { HotkeyBinding } from "./useHotkeys";

@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import type { ID, Reaction, User } from "@/types";
 import { Hint } from "@/components/ui/tooltip";
 import { EmojiPicker } from "./emoji-picker";
+import { CustomEmojiImage } from "./message-body";
 
 function reactionLabel(
   reaction: Reaction,
@@ -70,7 +71,7 @@ export function ReactionBar({
               )}
             >
               <span aria-hidden className="text-[0.8125rem] leading-none">
-                {reaction.emoji}
+                {/^:[a-z0-9_]{2,32}:$/.test(reaction.emoji) ? <CustomEmojiImage name={reaction.name} className="size-[1.1rem]" /> : reaction.emoji}
               </span>
               {reaction.count}
             </button>

@@ -41,7 +41,8 @@ const THREAD_SELECT = `
 export const threadsRepo = {
   async listFollowed(userId: string, limit = 200): Promise<Thread[]> {
     const rows = await query<ThreadRow>(
-      `${THREAD_SELECT} WHERE tf.user_id = $1
+      `${THREAD_SELECT} JOIN channel_members cm ON cm.channel_id = root.channel_id AND cm.user_id = tf.user_id
+       WHERE tf.user_id = $1
        ORDER BY last_reply_at DESC NULLS LAST
        LIMIT $2`,
       [userId, limit],

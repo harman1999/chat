@@ -15,6 +15,7 @@ interface UIState {
   isDetailsSheetOpen: boolean;
   rightPanelView: RightPanelView;
   isSearchOpen: boolean;
+  isJumpOpen: boolean;
   isShortcutsOpen: boolean;
   /** Both dialogs are opened from several places, so the flag lives here. */
   isCreateChannelOpen: boolean;
@@ -33,6 +34,7 @@ interface UIState {
   openRightPanel: (view: RightPanelView) => void;
   closeRightPanel: () => void;
   setSearchOpen: (open: boolean) => void;
+  setJumpOpen: (open: boolean) => void;
   setShortcutsOpen: (open: boolean) => void;
   setCreateChannelOpen: (open: boolean) => void;
   setNewDirectMessageOpen: (open: boolean) => void;
@@ -51,6 +53,7 @@ export const useUIStore = create<UIState>()(
       isDetailsSheetOpen: false,
       rightPanelView: "details",
       isSearchOpen: false,
+      isJumpOpen: false,
       isShortcutsOpen: false,
       isCreateChannelOpen: false,
       isNewDirectMessageOpen: false,
@@ -70,6 +73,7 @@ export const useUIStore = create<UIState>()(
         set({ rightPanelView, isRightPanelOpen: true, isDetailsSheetOpen: true }),
       closeRightPanel: () => set({ isRightPanelOpen: false, isDetailsSheetOpen: false }),
       setSearchOpen: (isSearchOpen) => set({ isSearchOpen }),
+      setJumpOpen: (isJumpOpen) => set({ isJumpOpen }),
       setShortcutsOpen: (isShortcutsOpen) => set({ isShortcutsOpen }),
       setCreateChannelOpen: (isCreateChannelOpen) => set({ isCreateChannelOpen }),
       setNewDirectMessageOpen: (isNewDirectMessageOpen) => set({ isNewDirectMessageOpen }),

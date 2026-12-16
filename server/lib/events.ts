@@ -1,3 +1,4 @@
+import { increment, logThrottled } from "./metrics";
 import { redis, REALTIME_CHANNEL } from "./redis";
 import type { RealtimeEnvelope, RealtimeEventName } from "../../src/types";
 
@@ -18,13 +19,26 @@ export async function publish<T>(
    */
   audience: { userIds?: string[]; channelId?: string; workspaceId?: string },
 ): Promise<void> {
-  const envelope: RealtimeEnvelope<T> & { audience: typeof audience } = {
-    event,
-    seq: await redis.incr("helix:seq"),
-    emittedAt: new Date().toISOString(),
-    payload,
-    audience,
-  };
-
-  await redis.publish(REALTIME_CHANNEL, JSON.stringify(envelope));
+  // The change is already saved by the time it is announced. With Redis unreachable the live
+  // update is lost (people see it on their next load) but the request itself must still succeed.
+  // A message is read for one person, and "saved" is theirs alone: the author's value must not reach (or overwrite) anyone else's.
+  if ((event === "message.created" || event === "message.updated") && payload && typeof payload === "object" && "isSaved" in payload) {
+    const copy = { ...(payload as Record<string, unknown>) };
+    if (event === "message.created") copy.isSaved = false;
+    else delete copy.isSaved;
+    payload = copy as T;
+  }
+  try {
+    const envelope: RealtimeEnvelope<T> & { audience: typeof audience } = {
+      event,
+      seq: await redis.incr("helix:seq"),
+      emittedAt: new Date().toISOString(),
+      payload,
+      audience,
+    };
+    await redis.publish(REALTIME_CHANNEL, JSON.stringify(envelope));
+  } catch (error) {
+    increment("realtime.dropped", event);
+    logThrottled("realtime-dropped", 60_000, () => `[realtime] Redis unreachable — live updates are being DROPPED (data is saved; people see it on reload): ${String(error)}`);
+  }
 }

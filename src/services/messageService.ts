@@ -2,6 +2,44 @@ import type { ID, Message, Paginated } from "@/types";
 import { currentUserId, messagesByChannel, repliesByRootId } from "@/data";
 import { mockResolve, request, USE_MOCK_TRANSPORT } from "./http";
 
+export interface ScheduledMessage {
+  id: ID;
+  channelId: ID;
+  channelName: string;
+  channelKind: string;
+  body: string;
+  threadRootId: ID | null;
+  sendAt: string;
+  status: "pending" | "sending" | "failed";
+  failure: string | null;
+  /** Files that will go with it. */
+  attachments: { id: ID; name: string; kind: string; sizeBytes: number }[];
+}
+
+export interface Reminder {
+  id: ID;
+  /** Null for a note to yourself (`/remind …`). */
+  messageId: ID | null;
+  channelId: ID | null;
+  channelName: string | null;
+  channelKind: string | null;
+  authorName: string | null;
+  /** The message's text, or the note. */
+  preview: string;
+  isNote: boolean;
+  remindAt: string;
+}
+
+export interface LinkPreview {
+  /** The address as written in the message — never one the page claims for itself. */
+  url: string;
+  title: string;
+  description: string;
+  siteName: string;
+  /** Where this app serves the card's picture (never the linked site), when the page had one that passed the checks. */
+  image?: string | null;
+}
+
 export interface SendMessageInput {
   channelId: ID;
   body: string;
@@ -80,6 +118,66 @@ export const messageService = {
   async send(input: SendMessageInput): Promise<Message | null> {
     if (USE_MOCK_TRANSPORT) return mockResolve(null, 240);
     return request<Message>(`/channels/${input.channelId}/messages`, { method: "POST", body: input });
+  },
+
+  /** Writes a message now to be sent later (an ISO time). Needs the real server. */
+  async schedule(input: { channelId: ID; body: string; sendAt: string; threadRootId?: ID | null; attachmentIds?: ID[] }): Promise<{ id: ID; sendAt: string }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ id: `sm_mock_${Date.now()}`, sendAt: input.sendAt }, 200);
+    return request<{ id: ID; sendAt: string }>(`/channels/${input.channelId}/scheduled`, {
+      method: "POST",
+      body: { body: input.body, sendAt: input.sendAt, threadRootId: input.threadRootId ?? null, attachmentIds: input.attachmentIds ?? [] },
+    });
+  },
+
+  /** What the pages linked from a message say about themselves (fetched and kept by the server). */
+  async linkPreviews(messageId: ID): Promise<LinkPreview[]> {
+    if (USE_MOCK_TRANSPORT) return mockResolve([], 60);
+    return (await request<{ items: LinkPreview[] }>(`/messages/${encodeURIComponent(messageId)}/link-previews`)).items;
+  },
+
+  /** The author removes (or brings back) the link cards on their own message. */
+  async setLinkPreviewsHidden(messageId: ID, hidden: boolean): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 100);
+    return request<void>(`/messages/${encodeURIComponent(messageId)}/link-previews`, { method: "PUT", body: { hidden } });
+  },
+
+  /** "Remind me about this message" at an ISO time. Needs the real server. */
+  async remind(messageId: ID, remindAt: string): Promise<{ id: ID; remindAt: string }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ id: `rm_mock_${Date.now()}`, remindAt }, 150);
+    return request<{ id: ID; remindAt: string }>(`/messages/${encodeURIComponent(messageId)}/remind`, { method: "POST", body: { remindAt } });
+  },
+
+  /** A reminder that is not about a message (`/remind …`): the instant was worked out in the browser. */
+  async remindNote(input: { remindAt: string; note: string; channelId?: ID }): Promise<{ id: ID; remindAt: string }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ id: `rm_mock_${Date.now()}`, remindAt: input.remindAt }, 150);
+    return request<{ id: ID; remindAt: string }>("/reminders", { method: "POST", body: input });
+  },
+
+  async reminders(): Promise<Reminder[]> {
+    if (USE_MOCK_TRANSPORT) return mockResolve([], 100);
+    return (await request<{ items: Reminder[] }>("/reminders")).items;
+  },
+
+  async cancelReminder(id: ID): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 100);
+    return request<void>(`/reminders/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  async scheduled(): Promise<ScheduledMessage[]> {
+    if (USE_MOCK_TRANSPORT) return mockResolve([], 100);
+    return (await request<{ items: ScheduledMessage[] }>("/scheduled")).items;
+  },
+
+  /** Changes the text and/or the time of one that has not been sent (or fixes one that failed, with a new time). */
+  async updateScheduled(id: ID, change: { body?: string; sendAt?: string; attachmentIds?: ID[] }): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 100);
+    await request<unknown>(`/scheduled/${encodeURIComponent(id)}`, { method: "PATCH", body: change });
+  },
+
+  /** Cancels one — or clears one that could not be sent. */
+  async cancelScheduled(id: ID): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 100);
+    return request<void>(`/scheduled/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   async update(id: ID, body: string): Promise<void> {

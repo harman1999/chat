@@ -1,9 +1,16 @@
-import { randomUUID } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { env } from "../env";
-import { query, queryOne } from "../db/client";
+import { bearerToken } from "./bearer";
+import { inBackground, query, queryOne } from "../db/client";
 import { redis, sessionKey } from "./redis";
+import { clientIpFromHeaders } from "./client-ip";
+import { newSessionToken, sessionIdFor } from "./session-token";
 import { hashSecret } from "./secrets";
+import { destroySession, revokeAllSessions } from "./session-store";
+import { noteSignIn } from "./security-mail";
+
+// Re-exported: callers have always imported these from here.
+export { destroySession, revokeAllSessions };
 import type { User } from "../../src/types";
 import { mapUser, USER_COLUMNS, type UserRow } from "../repo/users";
 
@@ -40,21 +47,40 @@ export interface SessionContext {
  * expiry it was given.
  */
 export async function sessionLifetimeSeconds(userId: string): Promise<number> {
-  const row = await queryOne<{ hours: string | null }>(
-    `SELECT w.settings->>'sessionTimeoutHours' AS hours
-       FROM users u JOIN workspaces w ON w.id = u.workspace_id WHERE u.id = $1`,
+  const row = await queryOne<{ hours: string | null; directory_hours: number | null; access_left: number | null }>(
+    `SELECT w.settings->>'sessionTimeoutHours' AS hours,
+            CASE WHEN u.auth_source = 'ldap' AND l.enabled THEN l.session_hours END AS directory_hours,
+            CASE WHEN u.access_expires_at IS NOT NULL THEN extract(epoch FROM u.access_expires_at - now()) END AS access_left
+       FROM users u JOIN workspaces w ON w.id = u.workspace_id
+       LEFT JOIN ldap_providers l ON l.workspace_id = u.workspace_id
+      WHERE u.id = $1`,
     [userId],
   );
   const hours = Number(row?.hours);
-  return Number.isInteger(hours) && hours >= 1 && hours <= 8_760 ? hours * 3_600 : env.sessionTtlSeconds;
+  const workspaceSeconds = Number.isInteger(hours) && hours >= 1 && hours <= 8_760 ? hours * 3_600 : env.sessionTtlSeconds;
+  // Someone whose password is kept in the directory is only checked against it at sign-in,
+  // so their session is shorter: removal from the directory takes effect within that time.
+  const seconds = row?.directory_hours ? Math.min(workspaceSeconds, row.directory_hours * 3_600) : workspaceSeconds;
+  // Someone whose access ends at a set time (a guest) is never given a session that outlasts it.
+  return row?.access_left != null ? Math.max(1, Math.min(seconds, Math.floor(Number(row.access_left)))) : seconds;
 }
+
+/** Without "remember me", a sign-in lasts this long at most — and the cookie goes when the browser closes. */
+export const SHORT_SESSION_SECONDS = 12 * 3_600;
 
 export async function createSession(
   userId: string,
   request?: Request,
-): Promise<{ sessionId: string; expiresAt: Date; lifetimeSeconds: number }> {
-  const sessionId = randomUUID();
-  const lifetimeSeconds = await sessionLifetimeSeconds(userId);
+  remember = true,
+): Promise<{ token: string; sessionId: string; expiresAt: Date; lifetimeSeconds: number }> {
+  // `token` goes to the browser once, in the cookie. `sessionId` — its hash — is
+  // the only form that is stored, keyed on, or ever shown.
+  const token = newSessionToken();
+  const sessionId = sessionIdFor(token);
+  // Never longer than the workspace allows, and shorter when the person did not
+  // ask to be remembered: the server ends it too, not just the browser.
+  const workspaceSeconds = await sessionLifetimeSeconds(userId);
+  const lifetimeSeconds = remember ? workspaceSeconds : Math.min(workspaceSeconds, SHORT_SESSION_SECONDS);
   const expiresAt = new Date(Date.now() + lifetimeSeconds * 1000);
 
   const agent = request?.headers.get("user-agent") ?? "";
@@ -70,7 +96,7 @@ export async function createSession(
       agent.slice(0, 120) || "Unknown device",
       agent.match(/(Chrome|Firefox|Safari|Edg)\/[\d.]+/)?.[0] ?? "",
       "",
-      request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
+      (request && clientIpFromHeaders(request.headers)) ?? null,
       expiresAt,
     ],
   );
@@ -78,7 +104,7 @@ export async function createSession(
   await redis.set(sessionKey(sessionId), userId, "EX", lifetimeSeconds);
   await query(`UPDATE users SET last_sign_in_at = now() WHERE id = $1`, [userId]);
 
-  return { sessionId, expiresAt, lifetimeSeconds };
+  return { token, sessionId, expiresAt, lifetimeSeconds };
 }
 
 /**
@@ -90,30 +116,22 @@ export async function signInAs(
   userId: string,
   request: Request,
   replacing?: string,
+  remember = true,
 ): Promise<{ sessionId: string; expiresAt: Date }> {
-  const { sessionId, expiresAt, lifetimeSeconds } = await createSession(userId, request);
+  const { token, sessionId, expiresAt, lifetimeSeconds } = await createSession(userId, request, remember);
   if (replacing) await destroySession(replacing);
+  // After the response is on its way: a slow mail server must not slow sign-in.
+  void noteSignIn(userId, request);
   const store = await cookies();
-  store.set(env.sessionCookie, sessionId, {
+  store.set(env.sessionCookie, token, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: lifetimeSeconds,
+    // No maxAge = a session cookie: the browser drops it when it is closed.
+    ...(remember ? { maxAge: lifetimeSeconds } : {}),
   });
   return { sessionId, expiresAt };
-}
-
-/** Ends every session a person has, on every device. */
-export async function revokeAllSessions(userId: string): Promise<number> {
-  const revoked = await query<{ id: string }>(`DELETE FROM sessions WHERE user_id = $1 RETURNING id`, [userId]);
-  if (revoked.length) await redis.del(...revoked.map((session) => sessionKey(session.id)));
-  return revoked.length;
-}
-
-export async function destroySession(sessionId: string): Promise<void> {
-  await redis.del(sessionKey(sessionId));
-  await query(`DELETE FROM sessions WHERE id = $1`, [sessionId]);
 }
 
 /**
@@ -126,10 +144,8 @@ export async function destroySession(sessionId: string): Promise<void> {
 async function getTokenSession(): Promise<SessionContext | null> {
   const list = await headers();
   const header = list.get("authorization");
-  if (!header?.startsWith("Bearer ")) return null;
-
-  const presented = header.slice("Bearer ".length).trim();
-  if (!presented.startsWith("hlx_")) return null;
+  const presented = bearerToken(header);
+  if (!presented?.startsWith("hlx_")) return null;
   const tokenHash = hashSecret(presented);
 
   // An OAuth access token acts as the person who granted it, not as a bot.
@@ -142,7 +158,8 @@ async function getTokenSession(): Promise<SessionContext | null> {
        -- the user's own workspace.
        JOIN oauth_apps a ON a.id = t.app_id AND a.workspace_id = u.workspace_id
        WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > now()
-         AND u.account_status = 'active'`,
+         AND u.account_status = 'active'
+         AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = u.workspace_id AND w.archived_at IS NOT NULL)`,
       [tokenHash],
     );
     if (!granted) return null;
@@ -165,12 +182,13 @@ async function getTokenSession(): Promise<SessionContext | null> {
      -- here as well as at issue, so no bad row can ever sign anyone in.
      JOIN users u ON u.id = t.user_id AND u.workspace_id = t.workspace_id AND u.is_bot
      WHERE t.token_hash = $1 AND t.revoked_at IS NULL
-       AND u.account_status = 'active'`,
+       AND u.account_status = 'active'
+       AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = u.workspace_id AND w.archived_at IS NOT NULL)`,
     [tokenHash],
   );
   if (!row) return null;
 
-  void query(`UPDATE integration_tokens SET last_used_at = now() WHERE id = $1`, [row.token_id]);
+  void inBackground(() => query(`UPDATE integration_tokens SET last_used_at = now() WHERE id = $1`, [row.token_id]));
 
   return {
     sessionId: row.token_id,
@@ -186,10 +204,13 @@ export async function getSession(): Promise<SessionContext | null> {
   if (viaToken) return viaToken;
 
   const store = await cookies();
-  const sessionId = store.get(env.sessionCookie)?.value;
-  if (!sessionId) return null;
+  const token = store.get(env.sessionCookie)?.value;
+  if (!token || token.length > 200) return null;
+  const sessionId = sessionIdFor(token);
 
-  let userId = await redis.get(sessionKey(sessionId));
+  // Redis is only a cache of "this session is alive": with it unreachable, ask Postgres, so people
+  // already signed in keep working through a Redis outage.
+  let userId = await redis.get(sessionKey(sessionId)).catch(() => null);
 
   if (!userId) {
     // Redis is a cache, not the source of truth — fall back and repopulate.
@@ -202,16 +223,23 @@ export async function getSession(): Promise<SessionContext | null> {
     userId = row.user_id;
     // For what is left of it — not a fresh full lifetime, which would quietly
     // extend a session past the expiry it was issued with.
-    await redis.set(sessionKey(sessionId), userId, "EX", Math.max(1, Number(row.remaining)));
+    await redis.set(sessionKey(sessionId), userId, "EX", Math.max(1, Number(row.remaining))).catch(() => undefined);
   }
 
   const user = await queryOne<UserRow & { workspace_id: string }>(
-    `SELECT ${USER_COLUMNS}, u.workspace_id FROM users u WHERE u.id = $1`,
+    // A workspace that has been put away (archived_at) lets nobody in, whatever
+    // session they still hold.
+    // A deactivated account lets nobody in either, whatever session cookie is still alive: every path that deactivates
+    // someone also ends their sessions, and this makes that true even for a path added later that forgets to.
+    `SELECT ${USER_COLUMNS}, u.workspace_id FROM users u WHERE u.id = $1
+       AND u.account_status <> 'deactivated'
+       AND (u.access_expires_at IS NULL OR u.access_expires_at > now())
+       AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = u.workspace_id AND w.archived_at IS NOT NULL)`,
     [userId],
   );
   if (!user) return null;
 
-  void query(`UPDATE sessions SET last_active_at = now() WHERE id = $1`, [sessionId]);
+  void inBackground(() => query(`UPDATE sessions SET last_active_at = now() WHERE id = $1`, [sessionId]));
 
   return { sessionId, user: mapUser(user), actor: "user", workspaceId: user.workspace_id };
 }
@@ -256,7 +284,3 @@ export class ForbiddenError extends Error {
   }
 }
 
-export async function clientIp(): Promise<string | null> {
-  const list = await headers();
-  return list.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
-}

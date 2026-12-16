@@ -1,0 +1,507 @@
+{
+ "config": {
+  "base": "http://127.0.0.1:13000",
+  "wsUrl": "ws://127.0.0.1:13101",
+  "origin": "https://localhost:8443",
+  "users": 500,
+  "channels": 10,
+  "project": "helixload",
+  "ownerEmail": "owner@load.test",
+  "loginSpreadSec": 120,
+  "steadySec": 180,
+  "steadyMeanSec": 30,
+  "peakSec": 120,
+  "peakMeanSec": 8
+ },
+ "startedAt": "2026-12-04T19:20:10.262Z",
+ "nat": {
+  "n": 300,
+  "ok": 27,
+  "limited": 200
+ },
+ "steadySent": 3080,
+ "peakSent": 7078,
+ "socketsHeldAfterSteady": 500,
+ "socketsHeldAfterPeak": 500,
+ "restart": {
+  "before": 500,
+  "reconnected": 500,
+  "lastSec": 4.542
+ },
+ "steadyDelivery": {
+  "expected": 838520,
+  "received": 838520,
+  "latency": {
+   "n": 845420,
+   "p50": 25,
+   "p95": 75,
+   "p99": 141,
+   "max": 256
+  }
+ },
+ "peakDelivery": {
+  "expected": 1962322,
+  "received": 1962322,
+  "latency": {
+   "n": 1977990,
+   "p50": 40,
+   "p95": 270,
+   "p99": 495,
+   "max": 842
+  }
+ },
+ "duplicateEvents": 0,
+ "latency": {
+  "login (own address)": {
+   "n": 500,
+   "p50": 328,
+   "p95": 435,
+   "p99": 522,
+   "max": 642,
+   "status": {
+    "200": 500
+   }
+  },
+  "login (one shared address)": {
+   "n": 300,
+   "p50": 440,
+   "p95": 2112,
+   "p99": 3378,
+   "max": 3408,
+   "status": {
+    "200": 27,
+    "429": 200,
+    "503": 73
+   }
+  },
+  "ws connect": {
+   "n": 500,
+   "p50": 1,
+   "p95": 3,
+   "p99": 8,
+   "max": 174,
+   "status": {
+    "open": 500
+   }
+  },
+  "GET /auth/me": {
+   "n": 500,
+   "p50": 1245,
+   "p95": 2027,
+   "p99": 2168,
+   "max": 2185,
+   "status": {
+    "200": 500
+   }
+  },
+  "GET /notifications": {
+   "n": 500,
+   "p50": 6070,
+   "p95": 15548,
+   "p99": 16378,
+   "max": 16497,
+   "status": {
+    "200": 500
+   }
+  },
+  "GET /workspaces": {
+   "n": 500,
+   "p50": 4873,
+   "p95": 15316,
+   "p99": 16309,
+   "max": 16427,
+   "status": {
+    "200": 500
+   }
+  },
+  "GET /teams": {
+   "n": 500,
+   "p50": 6068,
+   "p95": 15647,
+   "p99": 16301,
+   "max": 16443,
+   "status": {
+    "200": 498,
+    "error": 2
+   }
+  },
+  "GET preferences": {
+   "n": 500,
+   "p50": 6029,
+   "p95": 15356,
+   "p99": 16342,
+   "max": 16482,
+   "status": {
+    "200": 500
+   }
+  },
+  "GET /threads/inbox": {
+   "n": 500,
+   "p50": 6091,
+   "p95": 15341,
+   "p99": 16263,
+   "max": 16435,
+   "status": {
+    "200": 500
+   }
+  },
+  "GET channels": {
+   "n": 500,
+   "p50": 4812,
+   "p95": 15440,
+   "p99": 16246,
+   "max": 16361,
+   "status": {
+    "200": 498,
+    "error": 2
+   }
+  },
+  "GET /users (everyone)": {
+   "n": 500,
+   "p50": 5780,
+   "p95": 15314,
+   "p99": 16195,
+   "max": 16483,
+   "status": {
+    "200": 498,
+    "error": 2
+   }
+  },
+  "GET channel messages": {
+   "n": 500,
+   "p50": 44,
+   "p95": 2848,
+   "p99": 8256,
+   "max": 9926,
+   "status": {
+    "200": 500
+   }
+  },
+  "POST message": {
+   "n": 10158,
+   "p50": 24,
+   "p95": 108,
+   "p99": 191,
+   "max": 302,
+   "status": {
+    "201": 10158
+   }
+  },
+  "ws reconnect after restart": {
+   "n": 500,
+   "p50": 15,
+   "p95": 525,
+   "p99": 646,
+   "max": 687,
+   "status": {
+    "open": 500
+   }
+  }
+ },
+ "server": [
+  {
+   "phase": "login-spread",
+   "name": "web",
+   "cpuAvg": 133,
+   "cpuMax": 297.86,
+   "memMaxMb": 295
+  },
+  {
+   "phase": "login-spread",
+   "name": "ws",
+   "cpuAvg": 1,
+   "cpuMax": 15.78,
+   "memMaxMb": 54
+  },
+  {
+   "phase": "login-spread",
+   "name": "caddy",
+   "cpuAvg": 0,
+   "cpuMax": 0.38,
+   "memMaxMb": 13
+  },
+  {
+   "phase": "login-spread",
+   "name": "backup",
+   "cpuAvg": 0,
+   "cpuMax": 0.01,
+   "memMaxMb": 1
+  },
+  {
+   "phase": "login-spread",
+   "name": "postgres",
+   "cpuAvg": 5,
+   "cpuMax": 15.21,
+   "memMaxMb": 69
+  },
+  {
+   "phase": "login-spread",
+   "name": "redis",
+   "cpuAvg": 2,
+   "cpuMax": 5.72,
+   "memMaxMb": 8
+  },
+  {
+   "phase": "login-office-nat",
+   "name": "web",
+   "cpuAvg": 212,
+   "cpuMax": 341.1,
+   "memMaxMb": 322
+  },
+  {
+   "phase": "login-office-nat",
+   "name": "ws",
+   "cpuAvg": 1,
+   "cpuMax": 14.76,
+   "memMaxMb": 19
+  },
+  {
+   "phase": "login-office-nat",
+   "name": "caddy",
+   "cpuAvg": 0,
+   "cpuMax": 0,
+   "memMaxMb": 13
+  },
+  {
+   "phase": "login-office-nat",
+   "name": "backup",
+   "cpuAvg": 0,
+   "cpuMax": 0,
+   "memMaxMb": 0
+  },
+  {
+   "phase": "login-office-nat",
+   "name": "postgres",
+   "cpuAvg": 9,
+   "cpuMax": 20.67,
+   "memMaxMb": 64
+  },
+  {
+   "phase": "login-office-nat",
+   "name": "redis",
+   "cpuAvg": 2,
+   "cpuMax": 5.52,
+   "memMaxMb": 4
+  },
+  {
+   "phase": "websockets",
+   "name": "web",
+   "cpuAvg": 2,
+   "cpuMax": 30.97,
+   "memMaxMb": 130
+  },
+  {
+   "phase": "websockets",
+   "name": "ws",
+   "cpuAvg": 30,
+   "cpuMax": 39.61,
+   "memMaxMb": 31
+  },
+  {
+   "phase": "websockets",
+   "name": "caddy",
+   "cpuAvg": 0,
+   "cpuMax": 0.04,
+   "memMaxMb": 13
+  },
+  {
+   "phase": "websockets",
+   "name": "backup",
+   "cpuAvg": 0,
+   "cpuMax": 0,
+   "memMaxMb": 0
+  },
+  {
+   "phase": "websockets",
+   "name": "postgres",
+   "cpuAvg": 8,
+   "cpuMax": 15.04,
+   "memMaxMb": 83
+  },
+  {
+   "phase": "websockets",
+   "name": "redis",
+   "cpuAvg": 3,
+   "cpuMax": 6.61,
+   "memMaxMb": 4
+  },
+  {
+   "phase": "page-load-burst",
+   "name": "web",
+   "cpuAvg": 100,
+   "cpuMax": 199.52,
+   "memMaxMb": 359
+  },
+  {
+   "phase": "page-load-burst",
+   "name": "ws",
+   "cpuAvg": 5,
+   "cpuMax": 35.37,
+   "memMaxMb": 31
+  },
+  {
+   "phase": "page-load-burst",
+   "name": "caddy",
+   "cpuAvg": 0,
+   "cpuMax": 0.01,
+   "memMaxMb": 13
+  },
+  {
+   "phase": "page-load-burst",
+   "name": "backup",
+   "cpuAvg": 0,
+   "cpuMax": 0,
+   "memMaxMb": 0
+  },
+  {
+   "phase": "page-load-burst",
+   "name": "postgres",
+   "cpuAvg": 71,
+   "cpuMax": 125.84,
+   "memMaxMb": 93
+  },
+  {
+   "phase": "page-load-burst",
+   "name": "redis",
+   "cpuAvg": 5,
+   "cpuMax": 9.59,
+   "memMaxMb": 4
+  },
+  {
+   "phase": "steady-chat",
+   "name": "web",
+   "cpuAvg": 9,
+   "cpuMax": 131.74,
+   "memMaxMb": 336
+  },
+  {
+   "phase": "steady-chat",
+   "name": "ws",
+   "cpuAvg": 16,
+   "cpuMax": 65.17,
+   "memMaxMb": 34
+  },
+  {
+   "phase": "steady-chat",
+   "name": "caddy",
+   "cpuAvg": 0,
+   "cpuMax": 1.09,
+   "memMaxMb": 13
+  },
+  {
+   "phase": "steady-chat",
+   "name": "backup",
+   "cpuAvg": 0,
+   "cpuMax": 0.02,
+   "memMaxMb": 0
+  },
+  {
+   "phase": "steady-chat",
+   "name": "postgres",
+   "cpuAvg": 14,
+   "cpuMax": 111.65,
+   "memMaxMb": 100
+  },
+  {
+   "phase": "steady-chat",
+   "name": "redis",
+   "cpuAvg": 3,
+   "cpuMax": 9.59,
+   "memMaxMb": 10
+  },
+  {
+   "phase": "peak-chat",
+   "name": "web",
+   "cpuAvg": 28,
+   "cpuMax": 93.9,
+   "memMaxMb": 126
+  },
+  {
+   "phase": "peak-chat",
+   "name": "ws",
+   "cpuAvg": 50,
+   "cpuMax": 119.66,
+   "memMaxMb": 50
+  },
+  {
+   "phase": "peak-chat",
+   "name": "caddy",
+   "cpuAvg": 0,
+   "cpuMax": 0.36,
+   "memMaxMb": 13
+  },
+  {
+   "phase": "peak-chat",
+   "name": "backup",
+   "cpuAvg": 0,
+   "cpuMax": 0.01,
+   "memMaxMb": 0
+  },
+  {
+   "phase": "peak-chat",
+   "name": "postgres",
+   "cpuAvg": 36,
+   "cpuMax": 96.25,
+   "memMaxMb": 88
+  },
+  {
+   "phase": "peak-chat",
+   "name": "redis",
+   "cpuAvg": 3,
+   "cpuMax": 12.54,
+   "memMaxMb": 4
+  },
+  {
+   "phase": "gateway-restart",
+   "name": "web",
+   "cpuAvg": 0,
+   "cpuMax": 0.02,
+   "memMaxMb": 75
+  },
+  {
+   "phase": "gateway-restart",
+   "name": "ws",
+   "cpuAvg": 57,
+   "cpuMax": 101.29,
+   "memMaxMb": 56
+  },
+  {
+   "phase": "gateway-restart",
+   "name": "caddy",
+   "cpuAvg": 0,
+   "cpuMax": 0.01,
+   "memMaxMb": 13
+  },
+  {
+   "phase": "gateway-restart",
+   "name": "backup",
+   "cpuAvg": 0,
+   "cpuMax": 0,
+   "memMaxMb": 0
+  },
+  {
+   "phase": "gateway-restart",
+   "name": "postgres",
+   "cpuAvg": 12,
+   "cpuMax": 26.59,
+   "memMaxMb": 67
+  },
+  {
+   "phase": "gateway-restart",
+   "name": "redis",
+   "cpuAvg": 3,
+   "cpuMax": 5.62,
+   "memMaxMb": 4
+  }
+ ],
+ "postgresConnections": {
+  "setup": 11,
+  "login-spread": 14,
+  "login-office-nat": 11,
+  "websockets": 21,
+  "page-load-burst": 21,
+  "steady-chat": 21,
+  "peak-chat": 11,
+  "gateway-restart": 11
+ }
+}

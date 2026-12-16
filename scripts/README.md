@@ -6,6 +6,7 @@ Two scripts. One runs the application, one adds a person to it.
 |---|---|
 | `helix.sh` | Start, stop and inspect the running application |
 | `create-user.ts` | Create a workspace member from the shell |
+| `setup-production.sh` | Set up a brand-new production install in one go (secrets, HTTPS stack, first owner); re-run safe |
 
 ---
 

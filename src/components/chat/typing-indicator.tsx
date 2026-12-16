@@ -1,6 +1,7 @@
 "use client";
 
 import { useUserMap } from "@/hooks";
+import { Box } from "@/components/ui/inline-style";
 import { cn } from "@/lib/utils";
 
 function phrase(names: string[]): string {
@@ -26,10 +27,11 @@ export function TypingIndicator({ userIds, className }: { userIds: string[]; cla
         <>
           <span className="flex gap-0.5" aria-hidden>
             {[0, 1, 2].map((dot) => (
-              <span
+              <Box
+                as="span"
                 key={dot}
                 className="size-1 animate-bounce rounded-full bg-fg-subtle"
-                style={{ animationDelay: `${dot * 120}ms`, animationDuration: "900ms" }}
+                css={{ animationDelay: `${dot * 120}ms`, animationDuration: "900ms" }}
               />
             ))}
           </span>

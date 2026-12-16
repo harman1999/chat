@@ -1,3 +1,4 @@
+import { guestViewer, visibleToGuest } from "../lib/guests";
 import { query } from "../db/client";
 import type { SearchResult, SearchResultGroup, SearchResultKind } from "../../src/types";
 
@@ -32,6 +33,8 @@ export const searchRepo = {
     const wanted = (kind: SearchResultKind) => !kinds || kinds.length === 0 || kinds.includes(kind);
     const like = `%${needle}%`;
     const groups: SearchResultGroup[] = [];
+    // A guest finds only the people they share a channel with, never the whole directory.
+    const guest = await guestViewer(userId);
 
     if (wanted("message")) {
       const rows = await query<{
@@ -81,8 +84,9 @@ export const searchRepo = {
          FROM users
          WHERE workspace_id = $2 AND account_status <> 'deactivated'
            AND (display_name ILIKE $1 OR username ILIKE $1 OR title ILIKE $1 OR email ILIKE $1)
+           AND ${visibleToGuest("$4", "users.id")}
          ORDER BY display_name LIMIT $3`,
-        [like, workspaceId, limit],
+        [like, workspaceId, limit, guest],
       );
 
       if (rows.length > 0) {
@@ -147,7 +151,7 @@ export const searchRepo = {
          JOIN users u ON u.id = a.uploaded_by
          JOIN channels c ON c.id = a.channel_id
          JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $2
-         WHERE c.workspace_id = $3 AND a.name ILIKE $1
+         WHERE c.workspace_id = $3 AND a.name ILIKE $1 AND NOT EXISTS (SELECT 1 FROM messages dm WHERE dm.id = a.message_id AND dm.deleted_at IS NOT NULL)
          ORDER BY a.uploaded_at DESC LIMIT $4`,
         [like, userId, workspaceId, limit],
       );

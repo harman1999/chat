@@ -28,7 +28,7 @@ export const POST = handler(async (request: Request) => {
 
   // The bot has to be in the channel, because posting is the same code path any
   // other author takes — there is no privileged write that skips membership.
-  await channelsRepo.addMembers(body.channelId, [body.botUserId]);
+  await channelsRepo.addMembers(body.channelId, [body.botUserId], workspaceId);
 
   const created = await integrationsRepo.createIncoming({
     workspaceId,

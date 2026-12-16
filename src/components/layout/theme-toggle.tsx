@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
-import { useMounted } from "@/hooks";
+import { useMounted, usePreferences } from "@/hooks";
 import { cn } from "@/lib/utils";
 
 const OPTIONS = [
@@ -22,6 +22,9 @@ const OPTIONS = [
 
 export function ThemeToggle({ className }: { className?: string }) {
   const { theme, setTheme, resolvedTheme } = useTheme();
+  // The choice is kept in the account's preferences as well: they are what is applied on every load, so
+  // changing only next-themes would be put back to the saved value (often "system") by the next reload.
+  const { setTheme: savePreference } = usePreferences();
   const mounted = useMounted();
   const Icon = mounted && resolvedTheme === "dark" ? Moon : Sun;
 
@@ -46,7 +49,10 @@ export function ThemeToggle({ className }: { className?: string }) {
           return (
             <DropdownMenuItem
               key={option.value}
-              onSelect={() => setTheme(option.value)}
+              onSelect={() => {
+                setTheme(option.value);
+                savePreference(option.value);
+              }}
               className={cn(mounted && theme === option.value && "bg-accent-subtle")}
             >
               <OptionIcon />

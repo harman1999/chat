@@ -2,7 +2,8 @@
 
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { realtimeClient } from "@/services";
+import { callManager, realtimeClient } from "@/services";
+import { createPresenceSync, type PresenceEvent } from "@/lib/presence-sync";
 import { useMessageStore } from "@/store";
 import type { ID, Message, Reaction } from "@/types";
 
@@ -42,9 +43,27 @@ export function useRealtimeBridge() {
       }, 500);
     };
 
+    // People coming and going: the status next to a name, in the member lists and on the signed-in person's own account button.
+    // The event says who and what, so the entry is changed in place; nothing is refetched (see lib/presence-sync.ts).
+    const presence = createPresenceSync(queryClient);
+
     const unsubscribes = [
+      realtimeClient.on<PresenceEvent>("user.online", ({ payload }) => presence.onEvent(payload)),
+      realtimeClient.on<PresenceEvent>("user.offline", ({ payload }) => presence.onEvent(payload)),
       realtimeClient.on<Message>("message.created", ({ payload }) => {
-        if (payload.threadRootId) store().addReply(payload.threadRootId, payload);
+        // The sender is told about their own message too, and that can arrive before the reply to the request
+        // that sent it. Both would then be on screen — the grey pending copy and the real one — until the reply
+        // lands. Recognise the pending copy (same channel, author, text and thread) and swap it now.
+        const pending = Object.values(store().byId).find(
+          (candidate) =>
+            candidate.id.startsWith("pending_") &&
+            candidate.channelId === payload.channelId &&
+            candidate.authorId === payload.authorId &&
+            candidate.body === payload.body &&
+            (candidate.threadRootId ?? null) === (payload.threadRootId ?? null),
+        );
+        if (pending) store().replaceOptimistic(pending.id, payload);
+        else if (payload.threadRootId) store().addReply(payload.threadRootId, payload);
         else store().upsert(payload);
         store().setTyping(payload.channelId, payload.authorId, false);
         refreshCounts();
@@ -54,6 +73,16 @@ export function useRealtimeBridge() {
       // bell only caught up on a reload.
       realtimeClient.on("notification.created", () => {
         void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      }),
+
+      // Calls: who is in a channel's call, and setup messages from the other people in it.
+      realtimeClient.on<{ channelId: ID; participants: ID[] }>("call.state", ({ payload }) => callManager.onState(payload)),
+      realtimeClient.on<{ channelId: ID; from: ID; data: Record<string, unknown> }>("call.signal", ({ payload }) => void callManager.onSignal(payload)),
+      realtimeClient.on<{ code: string }>("call.error", ({ payload }) => callManager.onError(payload)),
+
+      // Someone changed a board that may be open on this screen.
+      realtimeClient.on<{ channelId: ID }>("board.updated", ({ payload }) => {
+        void queryClient.invalidateQueries({ queryKey: ["board", payload.channelId] });
       }),
 
       realtimeClient.on<Message>("message.updated", ({ payload }) => {
@@ -99,6 +128,7 @@ export function useRealtimeBridge() {
       realtimeClient.on("channel.membership", () => {
         void queryClient.invalidateQueries({ queryKey: ["channels"] });
         void queryClient.invalidateQueries({ queryKey: ["dms"] });
+        void queryClient.invalidateQueries({ queryKey: ["teams"] });
       }),
     ];
 
@@ -106,6 +136,7 @@ export function useRealtimeBridge() {
 
     return () => {
       clearTimeout(countsTimer);
+      presence.stop();
       unsubscribes.forEach((unsubscribe) => unsubscribe());
     };
   }, [queryClient]);

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Helix</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0; padding: max(24px, env(safe-area-inset-top)) 20px 24px; max-width: 480px; margin-inline: auto; }
+  h1 { font-size: 22px; margin: 8px 0 4px; }
+  p { margin: 0 0 16px; font-size: 14px; opacity: .75; line-height: 1.4; }
+  .row { display: flex; gap: 8px; margin-bottom: 8px; }
+  button { font-size: 16px; border-radius: 10px; border: 1px solid #8886; background: transparent; color: inherit; cursor: pointer; }
+  .server { flex: 1; text-align: left; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+  .server small { opacity: .65; font-size: 12px; overflow-wrap: anywhere; }
+  .remove { width: 48px; font-size: 22px; }
+  label { display: block; font-size: 14px; font-weight: 600; margin: 20px 0 6px; }
+  input { width: 100%; box-sizing: border-box; padding: 12px; font-size: 16px; border: 1px solid #8886; border-radius: 10px; background: transparent; color: inherit; }
+  #error { color: #c0392b; font-size: 14px; min-height: 20px; margin: 8px 0; }
+  .primary { width: 100%; padding: 12px; background: #2f6fed; border-color: #2f6fed; color: #fff; }
+  #empty { font-size: 14px; opacity: .75; }
+  small.hint { display: block; margin-top: 14px; font-size: 12px; opacity: .6; }
+</style>
+</head>
+<body>
+  <h1>Your servers</h1>
+  <p>Choose the company to open, or add another.</p>
+  <div id="servers"></div>
+  <div id="empty" hidden>No servers yet. Add your company's address below.</div>
+  <form id="form">
+    <label for="address">Add a server</label>
+    <input id="address" type="text" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="chat.yourcompany.com">
+    <div id="error" role="alert"></div>
+    <button type="submit" class="primary">Add and open</button>
+  </form>
+  <small class="hint">This app can open servers on: <span id="allowed"></span></small>
+  <script id="helix-config" type="application/json">__HELIX_CONFIG__</script>
+  <script type="module" src="./launcher.mjs"></script>
+</body>
+</html>

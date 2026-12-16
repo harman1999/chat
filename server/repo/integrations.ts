@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { query, queryOne, transaction } from "../db/client";
-import { encryptSecret, generateSecret, hashSecret } from "../lib/secrets";
+import { decryptSecret, encryptSecret, generateSecret, hashSecret } from "../lib/secrets";
+
+/**
+ * Signing secrets are stored encrypted (the server must be able to read them to sign with them, so they cannot be hashed). A value that
+ * does not start with `v2.` is one saved before that: still read as it is, and encrypted by `rotate-secrets --apply`.
+ */
+const readSigningSecret = (stored: string): string => (stored.startsWith("v2.") ? decryptSecret(stored) : stored);
 import type {
   BotAccount,
   IncomingWebhook,
@@ -132,13 +138,17 @@ export const integrationsRepo = {
   async foreignReference(
     workspaceId: string,
     refs: { channelId?: string | null; connectionId?: string | null },
+    /** Who is making the reference: when given, a private channel must be one they are in (what is said there is sent on, and an administrator who is not in it must not be able to have it sent to an address of their choosing). */
+    actorId?: string,
   ): Promise<"channel" | "connection" | null> {
     if (refs.channelId) {
-      const channel = await queryOne<{ ok: boolean }>(
-        `SELECT true AS ok FROM channels WHERE id = $1 AND workspace_id = $2 AND kind IN ('public', 'private')`,
-        [refs.channelId, workspaceId],
+      const channel = await queryOne<{ kind: string; member: boolean }>(
+        `SELECT c.kind, EXISTS (SELECT 1 FROM channel_members m WHERE m.channel_id = c.id AND m.user_id = $3) AS member
+           FROM channels c WHERE c.id = $1 AND c.workspace_id = $2 AND c.kind IN ('public', 'private')`,
+        [refs.channelId, workspaceId, actorId ?? ""],
       );
       if (!channel) return "channel";
+      if (actorId && channel.kind === "private" && !channel.member) return "channel";
     }
     if (refs.connectionId) {
       const connection = await queryOne<{ ok: boolean }>(
@@ -148,6 +158,18 @@ export const integrationsRepo = {
       if (!connection) return "connection";
     }
     return null;
+  },
+
+  /** True when the bot is in a private channel that `userId` is not in: a token for it would read what that person may not. */
+  async botInPrivateChannelWithout(botId: string, userId: string): Promise<boolean> {
+    const row = await queryOne<{ x: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM channel_members bm JOIN channels c ON c.id = bm.channel_id AND c.kind IN ('private', 'dm', 'group_dm')
+          WHERE bm.user_id = $1
+            AND NOT EXISTS (SELECT 1 FROM channel_members um WHERE um.channel_id = bm.channel_id AND um.user_id = $2)) AS x`,
+      [botId, userId],
+    );
+    return row?.x ?? false;
   },
 
   /** True when `botId` is a bot of this workspace — the only accounts tokens are for. */
@@ -299,8 +321,14 @@ export const integrationsRepo = {
     return queryOne<{
       id: string; channel_id: string; bot_user_id: string; workspace_id: string; is_enabled: boolean;
     }>(
-      `SELECT id, channel_id, bot_user_id, workspace_id, is_enabled
-       FROM incoming_webhooks WHERE secret_hash = $1`,
+      // Enabled only if the bot behind it is still active and the channel is not archived: deactivating a
+      // compromised bot must also stop its (possibly leaked) webhook URL.
+      `SELECT w.id, w.channel_id, w.bot_user_id, w.workspace_id,
+              (w.is_enabled AND u.account_status = 'active' AND NOT c.is_archived) AS is_enabled
+       FROM incoming_webhooks w
+       JOIN users u ON u.id = w.bot_user_id
+       JOIN channels c ON c.id = w.channel_id
+       WHERE w.secret_hash = $1`,
       [hashSecret(secret)],
     );
   },
@@ -379,7 +407,7 @@ export const integrationsRepo = {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
       [
         hookId, input.workspaceId, input.channelId, input.name,
-        input.targetUrl, input.triggerWords, signingSecret,
+        input.targetUrl, input.triggerWords, encryptSecret(signingSecret),
         input.connectionId ?? null, input.createdBy,
       ],
     );
@@ -389,18 +417,22 @@ export const integrationsRepo = {
   /** The webhooks a message should be delivered to, matched in SQL. */
   async matchOutgoing(workspaceId: string, channelId: string, body: string) {
     const firstWord = body.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-    return query<{
+    const rows = await query<{
       id: string; target_url: string; signing_secret: string; name: string;
       connection_id: string | null;
     }>(
       `SELECT id, target_url, signing_secret, name, connection_id
        FROM outgoing_webhooks
        WHERE workspace_id = $1 AND is_enabled
-         AND (channel_id IS NULL OR channel_id = $2)
+         AND (channel_id = $2
+              -- A hook for the whole workspace hears the public channels only: what is said in a private channel or a direct
+              -- message goes to an outside address only when a hook was set up for that very channel.
+              OR (channel_id IS NULL AND EXISTS (SELECT 1 FROM channels c WHERE c.id = $2 AND c.workspace_id = $1 AND c.kind = 'public')))
          AND (cardinality(trigger_words) = 0 OR $3 = ANY(trigger_words))
        LIMIT 20`,
       [workspaceId, channelId, firstWord],
     );
+    return rows.map((row) => ({ ...row, signing_secret: readSigningSecret(row.signing_secret) }));
   },
 
   async recordDelivery(
@@ -482,7 +514,7 @@ export const integrationsRepo = {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
       [
         commandId, input.workspaceId, input.command, input.name, input.description,
-        input.usageHint, input.targetUrl, signingSecret,
+        input.usageHint, input.targetUrl, encryptSecret(signingSecret),
         input.connectionId ?? null, input.createdBy,
       ],
     );
@@ -490,7 +522,7 @@ export const integrationsRepo = {
   },
 
   async findCommand(workspaceId: string, command: string) {
-    return queryOne<{
+    const row = await queryOne<{
       id: string; target_url: string; signing_secret: string; command: string;
       connection_id: string | null;
     }>(
@@ -498,6 +530,7 @@ export const integrationsRepo = {
        WHERE workspace_id = $1 AND command = $2 AND is_enabled`,
       [workspaceId, command],
     );
+    return row ? { ...row, signing_secret: readSigningSecret(row.signing_secret) } : row;
   },
 
   async recordCommandUse(commandId: string): Promise<void> {

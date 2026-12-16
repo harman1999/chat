@@ -1,4 +1,5 @@
 export { AppearanceSettings } from "./appearance-settings";
+export { NativeServerSettings } from "./native-server-settings";
 export { NotificationSettings } from "./notification-settings";
 export { PreferencesSettings } from "./preferences-settings";
 export { ProfileSettings } from "./profile-settings";

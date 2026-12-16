@@ -111,11 +111,6 @@ export async function migrate(connectionString: string): Promise<MigrateResult> 
   return { applied, skipped };
 }
 
-/** Back-compat for the test harness, which only needs a usable schema. */
-export async function applySchema(connectionString: string): Promise<void> {
-  await migrate(connectionString);
-}
-
 const isDirectRun = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 
 if (isDirectRun) {

@@ -5,9 +5,15 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { SegmentedControl, SettingRow, SettingSection } from "@/components/settings";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { adminService } from "@/services";
 import { isApiError } from "@/services/http";
 import { AdminPage } from "./admin-page";
+import { LdapSettings } from "./ldap-settings";
+import { ScimMappingSettings } from "./scim-mapping";
+import { ScimSettings } from "./scim-settings";
+import { SamlSettings } from "./saml-settings";
+import { SsoSettings } from "./sso-settings";
 
 /** Mirrors the server, which refuses shorter passwords whoever sets them. */
 const MIN_PASSWORD_LENGTH = 12;
@@ -21,8 +27,8 @@ const SESSION_CHOICES = [
 /**
  * Sign-in policy: only what the application really does.
  *
- * Email and password is the one way in; there is no single sign-on or directory
- * sync to configure. The minimum length is fixed in the server, so it is
+ * Email and password, plus single sign-on through OpenID Connect when it is set
+ * up. There is no directory sync. The minimum length is fixed in the server, so it is
  * stated, not offered as a setting. Session length is real: it is stored on the
  * workspace and applied to every new sign-in.
  */
@@ -39,6 +45,46 @@ export function AuthenticationAdmin() {
   const options = SESSION_CHOICES.some((choice) => choice.value === current) || !current
     ? [...SESSION_CHOICES]
     : [...SESSION_CHOICES, { value: current, label: `${current} hours` }].sort((a, b) => a.value - b.value);
+
+  const usersQuery = useQuery({ queryKey: ["admin-users"], queryFn: () => adminService.listUsers() });
+  const people = (usersQuery.data ?? []).filter((user) => user.status === "active" && !user.isBot);
+  const withTwoFactor = people.filter((user) => user.twoFactorEnabled).length;
+
+  const setPasskeysRequired = async (required: boolean) => {
+    setIsSaving(true);
+    try {
+      await adminService.updateSettings({ passkeysRequired: required });
+      await queryClient.invalidateQueries({ queryKey: ["admin-settings"] });
+      toast.success(required ? "Passkeys are now required" : "Passkeys are no longer required", {
+        description: required
+          ? "People without a passkey are asked to add one the next time they sign in. Sessions already open are not interrupted."
+          : "People who added a passkey keep it.",
+      });
+    } catch (error) {
+      toast.error("Could not change the passkey requirement", { description: isApiError(error) ? error.message : undefined });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const setTwoFactorRequired = async (required: boolean) => {
+    setIsSaving(true);
+    try {
+      await adminService.updateSettings({ twoFactorRequired: required });
+      await queryClient.invalidateQueries({ queryKey: ["admin-settings"] });
+      toast.success(required ? "Two-factor is now required" : "Two-factor is no longer required", {
+        description: required
+          ? "People without it are asked to set it up the next time they sign in. Sessions already open are not interrupted."
+          : "People who set it up keep using it unless they turn it off.",
+      });
+    } catch (error) {
+      toast.error("Could not change the two-factor requirement", {
+        description: isApiError(error) ? error.message : undefined,
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const change = async (hours: number) => {
     setIsSaving(true);
@@ -63,7 +109,60 @@ export function AuthenticationAdmin() {
         <SettingSection title="Sign-in" description="What people can use to get in.">
           <SettingRow
             label="Email and password"
-            description="The only sign-in method. Single sign-on and directory sync are not available."
+            description="Always available to the owner. For everyone else it works unless single sign-on is required below."
+          />
+        </SettingSection>
+
+        <SsoSettings />
+
+        <SamlSettings />
+
+        <LdapSettings />
+
+        <ScimSettings />
+        <ScimMappingSettings />
+
+        <SettingSection
+          title="Two-factor authentication"
+          description="A code from an authenticator app, as well as the password. Anyone can turn it on in Settings → Profile; here you can require it."
+        >
+          <SettingRow
+            label="Require two-factor for everyone"
+            description={`People without it are asked to set it up before they can sign in. Does not apply to single sign-on, where your identity provider decides. ${
+              usersQuery.isPending ? "" : `${withTwoFactor} of ${people.length} active people have it on now.`
+            }`}
+            control={
+              isPending ? (
+                <Skeleton className="h-5 w-8 rounded-full" />
+              ) : (
+                <Switch
+                  aria-label="Require two-factor for everyone"
+                  checked={data?.twoFactorRequired ?? false}
+                  disabled={isSaving}
+                  onCheckedChange={(checked) => void setTwoFactorRequired(checked)}
+                />
+              )
+            }
+          />
+          <SettingRow
+            label="Require a passkey for everyone"
+            description="Stronger than an app code: a passkey cannot be phished. People without one add it at their next sign-in (they must prove their app code first, if they have one). It also counts as two-factor. Does not apply to single sign-on. Add your own passkey first, in Settings → Profile."
+            control={
+              isPending ? (
+                <Skeleton className="h-5 w-8 rounded-full" />
+              ) : (
+                <Switch
+                  aria-label="Require a passkey for everyone"
+                  checked={data?.passkeysRequired ?? false}
+                  disabled={isSaving}
+                  onCheckedChange={(checked) => void setPasskeysRequired(checked)}
+                />
+              )
+            }
+          />
+          <SettingRow
+            label="Someone lost their phone"
+            description="Open Users, find them, and choose Reset two-factor. They are signed out and can start again. If it is the owner, see the README."
           />
         </SettingSection>
 

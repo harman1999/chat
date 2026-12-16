@@ -1,4 +1,9 @@
-import { handler, noContent, problem } from "@server/lib/http";
+import { sniffImage } from "@server/lib/images";
+import { audit } from "@server/lib/audit";
+import { readBytes, handler, noContent, problem } from "@server/lib/http";
+import { increment } from "@server/lib/metrics";
+import { checkUpload } from "@server/lib/scan";
+import { BLOCKED_TYPE_MESSAGE, blocksExecutables, looksExecutable } from "@server/lib/upload-policy";
 import { UPLOAD_RULE } from "@server/lib/rate-limit";
 import { query, queryOne } from "@server/db/client";
 import { requireSession } from "@server/lib/session";
@@ -11,6 +16,8 @@ interface AttachmentRow {
   uploaded_by: string;
   channel_id: string | null;
   size_bytes: string;
+  scan_status: string | null;
+  message_deleted: boolean;
 }
 
 /** Hard ceiling, independent of what the ticket declared. */
@@ -18,14 +25,15 @@ const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 async function load(id: string) {
   return queryOne<AttachmentRow>(
-    `SELECT storage_key, mime_type, name, uploaded_by, channel_id, size_bytes
-     FROM attachments WHERE id = $1`,
+    `SELECT storage_key, mime_type, name, uploaded_by, channel_id, size_bytes, scan_status,
+            EXISTS (SELECT 1 FROM messages dm WHERE dm.id = a.message_id AND dm.deleted_at IS NOT NULL) AS message_deleted
+     FROM attachments a WHERE a.id = $1`,
     [id],
   );
 }
 
 export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id: string }> }) => {
-  const { user } = await requireSession();
+  const { user, workspaceId } = await requireSession();
   const { id } = await ctx.params;
 
   const attachment = await load(id);
@@ -34,27 +42,57 @@ export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id:
     return problem(403, "forbidden", "This upload belongs to someone else");
   }
 
-  // The 50 MB cap at ticket time applies to a client-*declared* size. Nothing
-  // previously checked the bytes actually sent, so reject on the declared
-  // length before buffering, then reconcile against the reservation after.
-  const declared = Number(request.headers.get("content-length") ?? 0);
-  if (declared > MAX_UPLOAD_BYTES) {
-    return problem(413, "file_too_large", "Files must be 50 MB or smaller");
-  }
+  // One upload per reservation: a second PUT would replace a file others may already be reading.
+  if (await storage.exists(attachment.storage_key)) return problem(409, "already_uploaded", "This file was already uploaded");
 
-  const data = Buffer.from(await request.arrayBuffer());
-  if (data.byteLength > MAX_UPLOAD_BYTES) {
-    return problem(413, "file_too_large", "Files must be 50 MB or smaller");
-  }
+  // The 50 MB cap at ticket time applies to a client-*declared* size, so the
+  // bytes actually sent are counted as they arrive (a chunked body declares no
+  // length), then reconciled against the reservation.
+  const data = await readBytes(request, Math.min(MAX_UPLOAD_BYTES, Number(attachment.size_bytes)));
+  if (!data) return problem(413, "size_mismatch", "Upload is larger than the reserved size");
   if (data.byteLength > Number(attachment.size_bytes)) {
     return problem(413, "size_mismatch", "Upload is larger than the reserved size");
   }
 
+  // What the bytes are, not what the name says.
+  if (looksExecutable(data) && (await blocksExecutables(workspaceId))) {
+    increment("upload.blocked_type", "bytes");
+    await query(`DELETE FROM attachments WHERE id = $1`, [id]);
+    return problem(422, "blocked_file_type", BLOCKED_TYPE_MESSAGE);
+  }
+
+  // Scanned before it is stored, so an infected file never lands on disk or reaches anyone.
+  const verdict = await checkUpload(data);
+  if (!verdict.allow) {
+    if (verdict.reason === "infected") {
+      await query(`DELETE FROM attachments WHERE id = $1`, [id]);
+      await audit({ actorId: user.id, action: "upload.malware_blocked", category: "system", severity: "critical", target: `${attachment.name} (${verdict.signature})`, request });
+      return problem(422, "malware_detected", "This file was blocked because it appears to contain malware.");
+    }
+    // The scanner could not give an answer: the reservation stays, so the same upload can be retried.
+    return problem(503, "scan_unavailable", "The file could not be checked for malware just now. Please try again in a minute.", { "Retry-After": "30" });
+  }
+
   await storage.put(attachment.storage_key, data);
   // Record what actually landed, so storage totals reflect bytes on disk.
-  await query(`UPDATE attachments SET size_bytes = $2 WHERE id = $1`, [id, data.byteLength]);
+  // and whether it was actually scanned (not with the scanner off, or failing open), so a later rescan knows.
+  await query(
+    `UPDATE attachments SET size_bytes = $2,
+            scan_status = CASE WHEN $3::boolean THEN 'clean' END,
+            scanned_at  = CASE WHEN $3::boolean THEN now() END
+     WHERE id = $1`,
+    [id, data.byteLength, verdict.scanned],
+  );
   return noContent();
 }, { rateLimit: UPLOAD_RULE });
+
+/** PNG, JPEG, WebP or GIF by their opening bytes — never by what the uploader said. */
+function sniffServableImage(data: Buffer): string | null {
+  const png = sniffImage(data);
+  if (png) return png;
+  const head = data.toString("latin1", 0, 6);
+  return head === "GIF87a" || head === "GIF89a" ? "image/gif" : null;
+}
 
 export const GET = handler(async (_request: Request, ctx: { params: Promise<{ id: string }> }) => {
   const { user } = await requireSession();
@@ -62,6 +100,8 @@ export const GET = handler(async (_request: Request, ctx: { params: Promise<{ id
 
   const attachment = await load(id);
   if (!attachment) return problem(404, "not_found", "Attachment not found");
+  // The message was deleted (under a legal hold its files are kept for the hold, not for the channel).
+  if (attachment.message_deleted) return problem(404, "not_found", "Attachment not found");
 
   // An attachment attached to a channel is readable only by its members.
   if (attachment.channel_id) {
@@ -74,15 +114,33 @@ export const GET = handler(async (_request: Request, ctx: { params: Promise<{ id
     return problem(403, "forbidden", "You cannot access this file");
   }
 
+  // Flagged by a later scan (scripts/rescan-files.ts): kept for the administrator to look at, served to no one.
+  if (attachment.scan_status === "infected") {
+    return problem(403, "malware_detected", "This file was blocked because it appears to contain malware.");
+  }
+
   if (!(await storage.exists(attachment.storage_key))) {
     return problem(404, "not_found", "File contents are missing");
   }
 
   const data = await storage.get(attachment.storage_key);
+
+  // The type the uploader *declared* is not trusted: an HTML or SVG file served
+  // as such from this origin runs as the app, with the viewer's session — one
+  // click on a shared file would be an account takeover. Only a file whose bytes
+  // really are a raster image is shown in the page; everything else is sent as
+  // an opaque download.
+  const image = sniffServableImage(data);
+  const name = attachment.name.replace(/[\u0000-\u001f\u007f"\\/]/g, "_").slice(0, 200) || "file";
   return new Response(new Uint8Array(data), {
     headers: {
-      "Content-Type": attachment.mime_type,
-      "Content-Disposition": `inline; filename="${encodeURIComponent(attachment.name)}"`,
+      "Content-Type": image ?? "application/octet-stream",
+      "Content-Disposition": `${image ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "X-Content-Type-Options": "nosniff",
+      // Belt and braces: even if something rendered it, nothing in it may run,
+      // load, or reach the network.
+      "Content-Security-Policy": "sandbox; default-src 'none'",
+      "Cross-Origin-Resource-Policy": "same-origin",
       "Cache-Control": "private, max-age=3600",
     },
   });

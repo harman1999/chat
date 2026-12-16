@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Add a server</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0; padding: 24px; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  p { margin: 0 0 14px; font-size: 13px; opacity: .75; line-height: 1.4; }
+  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  input { width: 100%; box-sizing: border-box; padding: 9px 10px; font-size: 14px; border: 1px solid #8886; border-radius: 6px; }
+  #error { color: #c0392b; font-size: 13px; min-height: 18px; margin: 8px 0; }
+  .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+  button { padding: 8px 16px; font-size: 14px; border-radius: 6px; border: 1px solid #8886; background: transparent; color: inherit; cursor: pointer; }
+  button.primary { background: #2f6fed; border-color: #2f6fed; color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+  <h1>Add a server</h1>
+  <p>The address of your company's Helix, for example <b>https://chat.yourcompany.com</b>. You can add as many as you need and switch between them from the Servers menu.</p>
+  <form id="form">
+    <label for="address">Server address</label>
+    <input id="address" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://chat.yourcompany.com" autofocus>
+    <div id="error" role="alert"></div>
+    <div class="row">
+      <button type="button" id="cancel">Cancel</button>
+      <button type="submit" class="primary" id="add">Add and open</button>
+    </div>
+  </form>
+  <script>
+    const input = document.getElementById("address");
+    const error = document.getElementById("error");
+    const add = document.getElementById("add");
+    const messages = {
+      invalid: "That is not an address this app can open. It must start with https:// (no username or password in it).",
+      full: "This app already holds as many servers as it can. Remove one first.",
+      denied: "This window could not add the server. Close it and try again.",
+    };
+    document.getElementById("form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      error.textContent = "";
+      const typed = input.value.trim();
+      if (!typed) { error.textContent = "Type the server's address."; return; }
+      // People often leave off the scheme: "chat.acme.com" means https://chat.acme.com
+      const address = /^[a-z][a-z0-9+.-]*:/i.test(typed) ? typed : "https://" + typed;
+      add.disabled = true;
+      const result = await window.helixServers.add(address);
+      add.disabled = false;
+      if (!result.ok) error.textContent = messages[result.reason] || messages.invalid;
+    });
+    document.getElementById("cancel").addEventListener("click", () => window.helixServers.cancel());
+  </script>
+</body>
+</html>

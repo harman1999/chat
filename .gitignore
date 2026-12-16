@@ -35,6 +35,7 @@ yarn-error.log*
 # ...but the template must ship: the first setup step is `cp .env.example .env.local`,
 # and a fresh clone has nothing to copy without this.
 !.env.example
+!.env.production.example
 
 # vercel
 .vercel
@@ -72,8 +73,39 @@ Thumbs.db
 # process ids and logs written by scripts/helix.sh
 /.run/
 
+# bundled server entrypoints, produced by npm run build:server
+/dist/
+
+# backups written by scripts/backup.sh
+/backups/
+
 
 /docs/control-decisions.md  
 /docs/HANDOVER.md  
 /docs/integrations.md
 
+# the integration tests' own build and file storage
+/.next-test/
+/.tmp-test-storage/
+/.next-test-build.log
+/.next-test-server.log
+/.next-test-ws.log
+/.next-test-push/
+
+# credentials for off-site backup copies
+/offsite.env
+/.next-e2e/
+/test-results/
+/playwright-report/
+
+# the location database fetched by `npm run geoip-update`, and the integration tests' fixture
+/.geoip/
+/.tmp-test-geoip/
+/desktop/node_modules
+/desktop/dist
+/desktop/app-config.json
+/mobile/node_modules
+/mobile/android
+/mobile/ios
+/mobile/www
+/mobile/capacitor.config.json

@@ -4,122 +4,250 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+  # Catches a dependency that went bad while nobody was pushing.
+  schedule:
+    - cron: "0 5 * * 1"
 
 # A second push to the same branch makes the first run's answer irrelevant.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
+  # Fast checks that need no services: style, types, the pure-rule tests, known-vulnerable packages.
   verify:
-    name: Lint, typecheck, build and test
+    name: Lint, types, unit tests, audit
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    # The integration suite drives the real API against real Postgres and
-    # Redis, so CI runs the same dependencies rather than stubbing them. Ports
-    # are the defaults here; only local development offsets them to avoid
-    # colliding with other stacks on a developer's machine.
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: helix
-          POSTGRES_PASSWORD: helix
-          POSTGRES_DB: helix
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U helix -d helix"
-          --health-interval 3s
-          --health-timeout 3s
-          --health-retries 20
-
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 3s
-          --health-timeout 3s
-          --health-retries 20
-
-    env:
-      DATABASE_URL: postgresql://helix:helix@localhost:5432/helix
-      REDIS_URL: redis://localhost:6379
-      STORAGE_DIR: ./.storage
-      # src/services/http.ts treats anything but the literal "false" as mock
-      # mode. Without this the app under test would serve fixtures and the
-      # integration suite would pass without touching the API.
-      NEXT_PUBLIC_USE_MOCK: "false"
-      NEXT_PUBLIC_API_URL: http://localhost:3000/api/v1
-      NEXT_PUBLIC_WS_URL: ws://localhost:3101
-
-      # `npm start` is `next start`, which sets NODE_ENV=production — so the two
-      # production defaults both apply here, and CI has no .env.local to fall
-      # back on. Both of the following are needed because of that, and both are
-      # test values for a throwaway runner.
-
-      # Required in production, with no fallback. Without it every route that
-      # touches an outgoing OAuth credential answers 500.
-      ENCRYPTION_SECRET: ci-only-encryption-secret-not-a-real-one
-
-      # The SSRF guard blocks private addresses in production. The integration
-      # suite stands up HTTP receivers on 127.0.0.1 to assert that webhooks and
-      # slash commands actually deliver, so it has to be allowed to reach them.
-      # This is exactly the escape hatch a self-hosted install uses.
-      OUTBOUND_ALLOW_PRIVATE: "true"
-
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
-
       - run: npm ci
-
       - name: Lint
         run: npm run lint
-
-      # Before the build: a production build writes .next/types, which a later
-      # typecheck then reads as though they were source.
       - name: Typecheck
         run: npx tsc --noEmit
-
-      - name: Apply migrations
-        run: npm run db:migrate
-
-      - name: Seed the workspace
-        run: npm run db:seed
-
-      - name: Build
-        run: npm run build
-
-      - name: Start the app
-        run: |
-          npm start > server.log 2>&1 &
-          # Any HTTP status means the app is up; /auth/me answers 401 when
-          # signed out, which is a healthy response, not a failure.
-          for i in $(seq 1 60); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/auth/me || true)
-            if [ -n "$code" ] && [ "$code" != "000" ]; then
-              echo "Server is answering (HTTP $code)."
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "Server did not start within 60s:"
-          cat server.log
-          exit 1
-
-      - name: Test
+      - name: Unit tests
         run: npm test
+      - name: Production configuration checklist (preflight)
+        run: npm run test:preflight
+      - name: Site watch (health-watch)
+        run: npm run test:health-watch
+      # Production dependencies only; the remaining findings are in lint tooling.
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
 
-      - name: Server log
-        # The integration suite talks to the app over HTTP, so when it fails the
-        # explanation is usually in the app's log rather than the test output.
+  # The security and behaviour tests, against the real thing: a production build of the
+  # app, real Postgres and Redis, and a mail catcher. `npm run test:integration` starts
+  # all of it from docker-compose.test.yml, so CI runs exactly what a developer runs.
+  integration:
+    name: Integration tests (production build, Postgres, Redis, mail)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run the integration tests
+        run: npm run test:integration
+      - name: App log
+        # The tests talk to the app over HTTP, so the explanation for a failure is
+        # usually in its log rather than in the test output.
         if: failure()
-        run: cat server.log
+        run: |
+          echo "--- build ---";  tail -60 .next-test-build.log || true
+          echo "--- server ---"; tail -120 .next-test-server.log || true
+
+  # What the integration tests cannot see: the pages as a real browser draws and runs them. A Chromium against a
+  # production build, the gateway, Postgres and Redis (`npm run test:e2e`, the same stack as the integration tests,
+  # with a build of its own that points at the gateway). Traces and screenshots of a failure are kept.
+  e2e:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        run: npm run test:e2e
+      - name: Keep the traces of a failure
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: playwright-failures
+          path: |
+            test-results/
+            .next-test-server.log
+            .next-test-ws.log
+          retention-days: 7
+
+  # A backup is only worth anything if it restores. This takes one, destroys the
+  # database and the files, and restores them.
+  backup-restore:
+    name: Backup and restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:backup
+      - run: npm run test:offsite
+
+  # The production image builds, and the production stack's configuration is valid.
+  docker:
+    name: Production image and compose file
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate the production compose file
+        env:
+          POSTGRES_PASSWORD: ci-not-a-real-password
+          ENCRYPTION_SECRET: ci-not-a-real-secret-0123456789abcdef
+          PUBLIC_URL: https://chat.example.com
+          PUBLIC_WS_URL: wss://chat.example.com/ws
+          SITE_ADDRESS: chat.example.com
+        run: |
+          docker compose -f docker-compose.prod.yml config --quiet
+          docker compose -f docker-compose.test.yml config --quiet
+      - name: Build the production image
+        run: docker build --build-arg NEXT_PUBLIC_WS_URL=wss://chat.example.com/ws -t helix-ci:latest .
+      - name: Build Caddy with the rate limit and validate the Caddyfile
+        run: |
+          docker build -t helix-caddy-ci caddy
+          docker run --rm -e SITE_ADDRESS=chat.example.com -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" helix-caddy-ci caddy validate --config /etc/caddy/Caddyfile
+      - name: The image carries what the stack runs
+        run: |
+          docker run --rm --entrypoint sh helix-ci:latest -c '
+            test -f server.js && test -f dist/ws/server.mjs && test -f dist/db/migrate.mjs &&
+            test -f dist/scripts/bootstrap.mjs && test -d dist/db/migrations &&
+            test "$(id -u)" != 0'
+
+  # The Android shell (mobile/) must keep compiling: build an unsigned debug app. Signing, Firebase files and the
+  # store listing are the owner's (mobile/README.md); this only proves the project builds.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          # Downloaded build tools are kept between runs, so a run asks Maven Central for far less. (The Android project is made
+          # during the run, so the key is the mobile app's own lock file, not a Gradle file.)
+          cache: gradle
+          cache-dependency-path: mobile/package-lock.json
+      - name: Configure and add the Android project
+        working-directory: mobile
+        env:
+          # A phone app that asks which server to open (mobile/README.md, "Many companies, one app"). HELIX_ALLOWED_HOSTS is the
+          # list of hosts or *.domain patterns it may open: set the repository variable to your domains (for example
+          # "*.yourcompany.com, chat.other.org"). Without it this debug build accepts ANY server ("*": the navigation lock is off),
+          # which is fine for trying the app and not for one you give to people. HELIX_URL (also a repository variable, optional)
+          # is a server in the list from the start; leave it unset and the app asks.
+          HELIX_ALLOWED_HOSTS: ${{ vars.HELIX_ALLOWED_HOSTS || '*' }}
+          HELIX_URL: ${{ vars.HELIX_URL }}
+        run: |
+          if [ -z "$HELIX_ALLOWED_HOSTS" ] || [ "$HELIX_ALLOWED_HOSTS" = "*" ]; then
+            echo "::warning title=Phone app accepts any server::HELIX_ALLOWED_HOSTS is not set (or is *): this APK lets the app open ANY server, with no navigation lock. Fine for trying it; set the repository variable HELIX_ALLOWED_HOSTS to your domains before giving it to people."
+          fi
+          npm ci --no-audit --no-fund
+          npm run configure
+          npx cap add android
+          # Capacitor's default lets adb and the cloud backup copy the app's data (cookies and signed-in sessions of every server it holds).
+          sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' android/app/src/main/AndroidManifest.xml
+          grep -q 'android:allowBackup="false"' android/app/src/main/AndroidManifest.xml
+          npm run sync
+      - name: Build the debug app
+        working-directory: mobile/android
+        # Maven Central sometimes answers "429 Too Many Requests" to shared runners; that is not a fault in the app, so try again
+        # (after a wait) before calling the build failed. A real build error fails all three tries the same way.
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew assembleDebug --no-daemon && exit 0
+            echo "Attempt $attempt failed."
+            [ "$attempt" -lt 3 ] && sleep $((attempt * 60))
+          done
+          exit 1
+      - name: The app is there and is the right one
+        run: |
+          APK=$(ls mobile/android/app/build/outputs/apk/debug/*.apk)
+          test -s "$APK"
+          unzip -l "$APK" | grep -q classes.dex
+          unzip -l "$APK" | grep -q AndroidManifest.xml
+      - uses: actions/upload-artifact@v5
+        with:
+          name: helix-android-debug
+          path: mobile/android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
+
+  # The desktop app (desktop/, Electron) for Linux, Windows and macOS: unsigned installers, kept as downloads on every run.
+  # Built with HELIX_URL in its list of servers when you set that repository variable; with none, the app asks which server to open.
+  # For an installer with your server in it by hand, use the "Desktop apps" workflow. Signing needs your certificates (desktop/README.md).
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux, args: "--linux AppImage deb" }
+          - { os: windows-latest, name: windows, args: "--win nsis" }
+          - { os: macos-latest, name: macos, args: "--mac dmg zip" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      HELIX_URL: ${{ vars.HELIX_URL }}
+      HELIX_APP_ID: ${{ vars.HELIX_APP_ID }}
+      HELIX_MAINTAINER_EMAIL: ${{ vars.HELIX_MAINTAINER_EMAIL }}
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - name: Bake in the server address
+        working-directory: desktop
+        shell: bash
+        run: |
+          # An address set (repository variable HELIX_URL, or typed for this run) is the server in the app's list from the start; with
+          # none, the app asks which server to open, like the phone app does. Either way people can add more from the Servers menu.
+          node -e "require('fs').writeFileSync('app-config.json', JSON.stringify(process.env.HELIX_URL ? { url: process.env.HELIX_URL } : {}))"
+      - name: Build the installer
+        working-directory: desktop
+        run: npx electron-builder --config electron-builder.config.cjs ${{ matrix.args }} --publish never
+      - uses: actions/upload-artifact@v5
+        with:
+          name: helix-desktop-${{ matrix.name }}
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+          retention-days: 7
+          if-no-files-found: error

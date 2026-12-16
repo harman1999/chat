@@ -17,7 +17,7 @@ export const GET = handler(async (_request: Request, ctx: { params: Promise<{ id
     uploaded_at: Date; uploaded_by: string;
   }>(
     `SELECT id, name, kind, mime_type, size_bytes, storage_key, width, height, uploaded_at, uploaded_by
-     FROM attachments WHERE channel_id = $1 ORDER BY uploaded_at DESC LIMIT 100`,
+     FROM attachments a WHERE a.channel_id = $1 AND NOT EXISTS (SELECT 1 FROM messages dm WHERE dm.id = a.message_id AND dm.deleted_at IS NOT NULL) ORDER BY a.uploaded_at DESC LIMIT 100`,
     [id],
   );
 

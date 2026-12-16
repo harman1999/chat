@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { Box } from "@/components/ui/inline-style";
 import {
   Download,
   FileArchive,
@@ -61,9 +62,9 @@ function ImageCard({ attachment }: { attachment: Attachment }) {
 
   return (
     <figure className="max-w-md">
-      <div
+      <Box
         className="relative overflow-hidden rounded-md border border-border bg-surface-subtle"
-        style={{ aspectRatio: `${width} / ${height}` }}
+        css={{ aspectRatio: `${width} / ${height}` }}
       >
         {!isLoaded && <Skeleton className="absolute inset-0 rounded-none" />}
         <Image
@@ -80,7 +81,7 @@ function ImageCard({ attachment }: { attachment: Attachment }) {
             isLoaded ? "opacity-100" : "opacity-0",
           )}
         />
-      </div>
+      </Box>
       <figcaption className="mt-1 flex items-center gap-1.5 text-2xs text-fg-subtle">
         <span className="truncate">{attachment.name}</span>
         <span aria-hidden>·</span>

@@ -1,0 +1,29 @@
+# Two people for trying LDAP sign-in against the development directory
+# (docker compose --profile ldap up -d openldap). See the README → LDAP / Active Directory.
+#
+#   ada.lovelace@helix.test    password: ada-demo-password
+#   grace.hopper@helix.test    password: grace-demo-password
+
+dn: ou=people,dc=helix,dc=test
+objectClass: organizationalUnit
+ou: people
+
+dn: uid=ada,ou=people,dc=helix,dc=test
+objectClass: inetOrgPerson
+uid: ada
+cn: Ada Lovelace
+sn: Lovelace
+mail: ada.lovelace@helix.test
+title: Mathematician
+departmentNumber: Engineering
+userPassword: ada-demo-password
+
+dn: uid=grace,ou=people,dc=helix,dc=test
+objectClass: inetOrgPerson
+uid: grace
+cn: Grace Hopper
+sn: Hopper
+mail: grace.hopper@helix.test
+title: Rear Admiral
+departmentNumber: Operations
+userPassword: grace-demo-password

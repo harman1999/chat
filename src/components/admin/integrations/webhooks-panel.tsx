@@ -226,7 +226,7 @@ export function OutgoingWebhooksPanel({ onReveal }: { onReveal: (secret: Reveale
             <label htmlFor="out-channel" className="text-xs font-medium text-fg">Channel</label>
             <select id="out-channel" className={selectClass} value={channelId}
               onChange={(event) => setChannelId(event.target.value)}>
-              <option value="">Every channel</option>
+              <option value="">Every public channel</option>
               {(channels ?? []).filter((c) => c.kind === "public" || c.kind === "private").map((channel) => (
                 <option key={channel.id} value={channel.id}>#{channel.name}</option>
               ))}
@@ -271,7 +271,7 @@ export function OutgoingWebhooksPanel({ onReveal }: { onReveal: (secret: Reveale
           }
           subtitle={
             <>
-              {hook.channelName ? `#${hook.channelName}` : "every channel"}
+              {hook.channelName ? `#${hook.channelName}` : "every public channel"}
               {hook.triggerWords.length ? ` · ${hook.triggerWords.join(", ")}` : " · all messages"}
               {" · "}
               {hook.targetUrl}
