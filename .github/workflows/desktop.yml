@@ -38,7 +38,7 @@ jobs:
       HELIX_MAINTAINER_EMAIL: ${{ vars.HELIX_MAINTAINER_EMAIL }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false" # no signing certificate: build unsigned instead of searching for one
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with:
           node-version: 22
