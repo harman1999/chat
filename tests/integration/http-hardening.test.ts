@@ -85,7 +85,8 @@ describe("request hardening", () => {
       const replies = await Promise.all(
         Array.from({ length: 24 }, () => api("POST", "/auth/login", { body: { email: "flood@test.helix.invalid", password: "flood-flood-flood" }, ip: newIp() })),
       );
-      for (const reply of replies) expect([401, 429, 503]).toContain(reply.status);
+      // 428 is the puzzle: guesses are counted as they arrive, so later ones in a burst must solve it before any password is checked.
+      for (const reply of replies) expect([401, 428, 429, 503]).toContain(reply.status);
       expect((await api("GET", "/health")).status).toBe(200);
     });
   });
