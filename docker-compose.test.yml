@@ -47,7 +47,7 @@ services:
   # named volume, then exits. In a volume rather than a folder here because the directory
   # service takes ownership of the files it is given.
   ldap-certs:
-    image: osixia/openldap:1.5.0
+    image: osixia/openldap:2.6.15
     entrypoint: ["/bin/bash", "/make-certs.sh", "/certs"]
     volumes:
       - ./tests/ldap/make-certs.sh:/make-certs.sh:ro
@@ -57,7 +57,7 @@ services:
   # (cn=admin, below), so nothing is loaded here. TLS uses certificates made by
   # tests/ldap/make-certs.sh just before this starts.
   openldap:
-    image: osixia/openldap:1.5.0
+    image: osixia/openldap:2.6.15
     hostname: ldap.helix.test
     environment:
       LDAP_ORGANISATION: "Helix Test"

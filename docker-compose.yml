@@ -67,7 +67,7 @@ services:
   #   service account  cn=admin,dc=helix,dc=test   password  ldap-admin-password
   #   search base  ou=people,dc=helix,dc=test
   openldap:
-    image: osixia/openldap:1.5.0
+    image: osixia/openldap:2.6.15
     container_name: helix-openldap
     profiles: ["ldap"]
     hostname: ldap.helix.test
