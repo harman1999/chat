@@ -5,6 +5,11 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly }
+    ignore:
+      # Only long-term-support Node lines (even numbers) belong in the production image; Node 25 gets no long-term patches.
+      # Moving to the next one (24, then 26) is a deliberate change made by hand.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /caddy
     schedule: { interval: weekly }
