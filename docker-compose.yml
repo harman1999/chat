@@ -24,7 +24,7 @@ services:
       retries: 20
 
   redis:
-    image: redis:8-alpine
+    image: redis:7-alpine
     container_name: helix-redis
     command: ["redis-server", "--appendonly", "yes"]
     ports:
@@ -55,7 +55,7 @@ services:
   # started by default: `docker compose --profile sso up -d mock-oidc`.
   # Issuer: http://localhost:8099/helix
   mock-oidc:
-    image: ghcr.io/navikt/mock-oauth2-server:8.1.0
+    image: ghcr.io/navikt/mock-oauth2-server:2.1.10
     container_name: helix-mock-oidc
     profiles: ["sso"]
     ports:
@@ -67,7 +67,7 @@ services:
   #   service account  cn=admin,dc=helix,dc=test   password  ldap-admin-password
   #   search base  ou=people,dc=helix,dc=test
   openldap:
-    image: osixia/openldap:2.6.15
+    image: osixia/openldap:1.5.0
     container_name: helix-openldap
     profiles: ["ldap"]
     hostname: ldap.helix.test
