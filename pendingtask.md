@@ -1,6 +1,6 @@
 # Pending tasks — what Helix lacks
 
-Started 2026-11-12, last updated 2026-12-16. Not every item was re-checked against
+Started 2026-11-12, last updated 2026-12-20. Not every item was re-checked against
 the code, so confirm before starting one. `[x]` = done, `[ ]` = still to do.
 
 ## 00. Done 2026-12-16 (security passes 4 to 6)
@@ -8,6 +8,10 @@ the code, so confirm before starting one. `[x]` = done, `[ ]` = still to do.
 - [x] Fourth and fifth review passes committed (`10c11f2`), built and live on `helix-web`, `helix-web2` and `helix-ws`: Owner-only legal holds, compliance export and retention; sign-in counts guesses before checking; upload size, invite policy and file retention now enforced; OAuth read scopes; encrypted signing secrets; IPv6 SSRF ranges; gateway membership fixes; pinned base images and Dependabot. A sixth spot-check found nothing new. Details: `docs/security-scan.md`.
 - [x] `rotate-secrets --apply` run on the live host: nothing to convert (no stored signing, 2FA, SSO, LDAP or OAuth secrets yet). New secrets are encrypted when saved.
 - [x] Caddy `request_body max_size 64MB` added to the live `/etc/caddy/Caddyfile` and reloaded.
+- [x] CI test stack fixed on `dev`: Dependabot had bumped the test stack's OpenLDAP to 2.x (its certificate step exits 127) and Redis to 8 on `main`. `dev` keeps OpenLDAP 1.5.0 and Redis 7, and `.github/dependabot.yml` now ignores OpenLDAP major/minor and Redis major bumps and Node major bumps for the production image (Node 22 stays; Node 25 is not long-term support). `npm audit fix` cleared the semver, minimatch and cross-spawn advisories (audit 0 for production and development). A sign-in flood test also accepts the 428 puzzle reply.
+- [ ] **Push `dev` and merge it into `main`.** `main` still has Node 25, OpenLDAP 2.x and Redis 8 test images from Dependabot, so its CI fails at `ldap-certs`. Push (`git push origin dev`), open the `dev` to `main` pull request, merge when CI is green, then comment `@dependabot rebase` on open Dependabot pull requests. The merge also puts `main` back on Node 22.
+- [ ] **Rebuild and restart the live services** after the merge to run the new lockfile and `next` 16.5.3 (needs your word: "restart").
+- [ ] **App installers are unsigned**, so browsers and systems warn "unsafe" (Android Play Protect, Windows SmartScreen, Mac Gatekeeper, browser download warning). Clicking through works. To remove the warning: an Android release keystore (or Play Store), a Windows code-signing certificate, an Apple Developer account with notarization, and a signed apt repository for Linux. Needs you.
 - [ ] **Set the GitHub variable `HELIX_ALLOWED_HOSTS`** to your domains and re-run the build (the Android build warns it accepts any server until then).
 - [ ] Optional: bump `actions/upload-artifact` to silence the Node 20 warning.
 
