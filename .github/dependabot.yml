@@ -32,10 +32,12 @@ updates:
       # eslint-config-next supports it, by hand.
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
-      # 2.3.0 leaves an invisible layer over the page after a menu item opens a dialog, so nothing can be clicked (the guest-limit and
-      # reminder browser tests catch it). Stay on 2.1.x until a newer release passes them.
+      # 2.1.25 and 2.3.0 leave an invisible layer over the page after a menu item opens a dialog, so nothing can be clicked (the
+      # guest-limit and reminder browser tests catch it). Stay on 2.1.24, pinned exactly, until a newer release passes them.
       - dependency-name: "@radix-ui/react-dropdown-menu"
-        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # The Node type definitions follow the Node the app runs on (22), not the newest Node.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
