@@ -1,4 +1,4 @@
-import { createServer, type Server } from "node:net";
+import { createServer, type AddressInfo, type Server } from "node:net";
 import { afterAll, describe, expect, it } from "vitest";
 import { checkUpload, scanBuffer, scanConfig } from "@server/lib/scan";
 import { EICAR, SCANNER_ERROR_MARKER, startFakeClamd } from "../integration/fake-clamd";
@@ -7,11 +7,13 @@ const servers: Server[] = [];
 afterAll(() => {
   for (const server of servers) server.close(); // not awaited: an idle connection would hold it open
 });
-const port = () => 20_000 + Math.floor(Math.random() * 20_000);
+// Port 0: the operating system picks a free port. A random number picked here could be taken by something else on a busy machine
+// (EADDRINUSE, which failed a CI run).
+const portOf = (server: Server) => (server.address() as AddressInfo).port;
 async function scanner() {
-  const p = port();
-  servers.push(await startFakeClamd(p));
-  return { host: "127.0.0.1", port: p, timeoutMs: 3_000 };
+  const server = await startFakeClamd(0);
+  servers.push(server);
+  return { host: "127.0.0.1", port: portOf(server), timeoutMs: 3_000 };
 }
 
 describe("malware scanning client (clamd INSTREAM)", () => {
@@ -43,11 +45,10 @@ describe("malware scanning client (clamd INSTREAM)", () => {
     const refused = await scanBuffer(Buffer.from("x"), { host: "127.0.0.1", port: 1, timeoutMs: 2_000 });
     expect(refused).toMatchObject({ status: "error", reason: expect.stringMatching(/could not reach/) });
 
-    const silentPort = port();
     const silent = createServer(() => undefined); // accepts, never answers
     servers.push(silent);
-    await new Promise<void>((resolve) => silent.listen(silentPort, "127.0.0.1", resolve));
-    const slow = await scanBuffer(Buffer.from("x"), { host: "127.0.0.1", port: silentPort, timeoutMs: 400 });
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const slow = await scanBuffer(Buffer.from("x"), { host: "127.0.0.1", port: portOf(silent), timeoutMs: 400 });
     expect(slow).toMatchObject({ status: "error", reason: expect.stringMatching(/in time/) });
   });
 
