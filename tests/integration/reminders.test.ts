@@ -105,7 +105,8 @@ describe("when it is time", () => {
     expect(got[0].title).toMatch(/^Reminder · #/);
     expect(got[0].preview).toContain("please look at the contract");
     expect(got[0].preview).toContain("Rem Friend");
-    expect(await exists(made.data.id)).toBe(false);
+    // The row is deleted last, after the live update and the push, so on a slow machine it can outlive the notice for a moment.
+    await waitFor(async () => !(await exists(made.data.id)));
     expect((await client.get("/notifications")).data.some((n: { messageId: string; kind: string }) => n.messageId === message && n.kind === "system")).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 3000));
     expect(await notices(a.id, message)).toHaveLength(1); // and not again
@@ -141,7 +142,8 @@ describe("when it is time", () => {
     const made = await remind(client, message);
     await db().query(`UPDATE reminders SET status = 'sending', claimed_at = now() - interval '11 minutes', remind_at = now() - interval '12 minutes' WHERE id = $1`, [made.data.id]);
     await waitFor(async () => (await notices(a.id, message)).length > 0);
-    expect(await exists(made.data.id)).toBe(false);
+    // The row is deleted last, after the live update and the push, so on a slow machine it can outlive the notice for a moment.
+    await waitFor(async () => !(await exists(made.data.id)));
   });
 });
 
@@ -207,7 +209,8 @@ describe("a note to yourself (/remind)", () => {
       return rows.length > 0 ? rows : null;
     });
     expect(got[0]).toMatchObject({ kind: "system", title: "Reminder", message_id: null, channel_id: channelId });
-    expect(await exists(made.data.id)).toBe(false);
+    // The row is deleted last, after the live update and the push, so on a slow machine it can outlive the notice for a moment.
+    await waitFor(async () => !(await exists(made.data.id)));
     await new Promise((resolve) => setTimeout(resolve, 3000));
     expect(await noticesFor(a.id, text)).toHaveLength(1);
   });
