@@ -1,6 +1,6 @@
 # Pending tasks — what Helix lacks
 
-Started 2026-11-12, last updated 2026-12-22. Not every item was re-checked against
+Started 2026-11-12, last updated 2026-12-22 (evening). Not every item was re-checked against
 the code, so confirm before starting one. `[x]` = done, `[ ]` = still to do.
 
 ## 000. Done 2026-12-22
@@ -15,12 +15,15 @@ the code, so confirm before starting one. `[x]` = done, `[ ]` = still to do.
 - [x] **Alert webhook rotated**: a new webhook "Alerts" is in `ALERT_WEBHOOK` (`/etc/helix-cron.env`); the old "est (rotated)" webhook is disabled and its URL answers 404 (audit entry `integration.webhook_rotated`). The old bot token was already revoked.
 - [x] Backup files that held old secrets were shredded.
 - [x] **Largest upload raised from 50 to 100 MB** (`src/lib/upload-limit.ts` is the one shared constant for the settings schema, upload ticket, upload route, composer and Storage screen). 100 MB is also clamd's default `StreamMaxLength`: a file one byte over is refused by the scanner, so raise both together. The live Caddy `request_body max_size` is now 110 MB. A whole file is held in memory (about twice its size), so many large uploads at once would strain the 3.9 GB host. Real streaming uploads (for 1 GB) would be a separate, larger piece of work.
-- [x] **File storage screen: "Maximum file size" is an editable field** (1 to 100 MB, saves on Enter or when you click away). The live workspace setting is whatever an administrator last saved (10 MB when last checked).
+- [x] **File storage screen: "Maximum file size" is an editable field** (1 to 100 MB, saves on Enter or when you click away). The live workspace setting is whatever an administrator last saved (10 MB when last checked, 2026-12-22).
 - [x] **Status can be set from the account menu.** The editor was a popover nested inside the menu and closed itself. "Set a status" is now a menu item that opens a dialog; Settings → Profile keeps the popover. Tests: `tests/e2e/status.spec.ts`, `tests/e2e/storage-limit.spec.ts`. Confirmed working on the live site.
-- [ ] **Push the four commits that are only on the server** (`git push origin dev`) and merge `dev` into `main`: editable file-size field (`64d2444`), 100 MB uploads (`d24bb6a`), first status fix (`c4a70e6`), status dialog (`c94a4a0`).
-- [ ] Merge the Dependabot `postgres-16-alpine` pull request once its checks are green.
+- [x] The editable file-size field, 100 MB uploads and the status fixes were pushed and merged into `main` (PR #68).
+- [x] Dependabot `postgres-16-alpine` merged (PR #61), and the other Dependabot updates were merged on GitHub too (`playwright` 1.66.1, `react-collapsible`, `react-label`, `react-select`, `react-tabs` 1.2.6, `react-query` 5.108.8, `lucide-react`, `tw-animate-css` 1.5.0, `ioredis` 6.2.0, `eslint` 10). `main` at `ed8d3dc` was checked in a scratch copy: type check, lint, 516 unit tests, 74 browser tests and `npm audit` (0) all pass. Playwright 1.66.1 needs Chromium build 1260 (`npx playwright install chromium`). All Dependabot branches are deleted.
+- [x] `main` merged back into `dev`, and `.github/dependabot.yml` now ignores `eslint` major versions: `eslint` 10 works, but `eslint-config-next`'s plugins list eslint 9 as the newest supported (`npm ci` warns). Needs `dev` merged into `main` to take effect.
+- [ ] **Merge `dev` into `main`** so the `eslint` ignore rule is on `main` (2 commits ahead).
+- [ ] **URGENT: file storage is broken.** `.env` has a cut-off or mistyped storage key (19-character access key id, 29-character secret; Spaces key ids are 20 characters and secrets usually 43), and the check `scripts/check-s3.ts` fails at the first step with `404 NoSuchBucket`. Uploads, file downloads and avatars fail until it is fixed. The values changed while `.env` was being edited for the SMTP password (the backup copies that held the earlier key were shredded afterwards). Fix: make a new Spaces key limited to the one bucket in DigitalOcean, delete the old `DO801WAN…` key, set `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` (and check `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`) with `nano /var/www/chat/.env`, then `set -a; . ./.env; set +a; npx tsx scripts/check-s3.ts`, restart `helix-web` and `helix-web2`, and upload one real file. This also counts as the key rotation below.
 - [ ] **Rotate the SMTP password.** The password in `.env` is still the one pasted into chat and Google still accepts it. Delete every app password for the mailbox, make one new one, copy it straight from Google's screen (16 letters, no spaces, no quotes), put it in `.env` as `SMTP_PASSWORD`, then restart `helix-web` and `helix-web2` and send a test from Administration → Notifications.
-- [ ] **Rotate the file-storage key.** `.env` still has the `DO801WAN…` key that was pasted into chat. Make a new key limited to the one bucket, delete the old one, update `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`, restart, check with `scripts/check-s3.ts`, and upload one real file.
+- [ ] **Delete the old `DO801WAN…` storage key in DigitalOcean** (it was pasted into chat). It is no longer the key in `.env`, but it still works until deleted.
 - [ ] Delete the old database dumps in `/root/backups` (Dec 7, they hold real data) if they are no longer needed.
 - [ ] Try one real file between 50 and 100 MB on the live site once the workspace limit is raised, and one infected-file refusal check.
 - [ ] Test the status dialog in Firefox and Safari (only Chromium was tested): `npx playwright install firefox webkit`, then run the status test in each.

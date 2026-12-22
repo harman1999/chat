@@ -38,6 +38,11 @@ updates:
       # 2.1.25 and 2.3.0 leave an invisible layer over the page after a menu item opens a dialog, so nothing can be clicked (the
       # guest-limit and reminder browser tests catch it). Stay on 2.1.24, pinned exactly, until a newer release passes them.
       - dependency-name: "@radix-ui/react-dropdown-menu"
+      # eslint 10 is already installed and works (type check, lint and all tests pass), but eslint-config-next's own plugins
+      # list eslint 9 as the newest they support (npm ci prints a peer-dependency warning). Do not move to the next major by
+      # automatic pull request: take it by hand when eslint-config-next supports it.
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
       # The Node type definitions follow the Node the app runs on (22), not the newest Node.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
