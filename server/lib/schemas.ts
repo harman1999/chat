@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from "../../src/lib/upload-limit";
 
 /**
  * Request schemas for every endpoint that takes a body.
@@ -188,7 +189,7 @@ export const passwordSchema = z.object({
 
 export const uploadTicketSchema = z.object({
   fileName: z.string().trim().min(1).max(255),
-  sizeBytes: z.number().int().nonnegative().max(50 * 1024 * 1024),
+  sizeBytes: z.number().int().nonnegative().max(MAX_UPLOAD_BYTES),
   mimeType: z.string().trim().max(255).optional(),
 });
 
@@ -266,7 +267,7 @@ export const systemSettingsSchema = z
       .refine((days) => days === 0 || days >= 30, "Use 0 to keep forever, or at least 30 days")
       .nullable(),
     fileRetentionDays: z.number().int().min(0).max(36_500).nullable(),
-    maxUploadMb: z.number().int().min(1).max(50),
+    maxUploadMb: z.number().int().min(1).max(MAX_UPLOAD_MB),
     sessionTimeoutHours: z.number().int().min(1).max(8_760),
     twoFactorRequired: z.boolean(),
     passkeysRequired: z.boolean(),

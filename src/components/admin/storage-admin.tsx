@@ -9,8 +9,10 @@ import Link from "next/link";
 import { SettingRow, SettingSection } from "@/components/settings";
 import { isApiError } from "@/services/http";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { adminService } from "@/services";
+import { MAX_UPLOAD_MB } from "@/lib/upload-limit";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { AdminPage } from "./admin-page";
@@ -104,6 +106,37 @@ export function StorageAdmin() {
     }
   };
 
+  // What is typed, until it is saved. null = show what the server has.
+  const [draftMb, setDraftMb] = useState<string | null>(null);
+  const savedMb = settingsQuery.data?.maxUploadMb;
+
+  const saveMaxUpload = async () => {
+    if (draftMb === null) return;
+    const mb = Number(draftMb);
+    if (!Number.isInteger(mb) || mb < 1 || mb > MAX_UPLOAD_MB) {
+      toast.error("Use a whole number from 1 to " + MAX_UPLOAD_MB, {
+        description: `The server reads uploads into memory, so ${MAX_UPLOAD_MB} MB is the most it takes.`,
+      });
+      setDraftMb(null);
+      return;
+    }
+    if (mb === savedMb) {
+      setDraftMb(null);
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await adminService.updateSettings({ maxUploadMb: mb });
+      await queryClient.invalidateQueries({ queryKey: ["admin-settings"] });
+      toast.success(`Maximum file size is now ${mb} MB`, { description: "Applies to new uploads. Files already stored are not affected." });
+    } catch (error) {
+      toast.error("Could not save the file size", { description: isApiError(error) ? error.message : undefined });
+    } finally {
+      setDraftMb(null);
+      setIsSaving(false);
+    }
+  };
+
   const used = storageQuery.data?.reduce((sum, bucket) => sum + bucket.bytes, 0) ?? 0;
   const files = storageQuery.data?.reduce((sum, bucket) => sum + bucket.fileCount, 0) ?? 0;
   const quota = statsQuery.data?.storageQuotaBytes ?? 0;
@@ -153,8 +186,33 @@ export function StorageAdmin() {
         <SettingSection title="Upload rules" description="Applied to every new file. What is shown here is what the server really does.">
           <SettingRow
             label="Maximum file size"
-            description="Fixed at 50 MB: a larger upload is refused as it arrives."
-            control={<span className="text-sm font-medium tabular-nums text-fg">50 MB</span>}
+            description={`A larger upload is refused as it arrives. Between 1 and ${MAX_UPLOAD_MB} MB; ${MAX_UPLOAD_MB} MB is the most the server takes. Press Enter or click away to save.`}
+            htmlFor="storage-max-upload"
+            control={
+              settingsQuery.isPending ? (
+                <Skeleton className="h-8 w-24 rounded-md" />
+              ) : (
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="storage-max-upload"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={MAX_UPLOAD_MB}
+                    step={1}
+                    className="w-20 tabular-nums"
+                    value={draftMb ?? String(savedMb ?? MAX_UPLOAD_MB)}
+                    disabled={isSaving}
+                    onChange={(event) => setDraftMb(event.target.value)}
+                    onBlur={() => void saveMaxUpload()}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.currentTarget.blur();
+                    }}
+                  />
+                  <span className="text-sm text-fg-muted">MB</span>
+                </div>
+              )
+            }
           />
           <SettingRow
             label="File retention"

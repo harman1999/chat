@@ -8,6 +8,7 @@ import { UPLOAD_RULE } from "@server/lib/rate-limit";
 import { query, queryOne } from "@server/db/client";
 import { requireSession } from "@server/lib/session";
 import { storage } from "@server/lib/storage";
+import { MAX_UPLOAD_BYTES } from "@/lib/upload-limit";
 
 interface AttachmentRow {
   storage_key: string;
@@ -21,7 +22,6 @@ interface AttachmentRow {
 }
 
 /** Hard ceiling, independent of what the ticket declared. */
-const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 async function load(id: string) {
   return queryOne<AttachmentRow>(
@@ -45,7 +45,7 @@ export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id:
   // One upload per reservation: a second PUT would replace a file others may already be reading.
   if (await storage.exists(attachment.storage_key)) return problem(409, "already_uploaded", "This file was already uploaded");
 
-  // The 50 MB cap at ticket time applies to a client-*declared* size, so the
+  // The size cap at ticket time applies to a client-*declared* size, so the
   // bytes actually sent are counted as they arrive (a chunked body declares no
   // length), then reconciled against the reservation.
   const data = await readBytes(request, Math.min(MAX_UPLOAD_BYTES, Number(attachment.size_bytes)));
