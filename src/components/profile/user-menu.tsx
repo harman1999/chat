@@ -71,7 +71,9 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <DropdownMenu>
+    // Not modal: the status editor in this menu is a popover, and a modal menu blocks every click outside its own
+    // content, the popover's included (they use different copies of Radix's layer code, so it is not seen as a layer above).
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger
         aria-label={`Account menu for ${user.displayName}, ${PRESENCE_LABEL[user.presence]}`}
         className={cn(
@@ -92,7 +94,15 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
         )}
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent align="end" className="w-64">
+      <DropdownMenuContent
+        align="end"
+        className="w-64"
+        // The status editor is a popover drawn outside this menu. Without this, a click or focus inside it counts as
+        // "outside the menu": the menu closes and takes the editor with it, before anything can be chosen.
+        onInteractOutside={(event) => {
+          if (event.target instanceof Element && event.target.closest("[data-status-editor]")) event.preventDefault();
+        }}
+      >
         <div className="flex items-center gap-2.5 px-2 py-2">
           <UserAvatar user={user} size="lg" showPresence ringClassName="border-surface-raised" />
           <div className="min-w-0">

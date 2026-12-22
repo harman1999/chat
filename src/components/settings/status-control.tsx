@@ -87,7 +87,7 @@ export function StatusControl({ compact = false }: { compact?: boolean }) {
           </button>
         </PopoverTrigger>
 
-        <PopoverContent align="start" className="w-80 p-3">
+        <PopoverContent align="start" className="w-80 p-3" data-status-editor>
           <div className="flex gap-2">
             <button
               type="button"
