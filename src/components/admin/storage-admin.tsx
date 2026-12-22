@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { adminService } from "@/services";
+import { MAX_UPLOAD_MB } from "@/lib/upload-limit";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { AdminPage } from "./admin-page";
@@ -80,9 +81,6 @@ function StorageBar({
     </div>
   );
 }
-
-/** The most the server reads into memory for one upload; the settings schema and the upload code use the same figure. */
-const MAX_UPLOAD_MB = 50;
 
 export function StorageAdmin() {
   const storageQuery = useQuery({ queryKey: ["admin-storage"], queryFn: () => adminService.storage() });

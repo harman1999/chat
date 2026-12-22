@@ -1,4 +1,5 @@
 import { adminRepo } from "../repo/admin";
+import { MAX_UPLOAD_MB } from "../../src/lib/upload-limit";
 
 /**
  * Which uploads a workspace refuses, beyond what the scanner finds.
@@ -32,10 +33,10 @@ export function looksExecutable(data: Buffer): boolean {
 }
 
 /** The workspace's setting; blocking is on unless an administrator switched it off. */
-/** The largest file this workspace takes, in bytes: its "maximum upload" setting, never above the 50 MB the server reads. */
+/** The largest file this workspace takes, in bytes: its "maximum upload" setting, never above the most the server reads (see src/lib/upload-limit.ts). */
 export async function uploadLimitBytes(workspaceId: string): Promise<number> {
   const configured = Number((await adminRepo.settings(workspaceId)).maxUploadMb);
-  return Math.min(Number.isFinite(configured) && configured >= 1 ? Math.floor(configured) : 50, 50) * 1024 * 1024;
+  return Math.min(Number.isFinite(configured) && configured >= 1 ? Math.floor(configured) : 50, MAX_UPLOAD_MB) * 1024 * 1024;
 }
 
 export async function blocksExecutables(workspaceId: string): Promise<boolean> {

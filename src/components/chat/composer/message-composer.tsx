@@ -32,6 +32,7 @@ import { AttachmentChips } from "./attachment-chips";
 import { CommandMenu } from "./command-menu";
 import { MentionMenu } from "./mention-menu";
 import { ScheduleMenu } from "./schedule-menu";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from "@/lib/upload-limit";
 
 const MAX_HEIGHT = 200;
 
@@ -234,8 +235,8 @@ export function MessageComposer({ conversation, threadRootId, autoFocus }: Messa
     const accepted: Attachment[] = [];
 
     for (const file of Array.from(files)) {
-      if (file.size > 50 * 1024 * 1024) {
-        toast.error("File too large", { description: `${file.name} exceeds the 50 MB limit.` });
+      if (file.size > MAX_UPLOAD_BYTES) {
+        toast.error("File too large", { description: `${file.name} exceeds the ${MAX_UPLOAD_MB} MB limit.` });
         continue;
       }
       try {

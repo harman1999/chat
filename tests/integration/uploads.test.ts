@@ -77,9 +77,24 @@ describe("uploaded files cannot run as the app", () => {
     expect(put.status).toBe(413);
   });
 
+  it("takes a file above the old 50 MB cap, once the workspace allows it", async () => {
+    const boss = await (await createUser("admin")).signIn();
+    const before = (await boss.get("/admin/settings")).data.maxUploadMb as number;
+    try {
+      expect((await boss.patch("/admin/settings", { maxUploadMb: 100 })).status).toBeLessThan(300);
+      const size = 60 * 1024 * 1024;
+      const ticket = await boss.post("/files/upload-ticket", { fileName: "big.bin", mimeType: "application/octet-stream", sizeBytes: size });
+      expect(ticket.status).toBeLessThan(300);
+      const put = await request("PUT", ticket.data.uploadUrl, { raw: new Uint8Array(size), cookie: boss.cookie, ip: boss.ip });
+      expect(put.status).toBeLessThan(300);
+    } finally {
+      await boss.patch("/admin/settings", { maxUploadMb: before ?? 50 });
+    }
+  });
+
   it("refuses an absurd reservation", async () => {
     const user = await (await createUser("member")).signIn();
-    expect((await user.post("/files/upload-ticket", { fileName: "huge.bin", sizeBytes: 60 * 1024 * 1024 })).status).toBe(400);
+    expect((await user.post("/files/upload-ticket", { fileName: "huge.bin", sizeBytes: 110 * 1024 * 1024 })).status).toBe(400);
     expect((await user.post("/files/upload-ticket", { fileName: "", sizeBytes: 1 })).status).toBe(400);
     expect((await user.post("/files/upload-ticket", { fileName: "neg.bin", sizeBytes: -1 })).status).toBe(400);
   });
