@@ -61,6 +61,10 @@ export const env = {
   allowPrivateOutbound: process.env.OUTBOUND_ALLOW_PRIVATE === "true",
   /** Link previews (the server fetches pages that messages link to). On unless `LINK_PREVIEWS=off`. */
   linkPreviews: process.env.LINK_PREVIEWS !== "off",
+  /** How many uploads one person may have running at once (a browser sends them one after another). */
+  uploadMaxConcurrentPerUser: Number(process.env.UPLOAD_MAX_CONCURRENT_PER_USER ?? 3),
+  /** The most upload bytes being received at once, in total across people (each is held in memory, about twice over). */
+  uploadInFlightBudgetBytes: Number(process.env.UPLOAD_INFLIGHT_BUDGET_MB ?? 300) * 1024 * 1024,
   /** Public origin, used to build webhook URLs shown to administrators. */
   publicUrl: process.env.PUBLIC_URL ?? "http://localhost:3000",
   wsPort: Number(process.env.WS_PORT ?? 3101),
