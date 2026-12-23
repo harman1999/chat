@@ -1,7 +1,15 @@
 # Pending tasks — what Helix lacks
 
-Started 2026-11-12, last updated 2026-12-22 (evening). Not every item was re-checked against
+Started 2026-11-12, last updated 2026-12-23. Not every item was re-checked against
 the code, so confirm before starting one. `[x]` = done, `[ ]` = still to do.
+
+## 0000. 2026-12-23
+
+- [x] **Malware scanner outage, fixed.** Five installs run at the same time on this 3.9 GB host made the kernel kill `clamd` at 07:10 UTC; uploads were refused (the safe way to fail) until the `helix-clamav` container was restarted that morning. Checked after: clean file passes, EICAR is refused; the web processes were never affected. **Never run more than one install, build or browser-test run at a time on this host, and keep an eye on free memory (the scanner alone uses about 1 GB; the script in this note waited for 1.3 GB free).**
+- [x] **Five new Dependabot updates tested, one at a time, in scratch copies** (clean install, type check, lint, 516 unit tests, 74 browser tests): `dotenv` 18.0.10, `jose` 6.3.1 and `@radix-ui/react-tooltip` 1.5.1 were fully clean; `@types/node` 24.19.5 and `@radix-ui/react-popover` 1.4.1 each had one flaky browser test in the full run and passed it 3 of 3 on rerun (`scheduled-edit`, `messaging`). All five are safe to merge once their GitHub checks are green.
+- [ ] **Merge those five Dependabot pull requests**, one at a time, each once its checks are green (comment `@dependabot rebase` on the others if they fall behind).
+- [ ] **Flaky browser tests:** `scheduled-edit` has failed in full runs on three separate branches and `messaging` once, each passing on its own. Find the timing race and tighten them, so a green CI does not depend on luck.
+- [ ] **File storage is still broken** (see the urgent item below): the storage check still fails with `404 NoSuchBucket` on 2026-12-23, and `.env` was last changed 2026-12-22 07:35.
 
 ## 000. Done 2026-12-22
 
