@@ -9,6 +9,11 @@ const inBrowser = (page: Page, minutes: number) =>
     return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   }, minutes);
 
+// A notification, looked for inside the notifications area only: plain text such as "Saved" or "Scheduled" is also the
+// label of buttons elsewhere on the screen, and a text match that finds both fails as ambiguous, depending on timing.
+const toast = (page: Page, text: string) =>
+  page.getByRole("region", { name: /^Notifications/ }).getByText(text, { exact: true });
+
 const stored = async (page: Page) =>
   ((await (await page.request.get("/api/v1/scheduled")).json()) as { items: { id: string; body: string; sendAt: string }[] }).items;
 
@@ -22,7 +27,7 @@ test("a scheduled message can be edited in the list: new text and a new time are
   await page.getByRole("button", { name: "Send later" }).click();
   await page.getByLabel("Pick a date and time").fill(await inBrowser(page, 120));
   await page.getByRole("button", { name: "Set", exact: true }).click();
-  await expect(page.getByText("Scheduled", { exact: true })).toBeVisible();
+  await expect(toast(page, "Scheduled")).toBeVisible();
 
   await page.getByRole("button", { name: "Send later" }).click();
   await page.getByRole("button", { name: /Scheduled and reminders/ }).click();
@@ -35,7 +40,7 @@ test("a scheduled message can be edited in the list: new text and a new time are
   const newTime = await inBrowser(page, 300);
   await dialog.getByLabel("Send at").fill(newTime);
   await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(toast(page, "Saved")).toBeVisible();
   await expect(dialog.getByText(second)).toBeVisible();
   await expect(dialog.getByText(first)).toHaveCount(0);
 
@@ -67,7 +72,7 @@ test("a file attached in the message box goes with a scheduled message, shows in
   await page.getByRole("button", { name: "Send later" }).click();
   await page.getByLabel("Pick a date and time").fill(await inBrowser(page, 180));
   await page.getByRole("button", { name: "Set", exact: true }).click();
-  await expect(page.getByText("Scheduled", { exact: true })).toBeVisible();
+  await expect(toast(page, "Scheduled")).toBeVisible();
   await expect(composer(page)).toHaveValue("");
 
   const [saved] = await stored(page);
@@ -86,7 +91,7 @@ test("a file attached in the message box goes with a scheduled message, shows in
   await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled(); // nothing left to send
   await dialog.getByLabel("Message text").fill("just words now");
   await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(toast(page, "Saved")).toBeVisible();
   const after = (await (await page.request.get("/api/v1/scheduled")).json()) as { items: { body: string; attachments: unknown[] }[] };
   expect(after.items[0]).toMatchObject({ body: "just words now", attachments: [] });
 });
