@@ -53,6 +53,9 @@ test.describe("messages", () => {
     const person = await makePerson();
     const { page } = await newPerson(browser);
     await signInUi(page, person.email, person.password);
+    // Count only once the message list has loaded: before that it shows a skeleton, so a count would read 0 and then
+    // jump when the history arrives.
+    await expect(page.getByRole("log")).toBeVisible();
     const before = await page.locator("article[data-message-id]").count();
     await composer(page).fill("first line");
     await composer(page).press("Shift+Enter");
