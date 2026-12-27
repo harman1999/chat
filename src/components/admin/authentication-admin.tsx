@@ -4,7 +4,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { SettingRow, SettingSection } from "@/components/settings";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -20,39 +19,15 @@ import { SsoSettings } from "./sso-settings";
 /** Mirrors the server, which refuses shorter passwords whoever sets them. */
 const MIN_PASSWORD_LENGTH = 12;
 
-/** One-click values, in minutes; any whole number of minutes can be typed. */
-const SESSION_PRESETS = [
-  { minutes: 24 * 60, label: "24 hours" },
-  { minutes: 7 * 24 * 60, label: "7 days" },
-  { minutes: 30 * 24 * 60, label: "30 days" },
-] as const;
-
-const IDLE_PRESETS = [
-  { minutes: 15, label: "15 min" },
-  { minutes: 60, label: "1 hour" },
-  { minutes: 8 * 60, label: "8 hours" },
-  { minutes: 24 * 60, label: "24 hours" },
-] as const;
-
 /** The most either limit can be: one year. */
 const MAX_MINUTES = 525_600;
 
-/** 90 as "1 hour 30 min", for the line under the field. */
-function spoken(minutes: number): string {
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  const mins = minutes % 60;
-  const parts = [days ? `${days} ${days === 1 ? "day" : "days"}` : "", hours ? `${hours} ${hours === 1 ? "hour" : "hours"}` : "", mins ? `${mins} min` : ""].filter(Boolean);
-  return parts.join(" ") || "0 min";
-}
-
-/** A number of minutes typed in, saved on Enter or when you click away, with a few one-click values. */
-function MinutesField({ id, label, saved, min, presets, disabled, onSave }: {
+/** A number of minutes typed in, saved on Enter or when you click away. */
+function MinutesField({ id, label, saved, min, disabled, onSave }: {
   id: string;
   label: string;
   saved: number;
   min: number;
-  presets: readonly { minutes: number; label: string }[];
   disabled: boolean;
   onSave: (minutes: number) => Promise<void> | void;
 }) {
@@ -88,23 +63,6 @@ function MinutesField({ id, label, saved, min, presets, disabled, onSave }: {
           }}
         />
         <span className="text-sm text-fg-muted">minutes</span>
-      </div>
-      <p className="mt-1 text-xs text-fg-muted">{draft === null ? spoken(saved) : "Press Enter or click away to save"}</p>
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {presets.map((preset) => (
-          <Button
-            key={preset.minutes}
-            type="button"
-            size="sm"
-            variant={preset.minutes === saved ? "secondary" : "subtle"}
-            onClick={() => {
-              setDraft(null);
-              if (preset.minutes !== saved) void onSave(preset.minutes);
-            }}
-          >
-            {preset.label}
-          </Button>
-        ))}
       </div>
     </div>
   );
@@ -280,7 +238,7 @@ export function AuthenticationAdmin() {
               isPending ? (
                 <Skeleton className="h-8 w-64 rounded-md" />
               ) : (
-                <MinutesField id="session-length" label="Session length" saved={current ?? 720 * 60} min={5} presets={SESSION_PRESETS} disabled={isSaving} onSave={change} />
+                <MinutesField id="session-length" label="Session length" saved={current ?? 720 * 60} min={5} disabled={isSaving} onSave={change} />
               )
             }
           />
@@ -291,7 +249,7 @@ export function AuthenticationAdmin() {
               isPending ? (
                 <Skeleton className="h-8 w-64 rounded-md" />
               ) : (
-                <MinutesField id="session-idle" label="Sign out when inactive" saved={idle ?? 24 * 60} min={1} presets={IDLE_PRESETS} disabled={isSaving} onSave={changeIdle} />
+                <MinutesField id="session-idle" label="Sign out when inactive" saved={idle ?? 24 * 60} min={1} disabled={isSaving} onSave={changeIdle} />
               )
             }
           />

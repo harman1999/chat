@@ -4,7 +4,7 @@ import { newPerson, OWNER, cleanUp, signInUi } from "./helpers";
 cleanUp();
 
 // "Sign out when inactive" on the Authentication screen is a real setting, set in minutes: 1440 (24 hours) to begin with;
-// any whole number can be typed, a preset button fills one in, and it survives a reload.
+// any whole number can be typed, and it survives a reload.
 test("an administrator can choose, in minutes, when inactive people are signed out", async ({ browser }) => {
   const { page } = await newPerson(browser);
   await signInUi(page, OWNER.email, OWNER.password);
@@ -27,7 +27,9 @@ test("an administrator can choose, in minutes, when inactive people are signed o
   } finally {
     // The test stack is shared by the other files: put it back.
     await page.goto("/admin/authentication");
-    await page.getByRole("button", { name: "24 hours" }).last().click();
-    await expect(page.getByRole("spinbutton", { name: "Sign out when inactive, in minutes" })).toHaveValue("1440");
+    const back = page.getByRole("spinbutton", { name: "Sign out when inactive, in minutes" });
+    await back.fill("1440");
+    await back.press("Enter");
+    await expect(back).toHaveValue("1440");
   }
 });
