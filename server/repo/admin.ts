@@ -464,10 +464,12 @@ export const adminRepo = {
     return row?.settings ?? {};
   },
 
-  async updateSettings(workspaceId: string, patch: Record<string, unknown>): Promise<void> {
-    await query(`UPDATE workspaces SET settings = settings || $2::jsonb WHERE id = $1`, [
+  /** Merges `patch` into the settings; `remove` names older keys that the patch replaces. */
+  async updateSettings(workspaceId: string, patch: Record<string, unknown>, remove: string[] = []): Promise<void> {
+    await query(`UPDATE workspaces SET settings = (settings || $2::jsonb) - $3::text[] WHERE id = $1`, [
       workspaceId,
       JSON.stringify(patch),
+      remove,
     ]);
   },
 };

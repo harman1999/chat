@@ -26,5 +26,6 @@ export default async function LoginPage({
   // signing out of one to sign in to another. Otherwise sign-in works it out
   // from the email.
   const named = workspace ? await workspacesRepo.bySlug(workspace) : null;
-  return <LoginForm next={destination} workspace={named ?? undefined} ssoError={ssoError} />;
+  const description = await workspacesRepo.signInDescription(named?.slug);
+  return <LoginForm next={destination} workspace={named ?? undefined} description={description} ssoError={ssoError} />;
 }

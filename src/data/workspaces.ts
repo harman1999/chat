@@ -12,6 +12,7 @@ export const workspaces: Workspace[] = [
     memberCount: 428,
     unreadCount: 12,
     mentionCount: 3,
+    maxMessageLength: 12000,
   },
   {
     id: "ws_atlas",
@@ -24,6 +25,7 @@ export const workspaces: Workspace[] = [
     memberCount: 64,
     unreadCount: 4,
     mentionCount: 0,
+    maxMessageLength: 12000,
   },
   {
     id: "ws_helix_labs",
@@ -36,6 +38,7 @@ export const workspaces: Workspace[] = [
     memberCount: 9,
     unreadCount: 0,
     mentionCount: 1,
+    maxMessageLength: 12000,
   },
 ];
 

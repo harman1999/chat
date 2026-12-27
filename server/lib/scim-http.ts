@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { LimitError } from "./limits";
 import { env } from "../env";
 import { scimRepo } from "../repo/scim";
 import { BusyError } from "./busy";
@@ -67,6 +68,7 @@ export function scimRoute<A extends unknown[]>(fn: (scim: ScimContext, request: 
         const headers: Record<string, string> = error.status === 401 ? { "WWW-Authenticate": 'Bearer realm="scim"' } : {};
         return scimErrorResponse(error.status, error.message, error.scimType, headers);
       }
+      if (error instanceof LimitError) return scimErrorResponse(error.status, error.message);
       if (error instanceof BusyError) return scimErrorResponse(503, "The server is busy. Retry shortly.", undefined, { "Retry-After": "2" });
       console.error("[scim]", error);
       return scimErrorResponse(500, "Something went wrong");

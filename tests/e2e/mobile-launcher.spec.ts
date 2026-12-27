@@ -59,6 +59,39 @@ test.describe("multi-server phone app launcher", () => {
     expect(opened).toContain("chat.acme.example.test");
   });
 
+  test("shows the logo while it connects, and never flashes the server list or the Add form", async ({ page }) => {
+    await standIns(page);
+    // The list must not be visible at any moment before the server opens, so watch for it from the first paint. Reports go straight to
+    // the test (the page itself is replaced when the server opens, and takes its own notes with it).
+    const seen: string[] = [];
+    await page.exposeFunction("reportVisible", (what: string) => { seen.push(what); });
+    await page.addInitScript(() => {
+      const look = () => {
+        const picker = document.getElementById("picker");
+        if (picker && !picker.hidden) (window as unknown as { reportVisible(what: string): void }).reportVisible("picker");
+      };
+      new MutationObserver(look).observe(document, { subtree: true, attributes: true, childList: true });
+    });
+    await page.goto(origin + "/", { waitUntil: "commit" });
+    await expect(page.locator("#who")).toHaveText("chat.acme.example.test");
+    expect(seen).toEqual([]);
+  });
+
+  test("a server that does not answer shows the list with a message, and tapping it tries again", async ({ page }) => {
+    let up = false;
+    await page.route(/^https:\/\/chat\.[a-z]+\.example\.test\//, (route) => {
+      if (!up) return route.abort("connectionrefused");
+      return route.fulfill({ contentType: "text/html", body: `<h1 id="who">up</h1>` });
+    });
+    await page.goto(origin + "/");
+    await expect(page.locator("#notice")).toContainText("Could not reach chat.acme.example.test");
+    await expect(page.locator("#picker")).toBeVisible();
+    await expect(page.locator("#splash")).toBeHidden();
+    up = true;
+    await page.locator("#servers .server").first().click();
+    await expect(page.locator("#who")).toHaveText("up");
+  });
+
   test("lists the servers, adds one (without typing https://), opens it, and opens it again next time", async ({ page }) => {
     const opened = await standIns(page);
     await page.goto(origin + "/?choose=1");

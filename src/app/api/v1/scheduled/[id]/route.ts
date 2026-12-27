@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maxMessageLength, messageTooLong } from "@server/lib/limits";
 import { handler, json, noContent, parseBody, problem } from "@server/lib/http";
 import { requireSession } from "@server/lib/session";
 import { MAX_FILES_PER_SCHEDULED, scheduledRepo, sendAtProblem } from "@server/repo/scheduled";
@@ -26,9 +27,11 @@ const changeSchema = z
  * It is checked again, as always, when the time comes.
  */
 export const PATCH = handler(async (request: Request, ctx: { params: Promise<{ id: string }> }) => {
-  const { user } = await requireSession();
+  const { user, workspaceId } = await requireSession();
   const { id } = await ctx.params;
   const change = await parseBody(request, changeSchema);
+  const tooLong = change.body === undefined ? null : messageTooLong(change.body, await maxMessageLength(workspaceId));
+  if (tooLong) return problem(400, "message_too_long", tooLong);
   const sendAt = change.sendAt ? new Date(change.sendAt) : undefined;
   const wrong = sendAt ? sendAtProblem(sendAt) : null;
   if (wrong) return problem(422, "invalid_time", wrong);

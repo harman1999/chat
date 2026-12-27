@@ -23,14 +23,32 @@ let state = load();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* not remembered */ } };
 const open = (origin) => { state.last = origin; save(); location.assign(origin); };
 
+const el = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 // Normally the app just opens the server used last (or its only one); "Switch server" in the app comes here with ?choose=1.
-if (!params.has("choose")) {
+// The list stays hidden behind a logo screen until it is clear there is a choice to make: no server to open, "Switch server", or a
+// server that does not answer.
+const reveal = (message) => {
+  if (message) { el("notice").textContent = message; el("notice").hidden = false; }
+  el("splash").hidden = true;
+  el("picker").hidden = false;
+};
+// Does the server answer at all? (Any answer will do; the page itself is not read.) A phone with no signal, or a server that is
+// down, is told apart from "open it" here, so the person is offered the list instead of the system's error page.
+async function reachable(origin) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try { await fetch(origin, { method: "HEAD", mode: "no-cors", cache: "no-store", signal: controller.signal }); return true; }
+  catch { return false; }
+  finally { clearTimeout(timer); }
+}
+async function autoOpen() {
   const target = state.last ?? (state.servers.length === 1 ? state.servers[0] : null);
-  if (target) { state.last = target; save(); location.replace(target); }
+  if (!target) return reveal();
+  if (await reachable(target)) { state.last = target; save(); location.replace(target); return; }
+  reveal(`Could not reach ${serverLabel(target)}. Check your connection, then tap it to try again, or choose another server.`);
 }
 
-const el = (id) => document.getElementById(id);
 function render() {
   const list = el("servers");
   list.textContent = "";
@@ -79,3 +97,4 @@ el("form").addEventListener("submit", (event) => {
 });
 
 render();
+if (params.has("choose")) reveal(); else autoOpen();

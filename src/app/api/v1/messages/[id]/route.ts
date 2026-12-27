@@ -1,4 +1,5 @@
 import { handler, json, noContent, parseBody, problem } from "@server/lib/http";
+import { maxMessageLength, messageTooLong } from "@server/lib/limits";
 import { checkTextForChannel, dlpBlockedMessage, recordFlag } from "@server/lib/dlp";
 import { requireMessageAccess, requireMessageWrite } from "@server/lib/access";
 import { publish } from "@server/lib/events";
@@ -22,6 +23,8 @@ export const PATCH = handler(async (request: Request, ctx: { params: Promise<{ i
   const { id } = await ctx.params;
   const { body: text } = await parseBody(request, messageEditSchema);
   if (!(await mayDo(user, "p_msg_edit_own"))) return problem(403, "forbidden", "Your role does not allow editing messages");
+  const tooLong = messageTooLong(text, await maxMessageLength(workspaceId));
+  if (tooLong) return problem(400, "message_too_long", tooLong);
   // Someone removed from a channel can no longer change what they wrote there (the edit is announced to its members).
   await requireMessageWrite(id, user.id);
 

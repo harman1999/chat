@@ -156,6 +156,11 @@ export function SystemAdmin() {
 
   const domainList = domains ?? data.signupDomains;
   const nameIsBlank = String(value("workspaceName", data.workspaceName)).trim() === "";
+  const description = String(value("customDescriptionText", data.customDescriptionText ?? ""));
+  const teamLimit = Number(value("maxUsersPerTeam", data.maxUsersPerTeam ?? 1000));
+  const messageLimit = Number(value("maxMessageLength", data.maxMessageLength ?? 12000));
+  const teamLimitBad = !Number.isInteger(teamLimit) || teamLimit < 1 || teamLimit > 100_000;
+  const messageLimitBad = !Number.isInteger(messageLimit) || messageLimit < 50 || messageLimit > 12_000;
 
   /**
    * Setting a retention deletes old messages for good, within the hour. So
@@ -232,7 +237,7 @@ export function SystemAdmin() {
         <Button
           variant="primary"
           size="sm"
-          disabled={!isDirty || isSaving || nameIsBlank}
+          disabled={!isDirty || isSaving || nameIsBlank || description.length > 500 || teamLimitBad || messageLimitBad}
           onClick={() => void reviewAndSave()}
         >
           {isSaving && <Loader2 className="animate-spin" />}
@@ -268,6 +273,21 @@ export function SystemAdmin() {
             />
           </SettingRow>
           <SettingRow
+            label="Description"
+            description="A short line shown under the name on the sign-in page, where anyone who opens it can read it. Plain text, up to 500 characters."
+            htmlFor="sys-description"
+          >
+            <textarea
+              id="sys-description"
+              value={description}
+              onChange={(event) => set("customDescriptionText", event.target.value)}
+              maxLength={500}
+              rows={3}
+              className="block w-full max-w-md resize-y rounded-md border border-border bg-transparent px-3 py-2 text-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            />
+            <p className="mt-1 text-2xs text-fg-subtle tabular-nums">{description.length} / 500</p>
+          </SettingRow>
+          <SettingRow
             label="Default channels"
             description="New members join these automatically."
             control={
@@ -280,6 +300,45 @@ export function SystemAdmin() {
               </div>
             }
           />
+        </SettingSection>
+
+        <SettingSection title="Limits" description="How big things can get. They apply to everyone, and only owners and admins can change them.">
+          <SettingRow
+            label="Most people in a team"
+            description="Adding someone to a team that is full is refused. Teams already over the limit keep their people; no one is removed."
+            htmlFor="sys-team-limit"
+          >
+            <Input
+              id="sys-team-limit"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={100000}
+              value={Number.isNaN(teamLimit) ? "" : teamLimit}
+              onChange={(event) => set("maxUsersPerTeam", event.target.value === "" ? Number.NaN : Number(event.target.value))}
+              aria-invalid={teamLimitBad}
+              className="max-w-[10rem]"
+            />
+            {teamLimitBad && <p className="mt-1 text-2xs text-danger">Use a whole number from 1 to 100,000.</p>}
+          </SettingRow>
+          <SettingRow
+            label="Longest message"
+            description="In characters. A longer message is not sent: the composer shows a count as it gets close. Messages already written are not changed."
+            htmlFor="sys-message-limit"
+          >
+            <Input
+              id="sys-message-limit"
+              type="number"
+              inputMode="numeric"
+              min={50}
+              max={12000}
+              value={Number.isNaN(messageLimit) ? "" : messageLimit}
+              onChange={(event) => set("maxMessageLength", event.target.value === "" ? Number.NaN : Number(event.target.value))}
+              aria-invalid={messageLimitBad}
+              className="max-w-[10rem]"
+            />
+            {messageLimitBad && <p className="mt-1 text-2xs text-danger">Use a whole number from 50 to 12,000.</p>}
+          </SettingRow>
         </SettingSection>
 
         <SettingSection title="Membership" description="Who may join, and how.">

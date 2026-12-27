@@ -315,7 +315,9 @@ describe("files on a scheduled message", () => {
     expect(await file(mine)).toMatchObject({ scheduled_message_id: null }); // the good one in each list was not kept either
     expect(await file(theirs)).toMatchObject({ scheduled_message_id: null });
     expect((await schedule(a, channelId, "", inAMinute(3600))).status).toBe(400); // nothing to send
-    const eleven = await Promise.all(Array.from({ length: 11 }, (_, n) => upload(a, `f${n}.txt`)));
+    // One after another, as the app sends them: a person may have only a few uploads running at once.
+    const eleven: string[] = [];
+    for (let n = 0; n < 11; n++) eleven.push(await upload(a, `f${n}.txt`));
     expect((await schedule(a, channelId, "too many", inAMinute(3600), { attachmentIds: eleven })).status).toBe(400);
   });
 

@@ -40,7 +40,11 @@ export function defaultSettings(slug: string, generalChannelId: string | null): 
     messageRetentionDays: null,
     fileRetentionDays: null,
     maxUploadMb: 50,
-    sessionTimeoutHours: 720,
+    sessionTimeoutMinutes: 720 * 60,
+    sessionIdleMinutes: 24 * 60,
+    customDescriptionText: "",
+    maxUsersPerTeam: 1000,
+    maxMessageLength: 12000,
     twoFactorRequired: false,
     passkeysRequired: false,
     blockExecutableUploads: true,
@@ -171,6 +175,21 @@ export const workspacesRepo = {
       name,
       initialsOf(name),
     ]);
+  },
+
+  /**
+   * The description an owner wrote for the sign-in page (Admin → System): of the workspace the link names, or else of the only
+   * workspace there is. With several and none named, nobody is singled out. It is shown to anyone who opens the page, so it is
+   * only ever the text the owner chose to put there.
+   */
+  async signInDescription(slug?: string): Promise<string> {
+    const rows = await query<{ text: string | null }>(
+      slug
+        ? `SELECT settings->>'customDescriptionText' AS text FROM workspaces WHERE slug = $1 AND archived_at IS NULL`
+        : `SELECT settings->>'customDescriptionText' AS text FROM workspaces WHERE archived_at IS NULL LIMIT 2`,
+      slug ? [slug] : [],
+    );
+    return rows.length === 1 ? (rows[0].text ?? "").trim().slice(0, 500) : "";
   },
 
   /** For the sign-in page, which may be told which workspace to sign in to. */

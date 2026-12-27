@@ -9,6 +9,7 @@ import { query, queryOne } from "@server/db/client";
 import { requireSession } from "@server/lib/session";
 import { storage } from "@server/lib/storage";
 import { MAX_UPLOAD_BYTES } from "@/lib/upload-limit";
+import { acquireUpload } from "@server/lib/in-flight";
 
 interface AttachmentRow {
   storage_key: string;
@@ -45,45 +46,62 @@ export const PUT = handler(async (request: Request, ctx: { params: Promise<{ id:
   // One upload per reservation: a second PUT would replace a file others may already be reading.
   if (await storage.exists(attachment.storage_key)) return problem(409, "already_uploaded", "This file was already uploaded");
 
-  // The size cap at ticket time applies to a client-*declared* size, so the
-  // bytes actually sent are counted as they arrive (a chunked body declares no
-  // length), then reconciled against the reservation.
-  const data = await readBytes(request, Math.min(MAX_UPLOAD_BYTES, Number(attachment.size_bytes)));
-  if (!data) return problem(413, "size_mismatch", "Upload is larger than the reserved size");
-  if (data.byteLength > Number(attachment.size_bytes)) {
-    return problem(413, "size_mismatch", "Upload is larger than the reserved size");
+  // A place among the uploads in flight: each one is held whole in memory, so how many run at once is capped (per person, and in
+  // total by size). Checked before a byte is read, so a refused upload costs nothing.
+  const place = await acquireUpload(user.id, Number(attachment.size_bytes));
+  if ("refused" in place) {
+    return problem(
+      429,
+      "too_many_uploads",
+      place.refused === "user_cap"
+        ? "You already have several uploads running. Wait for them to finish, then try again."
+        : "The server is busy receiving other uploads. Please try again in a few seconds.",
+      { "Retry-After": "5" },
+    );
   }
-
-  // What the bytes are, not what the name says.
-  if (looksExecutable(data) && (await blocksExecutables(workspaceId))) {
-    increment("upload.blocked_type", "bytes");
-    await query(`DELETE FROM attachments WHERE id = $1`, [id]);
-    return problem(422, "blocked_file_type", BLOCKED_TYPE_MESSAGE);
-  }
-
-  // Scanned before it is stored, so an infected file never lands on disk or reaches anyone.
-  const verdict = await checkUpload(data);
-  if (!verdict.allow) {
-    if (verdict.reason === "infected") {
-      await query(`DELETE FROM attachments WHERE id = $1`, [id]);
-      await audit({ actorId: user.id, action: "upload.malware_blocked", category: "system", severity: "critical", target: `${attachment.name} (${verdict.signature})`, request });
-      return problem(422, "malware_detected", "This file was blocked because it appears to contain malware.");
+  try {
+    // The size cap at ticket time applies to a client-*declared* size, so the
+    // bytes actually sent are counted as they arrive (a chunked body declares no
+    // length), then reconciled against the reservation.
+    const data = await readBytes(request, Math.min(MAX_UPLOAD_BYTES, Number(attachment.size_bytes)));
+    if (!data) return problem(413, "size_mismatch", "Upload is larger than the reserved size");
+    if (data.byteLength > Number(attachment.size_bytes)) {
+      return problem(413, "size_mismatch", "Upload is larger than the reserved size");
     }
-    // The scanner could not give an answer: the reservation stays, so the same upload can be retried.
-    return problem(503, "scan_unavailable", "The file could not be checked for malware just now. Please try again in a minute.", { "Retry-After": "30" });
-  }
 
-  await storage.put(attachment.storage_key, data);
-  // Record what actually landed, so storage totals reflect bytes on disk.
-  // and whether it was actually scanned (not with the scanner off, or failing open), so a later rescan knows.
-  await query(
-    `UPDATE attachments SET size_bytes = $2,
-            scan_status = CASE WHEN $3::boolean THEN 'clean' END,
-            scanned_at  = CASE WHEN $3::boolean THEN now() END
-     WHERE id = $1`,
-    [id, data.byteLength, verdict.scanned],
-  );
-  return noContent();
+    // What the bytes are, not what the name says.
+    if (looksExecutable(data) && (await blocksExecutables(workspaceId))) {
+      increment("upload.blocked_type", "bytes");
+      await query(`DELETE FROM attachments WHERE id = $1`, [id]);
+      return problem(422, "blocked_file_type", BLOCKED_TYPE_MESSAGE);
+    }
+
+    // Scanned before it is stored, so an infected file never lands on disk or reaches anyone.
+    const verdict = await checkUpload(data);
+    if (!verdict.allow) {
+      if (verdict.reason === "infected") {
+        await query(`DELETE FROM attachments WHERE id = $1`, [id]);
+        await audit({ actorId: user.id, action: "upload.malware_blocked", category: "system", severity: "critical", target: `${attachment.name} (${verdict.signature})`, request });
+        return problem(422, "malware_detected", "This file was blocked because it appears to contain malware.");
+      }
+      // The scanner could not give an answer: the reservation stays, so the same upload can be retried.
+      return problem(503, "scan_unavailable", "The file could not be checked for malware just now. Please try again in a minute.", { "Retry-After": "30" });
+    }
+
+    await storage.put(attachment.storage_key, data);
+    // Record what actually landed, so storage totals reflect bytes on disk.
+    // and whether it was actually scanned (not with the scanner off, or failing open), so a later rescan knows.
+    await query(
+      `UPDATE attachments SET size_bytes = $2,
+              scan_status = CASE WHEN $3::boolean THEN 'clean' END,
+              scanned_at  = CASE WHEN $3::boolean THEN now() END
+       WHERE id = $1`,
+      [id, data.byteLength, verdict.scanned],
+    );
+    return noContent();
+  } finally {
+    await place.lease.release();
+  }
 }, { rateLimit: UPLOAD_RULE });
 
 /** PNG, JPEG, WebP or GIF by their opening bytes — never by what the uploader said. */

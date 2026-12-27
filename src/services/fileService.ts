@@ -50,12 +50,20 @@ export const fileService = {
       };
     }
 
-    const response = await fetch(ticket.uploadUrl, {
-      method: "PUT",
-      body: file,
-      credentials: "include",
-      headers: { "Content-Type": file.type || "application/octet-stream" },
-    });
+    // The server caps how many uploads run at once; when it is full it says 429 with how long to wait. Wait and try again,
+    // for a minute or so, rather than failing a file that only needed another upload to finish first.
+    let response: Response;
+    for (let attempt = 0; ; attempt++) {
+      response = await fetch(ticket.uploadUrl, {
+        method: "PUT",
+        body: file,
+        credentials: "include",
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+      });
+      if (response.status !== 429 || attempt >= 8) break;
+      const wait = Number(response.headers.get("Retry-After"));
+      await new Promise((resolve) => setTimeout(resolve, (Number.isFinite(wait) && wait > 0 ? Math.min(wait, 15) : 5) * 1000));
+    }
     if (!response.ok) throw new Error(`Upload failed with ${response.status}`);
 
     const url = `/api/v1/files/${ticket.attachmentId}/content`;

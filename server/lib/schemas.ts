@@ -268,7 +268,19 @@ export const systemSettingsSchema = z
       .nullable(),
     fileRetentionDays: z.number().int().min(0).max(36_500).nullable(),
     maxUploadMb: z.number().int().min(1).max(MAX_UPLOAD_MB),
+    /** How long a sign-in lasts, in minutes (5 minutes to a year). */
+    sessionTimeoutMinutes: z.number().int().min(5).max(525_600),
+    /** Signed out after this many minutes without doing anything (1 minute to a year). */
+    sessionIdleMinutes: z.number().int().min(1).max(525_600),
+    /** The same two in whole hours: what older clients send. Stored as minutes. */
     sessionTimeoutHours: z.number().int().min(1).max(8_760),
+    sessionIdleHours: z.number().int().min(1).max(8_760),
+    /** Shown on the sign-in page, to anyone who opens it. */
+    customDescriptionText: z.string().trim().max(500),
+    /** The most people one team can hold. */
+    maxUsersPerTeam: z.number().int().min(1).max(100_000),
+    /** The longest a message can be, in characters. */
+    maxMessageLength: z.number().int().min(50).max(12_000),
     twoFactorRequired: z.boolean(),
     passkeysRequired: z.boolean(),
     blockExecutableUploads: z.boolean(),

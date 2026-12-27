@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maxMessageLength, messageTooLong } from "@server/lib/limits";
 import { handler, json, parseBody, problem } from "@server/lib/http";
 import { ForbiddenError, requireSession } from "@server/lib/session";
 import { channelsRepo } from "@server/repo/channels";
@@ -23,6 +24,8 @@ export const POST = handler(async (request: Request, ctx: { params: Promise<{ id
   if (await channelsRepo.isArchived(id)) return problem(403, "channel_archived", "This channel is archived. Unarchive it to post.");
 
   const body = await parseBody(request, schema);
+  const tooLong = messageTooLong(body.body, await maxMessageLength(workspaceId));
+  if (tooLong) return problem(400, "message_too_long", tooLong);
   const sendAt = new Date(body.sendAt);
   const wrong = sendAtProblem(sendAt);
   if (wrong) return problem(422, "invalid_time", wrong);
