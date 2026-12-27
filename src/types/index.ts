@@ -491,6 +491,8 @@ export interface SystemSettings {
   fileRetentionDays: number | null;
   maxUploadMb: number;
   sessionTimeoutHours: number;
+  /** Signed out after this many hours without doing anything. */
+  sessionIdleHours: number;
   /** Everyone must sign in with a code from an authenticator app. */
   twoFactorRequired: boolean;
   /** Everyone must have a passkey (which also counts as two-factor). */

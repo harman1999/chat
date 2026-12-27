@@ -24,6 +24,13 @@ const SESSION_CHOICES = [
   { value: 720, label: "30 days" },
 ] as const;
 
+const IDLE_CHOICES = [
+  { value: 1, label: "1 hour" },
+  { value: 8, label: "8 hours" },
+  { value: 24, label: "24 hours" },
+  { value: 168, label: "7 days" },
+] as const;
+
 /**
  * Sign-in policy: only what the application really does.
  *
@@ -45,6 +52,11 @@ export function AuthenticationAdmin() {
   const options = SESSION_CHOICES.some((choice) => choice.value === current) || !current
     ? [...SESSION_CHOICES]
     : [...SESSION_CHOICES, { value: current, label: `${current} hours` }].sort((a, b) => a.value - b.value);
+
+  const idle = data?.sessionIdleHours;
+  const idleOptions = IDLE_CHOICES.some((choice) => choice.value === idle) || !idle
+    ? [...IDLE_CHOICES]
+    : [...IDLE_CHOICES, { value: idle, label: `${idle} hours` }].sort((a, b) => a.value - b.value);
 
   const usersQuery = useQuery({ queryKey: ["admin-users"], queryFn: () => adminService.listUsers() });
   const people = (usersQuery.data ?? []).filter((user) => user.status === "active" && !user.isBot);
@@ -81,6 +93,21 @@ export function AuthenticationAdmin() {
       toast.error("Could not change the two-factor requirement", {
         description: isApiError(error) ? error.message : undefined,
       });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const changeIdle = async (hours: number) => {
+    setIsSaving(true);
+    try {
+      await adminService.updateSettings({ sessionIdleHours: hours });
+      await queryClient.invalidateQueries({ queryKey: ["admin-settings"] });
+      toast.success("Automatic sign-out saved", {
+        description: "Applies to everyone, including people signed in now: anyone away for longer than this is signed out on their next request.",
+      });
+    } catch (error) {
+      toast.error("Could not save the automatic sign-out", { description: isApiError(error) ? error.message : undefined });
     } finally {
       setIsSaving(false);
     }
@@ -174,7 +201,7 @@ export function AuthenticationAdmin() {
           />
         </SettingSection>
 
-        <SettingSection title="Sessions" description="How long a sign-in lasts.">
+        <SettingSection title="Sessions" description="How long a sign-in lasts, and when inactivity ends it.">
           <SettingRow
             label="Session length"
             description="After this long, the person has to sign in again. It applies to sign-ins from now on; sessions already open keep their current expiry."
@@ -188,6 +215,24 @@ export function AuthenticationAdmin() {
                     value={String(current ?? 720)}
                     onChange={(value) => void change(Number(value))}
                     options={options.map((option) => ({ value: String(option.value), label: option.label }))}
+                  />
+                </div>
+              )
+            }
+          />
+          <SettingRow
+            label="Sign out when inactive"
+            description="Someone who has done nothing for this long is signed out, on every device, and has to sign in again. It applies to everyone in the workspace, including people signed in now. Only owners and admins can change it."
+            control={
+              isPending ? (
+                <Skeleton className="h-8 w-64 rounded-md" />
+              ) : (
+                <div className={isSaving ? "pointer-events-none opacity-60" : undefined}>
+                  <SegmentedControl
+                    ariaLabel="Sign out when inactive"
+                    value={String(idle ?? 24)}
+                    onChange={(value) => void changeIdle(Number(value))}
+                    options={idleOptions.map((option) => ({ value: String(option.value), label: option.label }))}
                   />
                 </div>
               )

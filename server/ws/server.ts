@@ -24,6 +24,7 @@ import { startWorkflowJoinsJob } from "../jobs/workflow-joins";
 import { startWorkflowScheduleJob } from "../jobs/workflow-schedule";
 import { assertProductionConfig } from "../lib/production-check";
 import { sessionIdFor } from "../lib/session-token";
+import { sessionIdleOk } from "../lib/session-idle";
 import { createSubscriber, presenceKey, redis, REALTIME_CHANNEL, sessionKey } from "../lib/redis";
 
 interface Client {
@@ -109,7 +110,11 @@ async function authenticate(cookieHeader: string | undefined) {
   if (!raw || raw.length > 200) return null;
   const sessionId = sessionIdFor(raw);
   const userId = await sessionUser(sessionId);
-  return userId ? { userId, sessionId } : null;
+  if (!userId) return null;
+  // Someone who has been away past the workspace's limit is not let back in by a reconnecting tab (that is not them doing anything,
+  // so it does not count as activity either).
+  if (!(await sessionIdleOk(sessionId, userId))) return null;
+  return { userId, sessionId };
 }
 
 async function channelsFor(userId: string): Promise<Set<string>> {

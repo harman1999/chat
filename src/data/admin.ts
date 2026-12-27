@@ -262,6 +262,7 @@ export const systemSettings: SystemSettings = {
   fileRetentionDays: 730,
   maxUploadMb: 50,
   sessionTimeoutHours: 720,
+  sessionIdleHours: 24,
   twoFactorRequired: false,
   passkeysRequired: false,
   blockExecutableUploads: true,

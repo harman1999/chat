@@ -269,6 +269,8 @@ export const systemSettingsSchema = z
     fileRetentionDays: z.number().int().min(0).max(36_500).nullable(),
     maxUploadMb: z.number().int().min(1).max(MAX_UPLOAD_MB),
     sessionTimeoutHours: z.number().int().min(1).max(8_760),
+    /** Signed out after this many hours without doing anything. */
+    sessionIdleHours: z.number().int().min(1).max(8_760),
     twoFactorRequired: z.boolean(),
     passkeysRequired: z.boolean(),
     blockExecutableUploads: z.boolean(),

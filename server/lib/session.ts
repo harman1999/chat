@@ -7,6 +7,7 @@ import { clientIpFromHeaders } from "./client-ip";
 import { newSessionToken, sessionIdFor } from "./session-token";
 import { hashSecret } from "./secrets";
 import { destroySession, revokeAllSessions } from "./session-store";
+import { enforceIdle, idleSecondsFrom } from "./session-idle";
 import { noteSignIn } from "./security-mail";
 
 // Re-exported: callers have always imported these from here.
@@ -226,18 +227,24 @@ export async function getSession(): Promise<SessionContext | null> {
     await redis.set(sessionKey(sessionId), userId, "EX", Math.max(1, Number(row.remaining))).catch(() => undefined);
   }
 
-  const user = await queryOne<UserRow & { workspace_id: string }>(
+  const user = await queryOne<UserRow & { workspace_id: string; idle_hours: string | null; last_active_ms: string | null }>(
     // A workspace that has been put away (archived_at) lets nobody in, whatever
     // session they still hold.
     // A deactivated account lets nobody in either, whatever session cookie is still alive: every path that deactivates
     // someone also ends their sessions, and this makes that true even for a path added later that forgets to.
-    `SELECT ${USER_COLUMNS}, u.workspace_id FROM users u WHERE u.id = $1
+    `SELECT ${USER_COLUMNS}, u.workspace_id,
+            (SELECT w.settings->>'sessionIdleHours' FROM workspaces w WHERE w.id = u.workspace_id) AS idle_hours,
+            (SELECT (extract(epoch FROM s.last_active_at) * 1000)::bigint FROM sessions s WHERE s.id = $2) AS last_active_ms
+       FROM users u WHERE u.id = $1
        AND u.account_status <> 'deactivated'
        AND (u.access_expires_at IS NULL OR u.access_expires_at > now())
        AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = u.workspace_id AND w.archived_at IS NOT NULL)`,
-    [userId],
+    [userId, sessionId],
   );
   if (!user) return null;
+
+  // Away for longer than the workspace allows: signed out (the session is deleted), as if it had expired.
+  if (!(await enforceIdle(sessionId, user.last_active_ms == null ? null : Number(user.last_active_ms), idleSecondsFrom(user.idle_hours)))) return null;
 
   void inBackground(() => query(`UPDATE sessions SET last_active_at = now() WHERE id = $1`, [sessionId]));
 
