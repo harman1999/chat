@@ -19,11 +19,20 @@
   #error { color: #c0392b; font-size: 14px; min-height: 20px; margin: 8px 0; }
   .primary { width: 100%; padding: 12px; background: #2f6fed; border-color: #2f6fed; color: #fff; }
   #empty { font-size: 14px; opacity: .75; }
+  #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+  #splash[hidden] { display: none; }
+  #splash img { width: 96px; height: 96px; border-radius: 22px; }
+  #splash p { margin: 0; }
+  #notice { font-size: 14px; margin: 0 0 16px; padding: 10px 12px; border-radius: 10px; background: #c0392b22; }
   small.hint { display: block; margin-top: 14px; font-size: 12px; opacity: .6; }
 </style>
 </head>
 <body>
+  <!-- Shown first, so the list below never flashes while the app works out where to go. The script reveals it only when there is a choice to make. -->
+  <div id="splash"><img src="./logo.png" alt="Helix"><p>Connecting…</p></div>
+  <div id="picker" hidden>
   <h1>Your servers</h1>
+  <div id="notice" role="status" hidden></div>
   <p>Choose the company to open, or add another.</p>
   <div id="servers"></div>
   <div id="empty" hidden>No servers yet. Add your company's address below.</div>
@@ -34,6 +43,7 @@
     <button type="submit" class="primary">Add and open</button>
   </form>
   <small class="hint">This app can open servers on: <span id="allowed"></span></small>
+  </div>
   <script id="helix-config" type="application/json">__HELIX_CONFIG__</script>
   <script type="module" src="./launcher.mjs"></script>
 </body>

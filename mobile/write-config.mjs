@@ -24,7 +24,7 @@ if (allowedText) {
   const here = new URL(".", import.meta.url);
   const page = readFileSync(new URL("launcher.html", here), "utf8").replace("__HELIX_CONFIG__", () => JSON.stringify({ allowed: parsed.patterns, default: first }).replace(/</g, "\\u003c"));
   writeFileSync("www/index.html", page);
-  for (const [from, to] of [["launcher.mjs", "launcher.mjs"], ["allowed.mjs", "allowed.mjs"], ["../desktop/servers.mjs", "servers.mjs"], ["../desktop/policy.mjs", "policy.mjs"]]) {
+  for (const [from, to] of [["launcher.mjs", "launcher.mjs"], ["allowed.mjs", "allowed.mjs"], ["../desktop/servers.mjs", "servers.mjs"], ["../desktop/policy.mjs", "policy.mjs"], ["../public/icons/icon-192.png", "logo.png"]]) {
     copyFileSync(new URL(from, here), `www/${to}`);
   }
   writeFileSync("capacitor.config.json", JSON.stringify(multiServerConfig(parsed.patterns), null, 2) + "\n");
