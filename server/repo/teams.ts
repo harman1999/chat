@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { query, queryOne, transaction } from "../db/client";
 import { mapUser, USER_COLUMNS, type UserRow } from "./users";
 import type { Team, User } from "../../src/types";
+import { LimitError, teamLimitFrom } from "../lib/limits";
 
 interface TeamRow {
   id: string;
@@ -172,6 +173,14 @@ export const teamsRepo = {
           [teamId, userIds, workspaceId],
         )
       ).rows.map((row) => row.user_id);
+
+      // A team holds only so many people (Admin → System). Counted after adding, inside the transaction that holds the team's row, so two
+      // people adding at once cannot both squeeze past; refusing throws, which undoes the insert.
+      if (added.length > 0) {
+        const limit = teamLimitFrom((await client.query<{ v: string | null }>(`SELECT settings->>'maxUsersPerTeam' AS v FROM workspaces WHERE id = $1`, [workspaceId])).rows[0]?.v);
+        const now = Number((await client.query<{ n: string }>(`SELECT count(*) AS n FROM team_members WHERE team_id = $1`, [teamId])).rows[0].n);
+        if (now > limit) throw new LimitError("team_full", `This team can hold at most ${limit.toLocaleString("en")} people. Remove someone first, or ask an administrator to raise the limit.`);
+      }
 
       if (added.length > 0) {
         // last_read_at = now(): someone joining should not open to a wall of

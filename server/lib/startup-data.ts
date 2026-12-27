@@ -1,4 +1,5 @@
 import { query } from "../db/client";
+import { messageLimitFrom } from "./limits";
 import { isGuest, guestViewer } from "./guests";
 import { logoUrlOf } from "../repo/workspaces";
 import { channelsRepo } from "../repo/channels";
@@ -19,9 +20,9 @@ export async function workspacesFor(user: Who, workspaceId: string): Promise<Wor
   const rows = await query<{
     id: string; name: string; slug: string; initials: string;
     plan: Workspace["plan"]; logo_updated_at: Date | null; member_count: string;
-    unread_count: string; mention_count: string;
+    unread_count: string; mention_count: string; max_message_length: string | null;
   }>(
-    `SELECT w.id, w.name, w.slug, w.initials, w.plan, w.logo_updated_at,
+    `SELECT w.id, w.name, w.slug, w.initials, w.plan, w.logo_updated_at, w.settings->>'maxMessageLength' AS max_message_length,
             (SELECT count(*) FROM users u WHERE u.workspace_id = w.id
                AND u.account_status = 'active' AND NOT u.is_bot) AS member_count,
             -- Per channel the person is in, using the channel's own index. Written as one join over all messages, Postgres read every message
@@ -49,6 +50,7 @@ export async function workspacesFor(user: Who, workspaceId: string): Promise<Wor
     memberCount: Number(row.member_count),
     unreadCount: Number(row.unread_count),
     mentionCount: Number(row.mention_count),
+    maxMessageLength: messageLimitFrom(row.max_message_length),
   }));
 }
 

@@ -1,4 +1,5 @@
 import type { Message, User } from "@/types";
+import { maxMessageLength, messageTooLong } from "./limits";
 import { inBackground } from "../db/client";
 import { checkTextForChannel, dlpBlockedMessage, recordFlag } from "./dlp";
 import { dispatchOutgoing } from "./dispatch";
@@ -20,7 +21,7 @@ function mentionedUsernames(body: string): string[] {
 
 export type PostResult =
   | { ok: true; message: Message }
-  | { ok: false; status: 400 | 403 | 422; code: "not_member" | "forbidden" | "channel_archived" | "invalid_request" | "invalid_thread" | "dlp_blocked"; message: string };
+  | { ok: false; status: 400 | 403 | 422; code: "not_member" | "forbidden" | "channel_archived" | "invalid_request" | "invalid_thread" | "dlp_blocked" | "message_too_long"; message: string };
 
 /**
  * Posts a message as `user` — everything that follows from it too: the live event, the mention
@@ -51,6 +52,8 @@ export async function postMessage(input: {
   if (!text && !input.attachmentIds?.length) {
     return { ok: false, status: 400, code: "invalid_request", message: "A message needs text or an attachment" };
   }
+  const tooLong = messageTooLong(text, await maxMessageLength(workspaceId));
+  if (tooLong) return { ok: false, status: 400, code: "message_too_long", message: tooLong };
   const body = { threadRootId: input.threadRootId, attachmentIds: input.attachmentIds };
 
   // A reply must answer a message in this same channel — otherwise it would

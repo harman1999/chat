@@ -271,6 +271,12 @@ export const systemSettingsSchema = z
     sessionTimeoutHours: z.number().int().min(1).max(8_760),
     /** Signed out after this many hours without doing anything. */
     sessionIdleHours: z.number().int().min(1).max(8_760),
+    /** Shown on the sign-in page, to anyone who opens it. */
+    customDescriptionText: z.string().trim().max(500),
+    /** The most people one team can hold. */
+    maxUsersPerTeam: z.number().int().min(1).max(100_000),
+    /** The longest a message can be, in characters. */
+    maxMessageLength: z.number().int().min(50).max(12_000),
     twoFactorRequired: z.boolean(),
     passkeysRequired: z.boolean(),
     blockExecutableUploads: z.boolean(),

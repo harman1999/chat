@@ -37,11 +37,14 @@ const SSO_ERRORS: Record<string, string> = {
 export function LoginForm({
   next = "/workspace",
   workspace,
+  description = "",
   ssoError,
 }: {
   next?: string;
   /** Set when the link named a workspace; otherwise it is worked out from the email. */
   workspace?: WorkspaceChoice;
+  /** What the workspace's owner wrote for this page (plain text; empty when nothing). */
+  description?: string;
   /** From `?sso_error=` after a failed single sign-on attempt. */
   ssoError?: string;
 }) {
@@ -263,6 +266,7 @@ export function LoginForm({
   return (
     <AuthLayout>
       <AuthHeading title={`Sign in to ${APP.name}`} subtitle={workspace ? workspace.name : "Welcome back. Enter your details to continue."} />
+      {description && <p className="-mt-3 mb-5 whitespace-pre-line text-sm text-fg-muted">{description}</p>}
 
       {sso?.enabled && (
         <div className={`mb-4 space-y-3 ${AUTH_CARD}`}>

@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Separator } from "@/components/ui/separator";
 import { Hint } from "@/components/ui/tooltip";
-import { useCurrentUserId, useSlashCommands, useUsers } from "@/hooks";
+import { useActiveWorkspace, useCurrentUserId, useSlashCommands, useUsers } from "@/hooks";
 import { commandService, fileService, messageService, realtimeClient } from "@/services";
 import { isApiError } from "@/services/http";
 import { createOptimisticMessage, useMessageStore, useSettingsStore } from "@/store";
@@ -97,7 +97,12 @@ export function MessageComposer({ conversation, threadRootId, autoFocus }: Messa
   const sendBehavior = useSettingsStore((state) => state.messages.sendBehavior);
   const showTypingIndicators = useSettingsStore((state) => state.messages.showTypingIndicators);
 
+  // The longest a message can be here (an administrator sets it). Over it, Send is off and the count says why; nothing is cut.
+  const messageLimit = useActiveWorkspace()?.maxMessageLength ?? 12_000;
+  const overLimit = draft.length > messageLimit;
+
   const canSend =
+    !overLimit &&
     (draft.trim().length > 0 || attachments.length > 0) &&
     !isSending &&
     // A command is a round trip to someone else's server, so the button stays
@@ -629,6 +634,13 @@ export function MessageComposer({ conversation, threadRootId, autoFocus }: Messa
               <SmilePlus />
             </Button>
           </EmojiPicker>
+
+          {draft.length > messageLimit * 0.9 && (
+            <p role={overLimit ? "alert" : "status"} className={`ml-1 text-2xs tabular-nums ${overLimit ? "font-medium text-danger" : "text-fg-subtle"}`}>
+              {draft.length.toLocaleString("en")} / {messageLimit.toLocaleString("en")}
+              {overLimit ? " · too long to send" : ""}
+            </p>
+          )}
 
           {/* The thread panel is too narrow for the hint at any viewport size. */}
           {!isThread && (

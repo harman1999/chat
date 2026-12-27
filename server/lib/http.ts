@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { LimitError } from "./limits";
 import { env } from "../env";
 import type { ZodType } from "zod";
 import { laneFor, type LaneName } from "./admission";
@@ -164,6 +165,9 @@ export function handler<A extends unknown[]>(
       }
       if (error instanceof ForbiddenError) {
         return problem(403, "forbidden", error.message);
+      }
+      if (error instanceof LimitError) {
+        return problem(error.status, error.code, error.message);
       }
       if (error instanceof NotFoundError) {
         return problem(404, "not_found", error.message);

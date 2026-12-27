@@ -133,6 +133,8 @@ export interface Workspace {
   memberCount: number;
   unreadCount: number;
   mentionCount: number;
+  /** The longest a message can be here, in characters. */
+  maxMessageLength: number;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -493,6 +495,12 @@ export interface SystemSettings {
   sessionTimeoutHours: number;
   /** Signed out after this many hours without doing anything. */
   sessionIdleHours: number;
+  /** Shown on the sign-in page. */
+  customDescriptionText: string;
+  /** The most people one team can hold. */
+  maxUsersPerTeam: number;
+  /** The longest a message can be, in characters. */
+  maxMessageLength: number;
   /** Everyone must sign in with a code from an authenticator app. */
   twoFactorRequired: boolean;
   /** Everyone must have a passkey (which also counts as two-factor). */
