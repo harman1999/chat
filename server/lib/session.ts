@@ -7,7 +7,7 @@ import { clientIpFromHeaders } from "./client-ip";
 import { newSessionToken, sessionIdFor } from "./session-token";
 import { hashSecret } from "./secrets";
 import { destroySession, revokeAllSessions } from "./session-store";
-import { enforceIdle, idleSecondsFrom } from "./session-idle";
+import { enforceIdle, idleSecondsFrom, limitMinutes } from "./session-idle";
 import { noteSignIn } from "./security-mail";
 
 // Re-exported: callers have always imported these from here.
@@ -42,14 +42,14 @@ export interface SessionContext {
 /**
  * How long a new sign-in for this person lasts, in seconds.
  *
- * The workspace chooses (Admin → Authentication, stored as sessionTimeoutHours);
+ * The workspace chooses (Admin → Authentication, stored as sessionTimeoutMinutes);
  * the environment's value is only the fallback for a workspace that never set
  * one. It applies to sign-ins from now on — a session already issued keeps the
  * expiry it was given.
  */
 export async function sessionLifetimeSeconds(userId: string): Promise<number> {
-  const row = await queryOne<{ hours: string | null; directory_hours: number | null; access_left: number | null }>(
-    `SELECT w.settings->>'sessionTimeoutHours' AS hours,
+  const row = await queryOne<{ minutes: string | null; hours: string | null; directory_hours: number | null; access_left: number | null }>(
+    `SELECT w.settings->>'sessionTimeoutMinutes' AS minutes, w.settings->>'sessionTimeoutHours' AS hours,
             CASE WHEN u.auth_source = 'ldap' AND l.enabled THEN l.session_hours END AS directory_hours,
             CASE WHEN u.access_expires_at IS NOT NULL THEN extract(epoch FROM u.access_expires_at - now()) END AS access_left
        FROM users u JOIN workspaces w ON w.id = u.workspace_id
@@ -57,8 +57,7 @@ export async function sessionLifetimeSeconds(userId: string): Promise<number> {
       WHERE u.id = $1`,
     [userId],
   );
-  const hours = Number(row?.hours);
-  const workspaceSeconds = Number.isInteger(hours) && hours >= 1 && hours <= 8_760 ? hours * 3_600 : env.sessionTtlSeconds;
+  const workspaceSeconds = limitMinutes(row?.minutes, row?.hours, Math.round(env.sessionTtlSeconds / 60), 5) * 60;
   // Someone whose password is kept in the directory is only checked against it at sign-in,
   // so their session is shorter: removal from the directory takes effect within that time.
   const seconds = row?.directory_hours ? Math.min(workspaceSeconds, row.directory_hours * 3_600) : workspaceSeconds;
@@ -227,12 +226,13 @@ export async function getSession(): Promise<SessionContext | null> {
     await redis.set(sessionKey(sessionId), userId, "EX", Math.max(1, Number(row.remaining))).catch(() => undefined);
   }
 
-  const user = await queryOne<UserRow & { workspace_id: string; idle_hours: string | null; last_active_ms: string | null }>(
+  const user = await queryOne<UserRow & { workspace_id: string; idle_minutes: string | null; idle_hours: string | null; last_active_ms: string | null }>(
     // A workspace that has been put away (archived_at) lets nobody in, whatever
     // session they still hold.
     // A deactivated account lets nobody in either, whatever session cookie is still alive: every path that deactivates
     // someone also ends their sessions, and this makes that true even for a path added later that forgets to.
     `SELECT ${USER_COLUMNS}, u.workspace_id,
+            (SELECT w.settings->>'sessionIdleMinutes' FROM workspaces w WHERE w.id = u.workspace_id) AS idle_minutes,
             (SELECT w.settings->>'sessionIdleHours' FROM workspaces w WHERE w.id = u.workspace_id) AS idle_hours,
             (SELECT (extract(epoch FROM s.last_active_at) * 1000)::bigint FROM sessions s WHERE s.id = $2) AS last_active_ms
        FROM users u WHERE u.id = $1
@@ -244,7 +244,7 @@ export async function getSession(): Promise<SessionContext | null> {
   if (!user) return null;
 
   // Away for longer than the workspace allows: signed out (the session is deleted), as if it had expired.
-  if (!(await enforceIdle(sessionId, user.last_active_ms == null ? null : Number(user.last_active_ms), idleSecondsFrom(user.idle_hours)))) return null;
+  if (!(await enforceIdle(sessionId, user.last_active_ms == null ? null : Number(user.last_active_ms), idleSecondsFrom(user.idle_minutes, user.idle_hours)))) return null;
 
   void inBackground(() => query(`UPDATE sessions SET last_active_at = now() WHERE id = $1`, [sessionId]));
 

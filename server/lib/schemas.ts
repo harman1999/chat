@@ -268,8 +268,12 @@ export const systemSettingsSchema = z
       .nullable(),
     fileRetentionDays: z.number().int().min(0).max(36_500).nullable(),
     maxUploadMb: z.number().int().min(1).max(MAX_UPLOAD_MB),
+    /** How long a sign-in lasts, in minutes (5 minutes to a year). */
+    sessionTimeoutMinutes: z.number().int().min(5).max(525_600),
+    /** Signed out after this many minutes without doing anything (1 minute to a year). */
+    sessionIdleMinutes: z.number().int().min(1).max(525_600),
+    /** The same two in whole hours: what older clients send. Stored as minutes. */
     sessionTimeoutHours: z.number().int().min(1).max(8_760),
-    /** Signed out after this many hours without doing anything. */
     sessionIdleHours: z.number().int().min(1).max(8_760),
     /** Shown on the sign-in page, to anyone who opens it. */
     customDescriptionText: z.string().trim().max(500),

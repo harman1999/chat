@@ -492,9 +492,10 @@ export interface SystemSettings {
   messageRetentionDays: number | null;
   fileRetentionDays: number | null;
   maxUploadMb: number;
-  sessionTimeoutHours: number;
-  /** Signed out after this many hours without doing anything. */
-  sessionIdleHours: number;
+  /** How long a sign-in lasts, in minutes. */
+  sessionTimeoutMinutes: number;
+  /** Signed out after this many minutes without doing anything. */
+  sessionIdleMinutes: number;
   /** Shown on the sign-in page. */
   customDescriptionText: string;
   /** The most people one team can hold. */

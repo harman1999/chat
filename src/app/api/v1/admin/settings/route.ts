@@ -3,6 +3,7 @@ import { audit } from "@server/lib/audit";
 import { requirePermission } from "@server/lib/permissions";
 import { systemSettingsSchema } from "@server/lib/schemas";
 import { requireSession } from "@server/lib/session";
+import { DEFAULT_IDLE_MINUTES, limitMinutes } from "@server/lib/session-idle";
 import { adminRepo } from "@server/repo/admin";
 import { twoFactorRepo } from "@server/repo/twoFactor";
 import { defaultSettings, workspacesRepo } from "@server/repo/workspaces";
@@ -17,9 +18,13 @@ export const GET = handler(async () => {
   // Defaults first, so a workspace missing a key still gets a whole object —
   // the settings page reads every field. The name is a column, not a setting:
   // it is what the switcher and every other screen show.
+  // The two time limits are always sent in minutes; a workspace that last chose in whole hours is converted.
+  const { sessionTimeoutHours, sessionIdleHours, ...rest } = settings as Record<string, unknown>;
   return json({
     ...defaultSettings(identity?.slug ?? "workspace", null),
-    ...settings,
+    ...rest,
+    sessionTimeoutMinutes: limitMinutes(rest.sessionTimeoutMinutes, sessionTimeoutHours, 720 * 60, 5),
+    sessionIdleMinutes: limitMinutes(rest.sessionIdleMinutes, sessionIdleHours, DEFAULT_IDLE_MINUTES),
     workspaceName: identity?.name ?? "",
   });
 });
@@ -28,7 +33,10 @@ export const PATCH = handler(async (request: Request) => {
   const { user, workspaceId } = await requireSession();
   await requirePermission(user.id, "p_admin_settings");
   // Closed schema — same jsonb-merge reasoning as user preferences.
-  const { workspaceName, ...patch } = await parseBody(request, systemSettingsSchema);
+  const { workspaceName, sessionTimeoutHours, sessionIdleHours, ...patch } = await parseBody(request, systemSettingsSchema);
+  // Whole hours (what an older client sends) are kept as minutes; the minutes value wins if both are sent.
+  if (sessionTimeoutHours !== undefined && patch.sessionTimeoutMinutes === undefined) patch.sessionTimeoutMinutes = sessionTimeoutHours * 60;
+  if (sessionIdleHours !== undefined && patch.sessionIdleMinutes === undefined) patch.sessionIdleMinutes = sessionIdleHours * 60;
 
   // How long messages and files are kept decides what is deleted for good: the Owner's call, like a legal hold.
   if ((patch.messageRetentionDays !== undefined || patch.fileRetentionDays !== undefined) && user.role !== "owner") {
@@ -59,7 +67,10 @@ export const PATCH = handler(async (request: Request) => {
   }
 
   if (Object.keys(patch).length > 0) {
-    await adminRepo.updateSettings(workspaceId, patch);
+    await adminRepo.updateSettings(workspaceId, patch, [
+      ...(patch.sessionTimeoutMinutes !== undefined ? ["sessionTimeoutHours"] : []),
+      ...(patch.sessionIdleMinutes !== undefined ? ["sessionIdleHours"] : []),
+    ]);
     await audit({
       actorId: user.id,
       action: "system.settings_updated",

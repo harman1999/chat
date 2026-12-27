@@ -77,6 +77,11 @@ describe("workspace settings", () => {
   });
 
   it("limits the session length to a sane range", () => {
+    expect(systemSettingsSchema.safeParse({ sessionTimeoutMinutes: 4 }).success).toBe(false);
+    expect(systemSettingsSchema.safeParse({ sessionTimeoutMinutes: 525_601 }).success).toBe(false);
+    expect(systemSettingsSchema.safeParse({ sessionTimeoutMinutes: 5 }).success).toBe(true);
+    expect(systemSettingsSchema.safeParse({ sessionIdleMinutes: 0 }).success).toBe(false);
+    expect(systemSettingsSchema.safeParse({ sessionIdleMinutes: 1 }).success).toBe(true);
     expect(systemSettingsSchema.safeParse({ sessionTimeoutHours: 0 }).success).toBe(false);
     expect(systemSettingsSchema.safeParse({ sessionTimeoutHours: 8761 }).success).toBe(false);
     expect(systemSettingsSchema.safeParse({ sessionTimeoutHours: 24 }).success).toBe(true);
