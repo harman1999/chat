@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { env } from "../env";
 import { createS3Storage, withFallback } from "./s3";
@@ -16,6 +16,8 @@ export interface ObjectStorage {
   get(key: string): Promise<Buffer>;
   remove(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
+  /** Renames an object in place (a channel becoming known after the upload). The source must exist. */
+  move(fromKey: string, toKey: string): Promise<void>;
 }
 
 const root = resolve(process.cwd(), env.storageDir);
@@ -46,6 +48,12 @@ export const localStorage: ObjectStorage = {
       .then(() => true)
       .catch(() => false);
   },
+  async move(fromKey, toKey) {
+    const from = pathFor(fromKey);
+    const to = pathFor(toKey);
+    await mkdir(dirname(to), { recursive: true });
+    await rename(from, to);
+  },
 };
 
 /** S3 when S3_BUCKET is set (local files from before keep being read), otherwise the local disk. */
@@ -67,10 +75,40 @@ export function dayFolder(now: Date = new Date()): string {
   return `${now.getUTCFullYear()}${two(now.getUTCMonth() + 1)}${two(now.getUTCDate())}`;
 }
 
-/** `files/20261210/att_…-name`. */
-export function storageKeyFor(attachmentId: string, fileName: string, now: Date = new Date()): string {
-  const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
-  return `files/${dayFolder(now)}/${attachmentId}-${safeName}`;
+function safeName(fileName: string): string {
+  return fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
+}
+
+/** The day folder a key was stored under (the second path segment), so a later move keeps the original upload date. */
+export function dayFolderOf(key: string): string {
+  return key.split("/")[1] ?? dayFolder();
+}
+
+/**
+ * Where a freshly-uploaded file goes before it is attached to any message: the channel (and so the
+ * team) it will end up in is not known yet — a file is scanned and stored the moment it is picked,
+ * before the message that will carry it is sent. Moved to `finalKeyFor`'s key once that is known.
+ */
+export function pendingKeyFor(fileId: string, userId: string, fileName: string, now: Date = new Date()): string {
+  return `files/${dayFolder(now)}/teams/none/channels/pending/users/${userId}/${fileId}/${safeName(fileName)}`;
+}
+
+/**
+ * Where a file lives once it is attached to a message: grouped by the team the channel belongs to
+ * (or `none` for a channel in no team, and for a direct message), then the channel itself (a direct
+ * message is a channel here too), then who sent it. The day folder is carried over from the pending
+ * key, not read from the clock again, so a file sent hours after it was picked stays under the day it
+ * was actually uploaded.
+ */
+export function finalKeyFor(
+  fileId: string,
+  userId: string,
+  fileName: string,
+  channelId: string,
+  teamId: string | null,
+  dayFolderValue: string,
+): string {
+  return `files/${dayFolderValue}/teams/${teamId ?? "none"}/channels/${channelId}/users/${userId}/${fileId}/${safeName(fileName)}`;
 }
 
 /** `avatars/20261210/<owner>/<id>`, `workspace-logos/…`, `emoji/…`: the same day folder for the smaller kinds. */

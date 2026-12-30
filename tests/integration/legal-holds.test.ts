@@ -61,8 +61,10 @@ describe("a hold on a channel", () => {
     const channelId = await channelFor(user);
     const ticket = await user.post("/files/upload-ticket", { fileName: "evidence.txt", mimeType: "text/plain", sizeBytes: 3 });
     expect((await request("PUT", ticket.data.uploadUrl, { raw: new Uint8Array(Buffer.from("abc")), cookie: user.cookie, ip: user.ip })).status).toBe(204);
-    const key = (await db().query(`SELECT storage_key FROM attachments WHERE id = $1`, [ticket.data.attachmentId])).rows[0].storage_key as string;
     const id = await send(user, channelId, "original words", [ticket.data.attachmentId]);
+    // Read after sending: attaching it to a message moves the file from its placeholder path (no
+    // channel known yet) to its real one, which is what should still be there after the hold.
+    const key = (await db().query(`SELECT storage_key FROM attachments WHERE id = $1`, [ticket.data.attachmentId])).rows[0].storage_key as string;
     const hold = await place(boss, { scope: "channels", channelIds: [channelId] });
 
     expect((await user.delete(`/files/${ticket.data.attachmentId}`)).status).toBe(409);

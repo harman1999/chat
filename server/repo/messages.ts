@@ -1,10 +1,40 @@
 import { randomUUID } from "node:crypto";
 import { query, queryOne, transaction } from "../db/client";
-import { storage } from "../lib/storage";
+import { dayFolderOf, finalKeyFor, storage } from "../lib/storage";
+import { log } from "../lib/log";
 import { heldMessage, legalHoldsRepo } from "./legal-holds";
 import type { Attachment, Message, MessageKind, Paginated } from "../../src/types";
 
 export const MESSAGE_PAGE_SIZE = 40;
+
+/**
+ * A file is scanned and stored the moment it is picked, before the message that will carry it is
+ * sent — so it starts under a placeholder path (`pendingKeyFor`) with no channel in it yet. Once the
+ * message lands in a real channel, each of its newly-attached files is moved to its real, final path
+ * (`finalKeyFor`) and `storage_key` is updated to match. Best-effort and outside the message's own
+ * transaction: a storage hiccup here must not fail the send (the file stays reachable at its pending
+ * key, which is still exactly what `storage_key` points at), and a slow object move must not hold the
+ * row lock the transaction needs.
+ */
+async function moveAttachmentsToChannel(
+  attachments: { id: string; storage_key: string; name: string }[],
+  channelId: string,
+  userId: string,
+): Promise<void> {
+  const channel = await queryOne<{ team_id: string | null }>(`SELECT team_id FROM channels WHERE id = $1`, [channelId]);
+  await Promise.all(
+    attachments.map(async (a) => {
+      const finalKey = finalKeyFor(a.id, userId, a.name, channelId, channel?.team_id ?? null, dayFolderOf(a.storage_key));
+      if (finalKey === a.storage_key) return;
+      try {
+        await storage.move(a.storage_key, finalKey);
+        await query(`UPDATE attachments SET storage_key = $2 WHERE id = $1`, [a.id, finalKey]);
+      } catch (error) {
+        log.warn(`[attachments] could not move ${a.id} to its channel's storage path: ${String(error)}`);
+      }
+    }),
+  );
+}
 
 /** Threads are usually short, but a hot one must not return thousands of rows. */
 export const REPLY_PAGE_SIZE = 50;
@@ -191,6 +221,7 @@ export const messagesRepo = {
     mentionedUsernames?: string[];
   }): Promise<Message> {
     const id = `m_${randomUUID()}`;
+    let movedAttachments: { id: string; storage_key: string; name: string }[] = [];
 
     await transaction(async (client) => {
       await client.query(
@@ -217,11 +248,13 @@ export const messagesRepo = {
       if (input.attachmentIds?.length) {
         // Only the author's own uploads that are not yet on a message — otherwise
         // naming someone else's attachment id would move their file here.
-        await client.query(
+        const linked = await client.query<{ id: string; storage_key: string; name: string }>(
           `UPDATE attachments SET message_id = $1, channel_id = $2
-            WHERE id = ANY($3::text[]) AND uploaded_by = $4 AND message_id IS NULL`,
+            WHERE id = ANY($3::text[]) AND uploaded_by = $4 AND message_id IS NULL
+          RETURNING id, storage_key, name`,
           [id, input.channelId, input.attachmentIds, input.authorId],
         );
+        movedAttachments = linked.rows;
       }
 
       await client.query(`UPDATE channels SET last_message_at = now() WHERE id = $1`, [
@@ -232,6 +265,8 @@ export const messagesRepo = {
         [input.channelId, input.authorId],
       );
     });
+
+    if (movedAttachments.length) await moveAttachmentsToChannel(movedAttachments, input.channelId, input.authorId);
 
     const message = await messagesRepo.get(id, input.authorId);
     if (!message) throw new Error("Message vanished after insert");

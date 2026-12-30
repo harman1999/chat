@@ -103,6 +103,15 @@ export function createS3Storage(config: S3Config, fetchImpl: typeof fetch = fetc
       if (response.status === 404) return false;
       throw new Error(`S3 head failed: ${response.status}`);
     },
+    async move(fromKey, toKey) {
+      checkKey(fromKey);
+      const response = await call("PUT", toKey, undefined, {
+        "x-amz-copy-source": `/${encode(config.bucket)}/${fromKey.split("/").map(encode).join("/")}`,
+      });
+      if (!response.ok) throw await fail("copy", response);
+      const removed = await call("DELETE", fromKey);
+      if (!removed.ok && removed.status !== 404) throw await fail("delete (after copy)", removed);
+    },
   };
 }
 
@@ -121,6 +130,15 @@ export function withFallback(primary: ObjectStorage, previous: ObjectStorage): O
     },
     async exists(key) {
       return (await primary.exists(key)) || previous.exists(key);
+    },
+    async move(fromKey, toKey) {
+      if (await primary.exists(fromKey)) {
+        await primary.move(fromKey, toKey);
+      } else {
+        // Only in the previous storage (pre-S3 local file): read it across, then drop the old one.
+        await primary.put(toKey, await previous.get(fromKey));
+        await previous.remove(fromKey);
+      }
     },
   };
 }

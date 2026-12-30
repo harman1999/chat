@@ -6,7 +6,7 @@ import { UPLOAD_RULE } from "@server/lib/rate-limit";
 import { query, queryOne } from "@server/db/client";
 import { uploadTicketSchema } from "@server/lib/schemas";
 import { requireSession } from "@server/lib/session";
-import { newAttachmentId, storageKeyFor } from "@server/lib/storage";
+import { newAttachmentId, pendingKeyFor } from "@server/lib/storage";
 
 /** Files a person may have uploaded but not yet sent. */
 const MAX_PENDING_UPLOADS = 40;
@@ -49,7 +49,7 @@ export const POST = handler(async (request: Request) => {
 
   const attachmentId = newAttachmentId();
   const mimeType = body.mimeType || "application/octet-stream";
-  const storageKey = storageKeyFor(attachmentId, body.fileName);
+  const storageKey = pendingKeyFor(attachmentId, user.id, body.fileName);
 
   await query(
     `INSERT INTO attachments (id, uploaded_by, name, kind, mime_type, size_bytes, storage_key)
