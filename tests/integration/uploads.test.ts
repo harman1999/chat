@@ -173,8 +173,14 @@ describe("where stored files are kept", () => {
     const client = await user.signIn();
     const id = await upload(client, "../../report final.png", "image/png", PNG);
     const fileKey = await keyOf(`SELECT storage_key AS key FROM attachments WHERE id = $1`, [id]);
-    expect(fileKey.startsWith(`files/${day}/att_`)).toBe(true);
-    expect(fileKey.slice(`files/${day}/`.length)).not.toContain("/"); // the name cannot add a level
+    // Not yet attached to a message, so no channel is known yet: the placeholder path, grouped by
+    // the uploader and the file's own id (see tests/integration/attachment-storage-path.test.ts for
+    // where it moves to once it is actually sent).
+    const prefix = `files/${day}/teams/none/channels/pending/users/${user.id}/${id}/`;
+    expect(fileKey.startsWith(prefix)).toBe(true);
+    // The hostile name cannot add a path level or climb out: "/" and " " become "_", everything else
+    // (including the dots) is kept, so what is left is one plain segment, not a path.
+    expect(fileKey.slice(prefix.length)).toBe(".._.._report_final.png");
 
     const put = await request("PUT", "/api/v1/users/me/avatar", { raw: new Uint8Array(PNG), cookie: client.cookie, ip: client.ip, headers: { "content-type": "image/png" } });
     expect(put.status).toBe(200);
