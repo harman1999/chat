@@ -1715,6 +1715,41 @@ The key needs `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:ListBuck
 
 `npm run check-s3` writes, reads and deletes a small test object to prove the settings work. Requests are signed in `server/lib/s3.ts` (AWS Signature V4, no SDK). Files uploaded before you switched stay readable from the old disk; copy them across with `npm run migrate-storage` (a dry run), then `npm run migrate-storage -- --apply` (add `--delete-local` to remove each local file once S3 has it). Antivirus scanning, size limits and who may download a file are unchanged: the app still serves every download itself, so the bucket should stay private (no public access).
 
+### Where a file's bytes are kept, and the folder structure
+
+Whichever of the two storage backends above is in use, every uploaded file (not avatars, logos or
+emoji, which keep their own simpler layout) is kept under the same folder shape — on S3's bucket or
+under `STORAGE_DIR` on disk, it makes no difference:
+
+```
+files/<YYYYMMDD>/teams/<team id, or "none">/channels/<channel id>/users/<uploader id>/<file id>/<file name>
+```
+
+A file is scanned and stored the moment it is picked, before the message carrying it is sent — so
+which channel (and so which team) it belongs to is not known yet. It is written first under a
+placeholder path (`teams/none/channels/pending/users/<uploader>/<file id>/<file name>`), then moved to
+its real path above the moment it is actually attached to a message (`server/repo/messages.ts`); a
+direct message is a channel here too, so it is grouped the same way, always under `teams/none` since a
+direct message belongs to no team. The day folder is the day it was first uploaded, not the day it was
+sent, so a file picked late at night and sent after midnight still lands under the earlier date.
+
+**Mounting a second server's storage instead of this one's disk:** when `S3_BUCKET` is not set, every
+file simply goes under `STORAGE_DIR` (`./.storage` by default) using the structure above. That path
+does not have to be a local disk — mount another machine's storage onto this one (NFS, SSHFS, a SAN
+volume, anything the kernel can mount as a folder) and point `STORAGE_DIR` at the mount point:
+
+```
+STORAGE_DIR=/mnt/second-server/helix-files
+```
+
+then restart `helix-web` and `helix-web2`. Nothing else changes: scanning, the pending-path move, size
+limits and the folder structure are all the same, since none of them know or care whether `STORAGE_DIR`
+is local or a mount. (The move from the pending path to the final one is a plain file rename, which
+works here because both paths are always under the same `STORAGE_DIR` mount — it never has to cross
+filesystems.) This is a different thing from the S3 section above, which talks to a storage *service*
+over HTTPS rather than a mounted folder; a self-hosted S3-compatible server (MinIO and similar) on a
+second machine is also an option, and needs no mount at all — just set `S3_ENDPOINT` to it.
+
 ### Inviting people
 
 **Invite people** (app menu) makes a link that expires after 1, 7 or 30 days and
