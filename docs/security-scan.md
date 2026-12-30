@@ -32,8 +32,9 @@ Two read-only reviews by separate reviewers (not the author), every finding chec
 
 **Fixed after a decision (Option A, 2026-12-14): only the Owner may change how people sign in through an outside provider.** Anyone holding the "authentication" permission (`p_admin_auth`, which an Administrator has by default) could take over a peer Administrator's account: they pointed single sign-on, SAML or LDAP at a provider they run, which then said it was the other administrator's email address, and the first sign-in linked that provider identity to the existing account (only the Owner was protected). Saving the OpenID Connect, SAML and LDAP settings now needs the Owner (`403 owner_only`); Administrators can still read them and test the directory connection. Tests: `oidc`, `saml`, `ldap-roles` (they fail without the rule). Consequences: the rule "sign in once with the provider before requiring it" now only matters for the Owner, who cannot be locked out, so it never fires; an Administrator who needs a change asks the Owner. Not chosen: letting Administrators configure but never linking a provider identity to an account of equal or higher rank (needs the configuring person's rank remembered, a migration).
 
-**Open:**
-- A workflow keeps running as its creator after the creator is demoted (it only checks they are still active and in the channel). Low.
+**Open:** none known.
+
+(Fixed since this review, confirmed 2026-12-30: a workflow kept running as its creator after the creator was demoted — it now also re-checks the creator still holds `p_admin_settings` before each run, with `tests/integration/workflows.test.ts` → "stops running as its maker once they have been demoted".)
 
 **Noted as design, not a bug:** the default Member role may remove an equal-rank member from a channel. (A workspace-wide outgoing webhook used to receive direct messages and private channel text; fixed: it now hears public channels only.)
 
