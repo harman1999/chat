@@ -35,7 +35,9 @@ Two read-only reviews by separate reviewers (not the author), every finding chec
 **Open:**
 - A workflow keeps running as its creator after the creator is demoted (it only checks they are still active and in the channel). Low.
 
-**Noted as design, not bugs:** OAuth read scopes are not enforced (a token with only `profile` can read what the person can read); `/calls/config` gives every signed-in session, including a guest, the same TURN credential; compliance export (all DMs and private channels) needs only `p_admin_settings`; the default Member role may remove an equal-rank member from a channel. (A workspace-wide outgoing webhook used to receive direct messages and private channel text; fixed: it now hears public channels only.)
+**Noted as design, not a bug:** the default Member role may remove an equal-rank member from a channel. (A workspace-wide outgoing webhook used to receive direct messages and private channel text; fixed: it now hears public channels only.)
+
+**Fixed since this review, confirmed by a later read of the code (2026-12-30):** OAuth read scopes are now enforced (`server/lib/oauth-scope.ts`'s `scopesAllowReading`, wired into `server/lib/http.ts`) — a token granted only `profile` can no longer read messages or files; compliance export now refuses anyone who is not the Owner, on top of the `p_admin_settings` permission check (`src/app/api/v1/admin/compliance-export/route.ts`); and `/calls/config` hands out a distinct, hour-limited, per-user TURN credential whenever `TURN_SECRET` is configured (the shared-credential behaviour only happens if an install configures a single static TURN username/password instead).
 
 **Reviewed and found sound:** messages, channels, files, boards, threads, search, bootstrap, users, teams, invites and shared channels (membership, workspace and role checks); the gateway; OIDC (state, PKCE, nonce, issuer), SAML (signature, replay, audience), the OAuth provider (exact redirect, PKCE, single-use codes); outbound calls from workflows and link previews (resolved address pinned, private ranges refused); secrets are never returned by the admin APIs.
 
