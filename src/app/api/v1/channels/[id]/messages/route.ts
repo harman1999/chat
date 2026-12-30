@@ -19,7 +19,7 @@ export const POST = handler(async (request: Request, ctx: { params: Promise<{ id
   const { user, workspaceId } = await requireSession();
   const { id } = await ctx.params;
   const body = await parseBody(request, messageBodySchema);
-  const result = await postMessage({ user, workspaceId, channelId: id, text: body.body, threadRootId: body.threadRootId, attachmentIds: body.attachmentIds });
+  const result = await postMessage({ user, workspaceId, channelId: id, text: body.body, threadRootId: body.threadRootId, attachmentIds: body.attachmentIds, poll: body.poll });
   if (!result.ok) {
     if (result.code === "not_member") throw new ForbiddenError(result.message);
     return problem(result.status, result.code === "channel_archived" ? "channel_archived" : result.code, result.message);

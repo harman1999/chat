@@ -57,6 +57,13 @@ interface MessageRow {
   reply_participant_ids: string[] | null;
   last_reply_at: Date | null;
   is_saved: boolean | null;
+  poll: {
+    closes_at: string | null;
+    max_votes: number | null;
+    total_votes: string;
+    my_option_id: string | null;
+    options: { id: string; text: string; votes: string }[] | null;
+  } | null;
 }
 
 /**
@@ -91,7 +98,16 @@ const MESSAGE_SELECT = `
          (SELECT count(*) FROM messages r WHERE r.thread_root_id = m.id AND r.deleted_at IS NULL) AS reply_count,
          (SELECT array_agg(DISTINCT r.author_id) FROM messages r WHERE r.thread_root_id = m.id) AS reply_participant_ids,
          (SELECT max(r.created_at) FROM messages r WHERE r.thread_root_id = m.id) AS last_reply_at,
-         (SELECT true FROM message_saves ms WHERE ms.message_id = m.id AND ms.user_id = $1) AS is_saved
+         (SELECT true FROM message_saves ms WHERE ms.message_id = m.id AND ms.user_id = $1) AS is_saved,
+         (SELECT jsonb_build_object(
+                   'closes_at', p.closes_at, 'max_votes', p.max_votes,
+                   'total_votes', (SELECT count(*) FROM poll_votes pv WHERE pv.message_id = p.message_id),
+                   'my_option_id', (SELECT option_id FROM poll_votes pv WHERE pv.message_id = p.message_id AND pv.user_id = $1),
+                   'options', (SELECT jsonb_agg(jsonb_build_object(
+                                 'id', o.id, 'text', o.text,
+                                 'votes', (SELECT count(*) FROM poll_votes pv WHERE pv.option_id = o.id)) ORDER BY o.position)
+                               FROM poll_options o WHERE o.message_id = p.message_id))
+            FROM polls p WHERE p.message_id = m.id) AS poll
   FROM messages m
 `;
 
@@ -120,6 +136,19 @@ export function mapMessage(row: MessageRow): Message {
     isPinned: row.is_pinned,
     isSaved: Boolean(row.is_saved),
     deliveryState: "sent",
+    poll: row.poll
+      ? {
+          closesAt: row.poll.closes_at,
+          maxVotes: row.poll.max_votes,
+          totalVotes: Number(row.poll.total_votes),
+          myOptionId: row.poll.my_option_id,
+          options: (row.poll.options ?? []).map((option) => ({
+            id: option.id,
+            text: option.text,
+            votes: Number(option.votes),
+          })),
+        }
+      : null,
   };
 }
 
@@ -219,6 +248,7 @@ export const messagesRepo = {
     threadRootId?: string | null;
     attachmentIds?: string[];
     mentionedUsernames?: string[];
+    poll?: { options: string[]; closesAt?: string | null; maxVotes?: number | null };
   }): Promise<Message> {
     const id = `m_${randomUUID()}`;
     let movedAttachments: { id: string; storage_key: string; name: string }[] = [];
@@ -226,9 +256,22 @@ export const messagesRepo = {
     await transaction(async (client) => {
       await client.query(
         `INSERT INTO messages (id, channel_id, author_id, kind, body, thread_root_id)
-         VALUES ($1,$2,$3,'text',$4,$5)`,
-        [id, input.channelId, input.authorId, input.body, input.threadRootId ?? null],
+         VALUES ($1,$2,$3,$6,$4,$5)`,
+        [id, input.channelId, input.authorId, input.body, input.threadRootId ?? null, input.poll ? "poll" : "text"],
       );
+
+      if (input.poll) {
+        await client.query(
+          `INSERT INTO polls (message_id, closes_at, max_votes) VALUES ($1,$2,$3)`,
+          [id, input.poll.closesAt ?? null, input.poll.maxVotes ?? null],
+        );
+        await client.query(
+          `INSERT INTO poll_options (id, message_id, text, position)
+           SELECT 'po_' || gen_random_uuid(), $1, option, pos
+           FROM unnest($2::text[]) WITH ORDINALITY AS t(option, pos)`,
+          [id, input.poll.options],
+        );
+      }
 
       // Mentions are resolved server-side: the client sends text, never ids it
       // could forge. Usernames are unique only per workspace, so they resolve
@@ -358,5 +401,30 @@ export const messagesRepo = {
       [id],
     );
     return row?.channel_id ?? null;
+  },
+
+  /** Null when the message is not a poll (or does not exist). */
+  async pollState(messageId: string): Promise<{ closesAt: string | null; maxVotes: number | null; totalVotes: number; optionIds: string[] } | null> {
+    const row = await queryOne<{ closes_at: string | null; max_votes: number | null; total_votes: string }>(
+      `SELECT p.closes_at, p.max_votes, (SELECT count(*) FROM poll_votes WHERE message_id = p.message_id) AS total_votes
+       FROM polls p WHERE p.message_id = $1`,
+      [messageId],
+    );
+    if (!row) return null;
+    const options = await query<{ id: string }>(`SELECT id FROM poll_options WHERE message_id = $1`, [messageId]);
+    return { closesAt: row.closes_at, maxVotes: row.max_votes, totalVotes: Number(row.total_votes), optionIds: options.map((o) => o.id) };
+  },
+
+  /** Single-select: casting again replaces the person's earlier choice. */
+  async castVote(messageId: string, userId: string, optionId: string): Promise<void> {
+    await query(
+      `INSERT INTO poll_votes (message_id, option_id, user_id) VALUES ($1,$2,$3)
+       ON CONFLICT (message_id, user_id) DO UPDATE SET option_id = EXCLUDED.option_id, created_at = now()`,
+      [messageId, optionId, userId],
+    );
+  },
+
+  async retractVote(messageId: string, userId: string): Promise<void> {
+    await query(`DELETE FROM poll_votes WHERE message_id = $1 AND user_id = $2`, [messageId, userId]);
   },
 };

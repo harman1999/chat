@@ -5,5 +5,6 @@ export type { MessageActionHandlers } from "./message-actions";
 export { MessageBody } from "./message-body";
 export { MessageEditor } from "./message-editor";
 export { MessageItem } from "./message-item";
+export { PollCard } from "./poll-card";
 export { ReactionBar } from "./reaction-bar";
 export { ThreadSummary } from "./thread-summary";

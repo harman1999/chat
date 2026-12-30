@@ -35,6 +35,8 @@ export async function postMessage(input: {
   text: string;
   threadRootId?: string | null;
   attachmentIds?: string[];
+  /** Makes this a poll: the text above is its question. Not available to a scheduled message. */
+  poll?: { options: string[]; closesAt?: string | null; maxVotes?: number | null };
   /** Set by a workflow's own action: what a workflow posts never starts another workflow. */
   viaWorkflow?: boolean;
 }): Promise<PostResult> {
@@ -49,6 +51,9 @@ export async function postMessage(input: {
     return { ok: false, status: 403, code: "channel_archived", message: "This channel is archived. Unarchive it to post." };
   }
   const text = input.text.trim();
+  if (input.poll && !text) {
+    return { ok: false, status: 400, code: "invalid_request", message: "A poll needs a question" };
+  }
   if (!text && !input.attachmentIds?.length) {
     return { ok: false, status: 400, code: "invalid_request", message: "A message needs text or an attachment" };
   }
@@ -62,8 +67,10 @@ export async function postMessage(input: {
     return { ok: false, status: 422, code: "invalid_thread", message: "That thread is not in this channel" };
   }
 
-  // Sensitive data policy: a blocking rule stops the message; a flag-only rule lets it through and notes it.
-  const verdict = await checkTextForChannel(workspaceId, await channelsRepo.hostWorkspaceOf(id), text);
+  // Sensitive data policy: a blocking rule stops the message; a flag-only rule lets it through and notes
+  // it. The options are checked too — otherwise a poll would be a way around a word a channel blocks.
+  const textToCheck = input.poll ? [text, ...input.poll.options].join("\n") : text;
+  const verdict = await checkTextForChannel(workspaceId, await channelsRepo.hostWorkspaceOf(id), textToCheck);
   if (verdict.blocked.length > 0) {
     return { ok: false, status: 422, code: "dlp_blocked", message: dlpBlockedMessage(verdict.blocked) };
   }
@@ -75,6 +82,7 @@ export async function postMessage(input: {
     threadRootId: body.threadRootId ?? null,
     attachmentIds: body.attachmentIds,
     mentionedUsernames: mentionedUsernames(text),
+    poll: input.poll,
   });
 
   if (verdict.flagged.length > 0) await recordFlag(user.id, message.id, verdict.flagged);

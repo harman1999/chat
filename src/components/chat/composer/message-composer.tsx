@@ -27,6 +27,7 @@ import { isApiError } from "@/services/http";
 import { createOptimisticMessage, useMessageStore, useSettingsStore } from "@/store";
 import { cn } from "@/lib/utils";
 import { parseRemind } from "@/lib/remind-parse";
+import { parsePoll } from "@/lib/poll-parse";
 import type { Attachment, Channel, ID, SlashCommand, User } from "@/types";
 import { AttachmentChips } from "./attachment-chips";
 import { CommandMenu } from "./command-menu";
@@ -50,6 +51,13 @@ export interface MessageComposerProps {
 const REMIND_COMMAND: SlashCommand = {
   id: "builtin_remind", command: "remind", name: "Remind", description: "A note to yourself, at a time you choose",
   usageHint: "in 2 hours call Anna · tomorrow at 9 … · friday 15:30 …", targetUrl: "", connectionId: null, connectionName: null,
+  isEnabled: true, createdAt: "", lastUsedAt: null,
+};
+
+/** Also built in, offered and overridden the same way: a question and 2–10 options, one per line. */
+const POLL_COMMAND: SlashCommand = {
+  id: "builtin_poll", command: "poll", name: "Poll", description: "A question with options people vote on",
+  usageHint: "question, then one option per line (Shift+Enter)", targetUrl: "", connectionId: null, connectionName: null,
   isEnabled: true, createdAt: "", lastUsedAt: null,
 };
 
@@ -89,10 +97,13 @@ export function MessageComposer({ conversation, threadRootId, autoFocus }: Messa
   const currentUserId = useCurrentUserId();
   const { data: directory } = useUsers();
   const registeredCommands = useSlashCommands();
-  const slashCommands = useMemo(
-    () => (registeredCommands.some((command) => command.command === "remind") ? registeredCommands : [REMIND_COMMAND, ...registeredCommands]),
-    [registeredCommands],
-  );
+  const slashCommands = useMemo(() => {
+    const builtins = [
+      ...(registeredCommands.some((command) => command.command === "remind") ? [] : [REMIND_COMMAND]),
+      ...(registeredCommands.some((command) => command.command === "poll") ? [] : [POLL_COMMAND]),
+    ];
+    return [...builtins, ...registeredCommands];
+  }, [registeredCommands]);
   const queryClient = useQueryClient();
   const sendBehavior = useSettingsStore((state) => state.messages.sendBehavior);
   const showTypingIndicators = useSettingsStore((state) => state.messages.showTypingIndicators);
@@ -292,6 +303,34 @@ export function MessageComposer({ conversation, threadRootId, autoFocus }: Messa
       return true;
     }
 
+    // The built-in /poll: a real message in the channel (unlike /remind, which is private), so it
+    // goes through the normal send path and shows up for the sender the same way a reply would.
+    if (name.toLowerCase() === "poll" && !registeredCommands.some((command) => command.command === "poll")) {
+      const parsed = parsePoll(rest);
+      if (!parsed.ok) {
+        setEphemeral(parsed.reason);
+        return true;
+      }
+      setIsRunningCommand(true);
+      setEphemeral(null);
+      try {
+        const message = await messageService.send({
+          channelId,
+          body: parsed.question,
+          threadRootId,
+          poll: { options: parsed.options },
+        });
+        if (message) upsert(message);
+        setDraft(draftKey, "");
+        requestAnimationFrame(resize);
+      } catch (error) {
+        setEphemeral(isApiError(error) ? error.message : "The poll could not be posted.");
+      } finally {
+        setIsRunningCommand(false);
+      }
+      return true;
+    }
+
     setIsRunningCommand(true);
     setEphemeral(null);
     try {
@@ -313,7 +352,7 @@ export function MessageComposer({ conversation, threadRootId, autoFocus }: Messa
       setIsRunningCommand(false);
     }
     return true;
-  }, [channelId, draft, draftKey, queryClient, registeredCommands, resize, setDraft, slashCommands]);
+  }, [channelId, draft, draftKey, queryClient, registeredCommands, resize, setDraft, slashCommands, threadRootId, upsert]);
 
   const send = useCallback(async () => {
     if (!canSend || !currentUserId) return;

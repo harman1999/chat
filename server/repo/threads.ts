@@ -126,6 +126,7 @@ export const threadsRepo = {
         isPinned: false,
         isSaved: false,
         deliveryState: "sent",
+        poll: null,
       });
       previewsByRoot.set(row.thread_root_id, list);
     }

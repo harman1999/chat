@@ -5,13 +5,19 @@ import { useQueryClient } from "@tanstack/react-query";
 import { callManager, realtimeClient } from "@/services";
 import { createPresenceSync, type PresenceEvent } from "@/lib/presence-sync";
 import { useMessageStore } from "@/store";
-import type { ID, Message, Reaction } from "@/types";
+import type { ID, Message, Poll, Reaction } from "@/types";
 
 interface ReactionPayload {
   messageId: ID;
   emoji: string;
   name: string;
   userId: ID;
+}
+
+interface PollVotedPayload {
+  messageId: ID;
+  /** `myOptionId` is always null here: it is personal, and is kept from the local copy instead. */
+  poll: Poll;
 }
 
 interface TypingPayload {
@@ -113,6 +119,12 @@ export function useRealtimeBridge() {
         if (present) {
           store().toggleReaction(payload.messageId, payload.emoji, payload.name, payload.userId);
         }
+      }),
+
+      realtimeClient.on<PollVotedPayload>("poll.voted", ({ payload }) => {
+        const message = store().byId[payload.messageId];
+        if (!message) return;
+        store().patch(payload.messageId, { poll: { ...payload.poll, myOptionId: message.poll?.myOptionId ?? null } });
       }),
 
       realtimeClient.on<TypingPayload>("typing.started", ({ payload }) => {

@@ -45,6 +45,8 @@ export interface SendMessageInput {
   body: string;
   threadRootId?: ID | null;
   attachmentIds?: ID[];
+  /** Makes this a poll: `body` is its question. */
+  poll?: { options: string[]; closesAt?: string | null; maxVotes?: number | null };
 }
 
 /** Matches the page size the API will use, so scroll behaviour stays identical. */
@@ -198,6 +200,17 @@ export const messageService = {
   async removeReaction(id: ID, emoji: string): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 90);
     return request<void>(`/messages/${id}/reactions/${encodeURIComponent(emoji)}`, { method: "DELETE" });
+  },
+
+  /** Casts (or changes) the signed-in person's vote. Single-select: a second call replaces the first. */
+  async vote(id: ID, optionId: ID): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 90);
+    return request<void>(`/messages/${id}/vote`, { method: "POST", body: { optionId } });
+  },
+
+  async retractVote(id: ID): Promise<void> {
+    if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 90);
+    return request<void>(`/messages/${id}/vote`, { method: "DELETE" });
   },
 
   async setPinned(id: ID, isPinned: boolean): Promise<void> {

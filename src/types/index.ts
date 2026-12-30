@@ -214,16 +214,32 @@ export interface Attachment {
   uploadedBy: ID;
 }
 
-export type MessageKind = "text" | "system_join" | "system_leave" | "system_topic";
+export type MessageKind = "text" | "system_join" | "system_leave" | "system_topic" | "poll";
 
 export type DeliveryState = "sent" | "pending" | "failed";
+
+export interface PollOption {
+  id: ID;
+  text: string;
+  votes: number;
+}
+
+export interface Poll {
+  closesAt: string | null;
+  /** Closes once this many votes are cast in total, as well as (or instead of) `closesAt`. */
+  maxVotes: number | null;
+  totalVotes: number;
+  /** The signed-in person's own choice, or null if they have not voted. */
+  myOptionId: ID | null;
+  options: PollOption[];
+}
 
 export interface Message {
   id: ID;
   channelId: ID;
   authorId: ID;
   kind: MessageKind;
-  /** Raw markdown-ish body. Rendering happens in the message renderer. */
+  /** Raw markdown-ish body. Rendering happens in the message renderer. The poll's question, for a poll. */
   body: string;
   createdAt: string;
   editedAt: string | null;
@@ -239,6 +255,8 @@ export interface Message {
   isPinned: boolean;
   isSaved: boolean;
   deliveryState: DeliveryState;
+  /** Set only when `kind` is `"poll"`. */
+  poll: Poll | null;
 }
 
 export interface Thread {
@@ -312,6 +330,8 @@ export type RealtimeEventName =
   | "message.deleted"
   | "reaction.created"
   | "reaction.deleted"
+  /** A poll's vote counts changed: `{ messageId, poll }`. */
+  | "poll.voted"
   | "user.online"
   | "user.offline"
   | "typing.started"

@@ -106,10 +106,21 @@ export const samlSettingsSchema = z.object({
   enforced: z.boolean(),
 });
 
+export const pollSchema = z.object({
+  options: z.array(z.string().trim().min(1).max(200)).min(2).max(10),
+  closesAt: z.iso.datetime().nullish(),
+  maxVotes: z.number().int().min(1).max(100_000).nullish(),
+});
+
 export const messageBodySchema = z.object({
   body: z.string().max(12_000).optional().default(""),
   threadRootId: id.nullish(),
   attachmentIds: z.array(id).max(10).optional(),
+  poll: pollSchema.optional(),
+});
+
+export const pollVoteSchema = z.object({
+  optionId: id,
 });
 
 export const messageEditSchema = z.object({

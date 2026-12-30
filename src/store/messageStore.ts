@@ -321,5 +321,6 @@ export function createOptimisticMessage(input: {
     isPinned: false,
     isSaved: false,
     deliveryState: "pending",
+    poll: null,
   };
 }

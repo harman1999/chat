@@ -19,6 +19,20 @@ npm run create-user -- --email ada@northwind.io --name "Ada Lovelace" --password
 
 Both go through `usersRepo.create`, so they cannot drift apart.
 
+### Polls
+
+Typing `/poll` in the composer, then a question and 2–10 options (one per line,
+Shift+Enter between them), posts a poll: a real message (`kind: "poll"`) whose
+body is the question, with its options and tallies alongside it
+(`server/db/migrations/0054_polls.sql`: `polls`, `poll_options`, `poll_votes`).
+Single-select — casting a second vote moves the person's one vote rather than
+adding another, and `DELETE /api/v1/messages/{id}/vote` retracts it. A poll can
+close on its own: `closesAt` (a time) and/or `maxVotes` (a vote count), checked
+on every vote in `src/app/api/v1/messages/[id]/vote/route.ts`. Votes update
+everyone looking at the channel live over the socket (`poll.voted`), without
+ever telling them which option anyone else picked — only the counts travel;
+each person's own choice is kept in their own copy of the message.
+
 ### Integrations
 
 **Admin → Integrations** covers bot accounts, incoming webhooks, outgoing

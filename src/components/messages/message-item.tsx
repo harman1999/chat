@@ -13,6 +13,7 @@ import { MessageActions } from "./message-actions";
 import { LinkPreviews } from "./link-previews";
 import { MessageBody } from "./message-body";
 import { MessageEditor } from "./message-editor";
+import { PollCard } from "./poll-card";
 import { ReactionBar } from "./reaction-bar";
 import { ThreadSummary } from "./thread-summary";
 
@@ -159,6 +160,7 @@ function MessageItemImpl({ message, isGroupStart, isGroupEnd, variant = "channel
                 (edited)
               </span>
             )}
+            {message.poll && <PollCard poll={message.poll} onVote={actions.onVote} />}
             <AttachmentList attachments={message.attachments} />
             <LinkPreviews messageId={message.id} body={message.body} canRemove={isMine} />
             {currentUserId && (

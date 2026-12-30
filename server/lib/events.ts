@@ -28,6 +28,14 @@ export async function publish<T>(
     else delete copy.isSaved;
     payload = copy as T;
   }
+  // Likewise "my own choice" in a poll: sent to everyone in the channel, so it must not say which
+  // option the person who just voted (and only they) picked.
+  if (event === "poll.voted" && payload && typeof payload === "object" && "poll" in payload) {
+    const poll = (payload as Record<string, unknown>).poll;
+    if (poll && typeof poll === "object") {
+      payload = { ...(payload as Record<string, unknown>), poll: { ...poll, myOptionId: null } } as T;
+    }
+  }
   try {
     const envelope: RealtimeEnvelope<T> & { audience: typeof audience } = {
       event,

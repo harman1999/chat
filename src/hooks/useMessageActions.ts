@@ -3,10 +3,11 @@
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
 import { messageService } from "@/services";
+import { isApiError } from "@/services/http";
 import { useMessageStore, useUIStore } from "@/store";
 import { toPlainText } from "@/lib/message-format";
 import { useCurrentUserId } from "./useDirectory";
-import type { Message } from "@/types";
+import type { ID, Message, Poll } from "@/types";
 
 async function copyToClipboard(value: string): Promise<boolean> {
   try {
@@ -85,6 +86,35 @@ export function useMessageActions(message: Message) {
     }
   }, [message.id, message.isPinned, patch]);
 
+  // Optimistic, like the others: picking an option (or picking it again, to retract) updates the
+  // counts at once, and rolls back if the server refuses (the poll closed under them, say).
+  const onVote = useCallback(
+    async (optionId: ID) => {
+      const previous = message.poll;
+      if (!previous) return;
+      const wasMine = previous.myOptionId === optionId;
+      const next: Poll = {
+        ...previous,
+        myOptionId: wasMine ? null : optionId,
+        totalVotes: previous.totalVotes + (wasMine ? -1 : previous.myOptionId ? 0 : 1),
+        options: previous.options.map((option) => {
+          if (option.id === optionId) return { ...option, votes: option.votes + (wasMine ? -1 : 1) };
+          if (option.id === previous.myOptionId) return { ...option, votes: option.votes - 1 };
+          return option;
+        }),
+      };
+      patch(message.id, { poll: next });
+      try {
+        if (wasMine) await messageService.retractVote(message.id);
+        else await messageService.vote(message.id, optionId);
+      } catch (error) {
+        patch(message.id, { poll: previous });
+        toast.error(isApiError(error) ? error.message : "Your vote could not be recorded");
+      }
+    },
+    [message.id, message.poll, patch],
+  );
+
   const onCopyText = useCallback(async () => {
     const ok = await copyToClipboard(toPlainText(message.body));
     if (ok) toast.success("Message copied");
@@ -137,6 +167,7 @@ export function useMessageActions(message: Message) {
     () => ({
       onReact,
       onReply,
+      onVote: (optionId: ID) => void onVote(optionId),
       onToggleSave: () => void onToggleSave(),
       onTogglePin: () => void onTogglePin(),
       onCopyText: () => void onCopyText(),
@@ -145,6 +176,6 @@ export function useMessageActions(message: Message) {
       onMarkUnread,
       saveEdit,
     }),
-    [onCopyLink, onCopyText, onDelete, onMarkUnread, onReact, onReply, onToggleSave, onTogglePin, saveEdit],
+    [onCopyLink, onCopyText, onDelete, onMarkUnread, onReact, onReply, onToggleSave, onTogglePin, onVote, saveEdit],
   );
 }

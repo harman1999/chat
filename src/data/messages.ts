@@ -52,6 +52,7 @@ function build(channelId: ID, seeds: MessageSeed[]): Message[] {
     isPinned: false,
     isSaved: false,
     deliveryState: "sent" as const,
+    poll: null,
     ...seed,
   }));
 }
