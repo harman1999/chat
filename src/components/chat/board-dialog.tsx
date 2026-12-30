@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ListChecks, Loader2, Plus, Trash2 } from "lucide-react";
+import { Calendar, KanbanSquare, ListChecks, Loader2, Pencil, Plus, Table2, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,13 @@ const LABEL_COLOR_CLASSES: Record<string, string> = {
   blue: "bg-blue-500", purple: "bg-purple-500", gray: "bg-gray-500",
 };
 
+type View = "board" | "table" | "calendar";
+const VIEWS: { id: View; label: string; icon: typeof KanbanSquare }[] = [
+  { id: "board", label: "Board", icon: KanbanSquare },
+  { id: "table", label: "Table", icon: Table2 },
+  { id: "calendar", label: "Calendar", icon: Calendar },
+];
+
 /** The channel's task board: columns of cards. Cards are moved with a menu, not by dragging. */
 export function BoardDialog({ conversation, open, onOpenChange }: { conversation: Channel; open: boolean; onOpenChange: (open: boolean) => void }) {
   const queryClient = useQueryClient();
@@ -36,6 +43,9 @@ export function BoardDialog({ conversation, open, onOpenChange }: { conversation
   const [editing, setEditing] = useState<string | null>(null);
   const [newColumn, setNewColumn] = useState("");
   const [showPlaybooks, setShowPlaybooks] = useState(false);
+  const [view, setView] = useState<View>("board");
+  /** Table and calendar open a card by switching back to the board view with it already expanded — the editing UI lives only there. */
+  const openCard = (cardId: string) => { setView("board"); setEditing(cardId); };
 
   /** Runs a change, then shows the board as the server now has it. */
   const change = async (action: () => Promise<unknown>, failure: string) => {
@@ -53,14 +63,23 @@ export function BoardDialog({ conversation, open, onOpenChange }: { conversation
       <DialogContent className="flex h-[80vh] max-w-6xl flex-col">
         <DialogHeader>
           <DialogTitle>Board · {conversation.name}</DialogTitle>
-          <Button type="button" variant="secondary" size="sm" className="absolute right-12 top-3" aria-expanded={showPlaybooks} onClick={() => setShowPlaybooks((on) => !on)}>
-            <ListChecks /> Playbooks
-          </Button>
+          {view === "board" && (
+            <Button type="button" variant="secondary" size="sm" className="absolute right-12 top-3" aria-expanded={showPlaybooks} onClick={() => setShowPlaybooks((on) => !on)}>
+              <ListChecks /> Playbooks
+            </Button>
+          )}
           <DialogDescription>{readOnly ? "This channel is archived, so its board is read-only." : "Everyone in the channel can add and move cards."}</DialogDescription>
+          <div className="flex gap-1" role="tablist" aria-label="Board view">
+            {VIEWS.map(({ id, label, icon: Icon }) => (
+              <Button key={id} type="button" role="tab" aria-selected={view === id} variant={view === id ? "secondary" : "ghost"} size="sm" onClick={() => setView(id)}>
+                <Icon /> {label}
+              </Button>
+            ))}
+          </div>
         </DialogHeader>
         {isLoading && <div className="grid flex-1 place-items-center"><Loader2 className="size-5 animate-spin text-fg-subtle" /></div>}
         {isError && <p className="p-5 text-sm text-danger">The board could not be loaded.</p>}
-        {columns && (
+        {columns && view === "board" && (
           <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4">
             {columns.map((column) => (
               <Column key={column.id} column={column} columns={columns} readOnly={readOnly} editing={editing} setEditing={setEditing}
@@ -79,6 +98,8 @@ export function BoardDialog({ conversation, open, onOpenChange }: { conversation
             )}
           </div>
         )}
+        {columns && view === "table" && <TableView columns={columns} onOpenCard={openCard} />}
+        {columns && view === "calendar" && <CalendarView columns={columns} onOpenCard={openCard} />}
       </DialogContent>
     </Dialog>
   );
@@ -205,6 +226,107 @@ function Card({ card, columnId, columns, readOnly, open, setOpen, members, label
         {!readOnly && <Button type="button" size="icon-sm" variant="ghost" aria-label="Delete card" onClick={() => void change(() => boardService.removeCard(channelId, card.id), "Could not delete the card")}><Trash2 /></Button>}
       </div>
     </form>
+  );
+}
+
+/** Every card, across every column, as rows — for scanning or sorting the whole board at once. */
+function TableView({ columns, onOpenCard }: { columns: BoardColumn[]; onOpenCard: (cardId: string) => void }) {
+  const todayStr = today();
+  const rows = columns.flatMap((column) => column.cards.map((card) => ({ ...card, columnName: column.name })));
+  if (rows.length === 0) return <div className="grid flex-1 place-items-center text-sm text-fg-subtle">No cards yet.</div>;
+  return (
+    <div className="min-h-0 flex-1 overflow-auto p-4">
+      <table className="w-full border-collapse text-sm">
+        <thead>
+          <tr className="border-b border-border text-left text-2xs font-medium uppercase tracking-wide text-fg-subtle">
+            <th className="px-2 py-1.5">Title</th>
+            <th className="px-2 py-1.5">Column</th>
+            <th className="px-2 py-1.5">Assignee</th>
+            <th className="px-2 py-1.5">Due date</th>
+            <th className="px-2 py-1.5">Labels</th>
+            <th className="px-2 py-1.5">Checklist</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((card) => (
+            <tr key={card.id} className="cursor-pointer border-b border-border hover:bg-surface-hover" onClick={() => onOpenCard(card.id)}>
+              <td className="max-w-xs truncate px-2 py-1.5 font-medium">{card.title}</td>
+              <td className="px-2 py-1.5 text-fg-muted">{card.columnName}</td>
+              <td className="px-2 py-1.5 text-fg-muted">{card.assigneeName ?? "—"}</td>
+              <td className={cn("px-2 py-1.5", card.dueDate && card.dueDate < todayStr ? "font-semibold text-danger" : "text-fg-muted")}>{card.dueDate ?? "—"}</td>
+              <td className="px-2 py-1.5">
+                <div className="flex flex-wrap gap-1">
+                  {card.labels.map((label) => (
+                    <span key={label.id} className={cn("rounded-full px-1.5 py-0.5 text-[0.625rem] font-medium text-white", LABEL_COLOR_CLASSES[label.color])}>{label.name}</span>
+                  ))}
+                </div>
+              </td>
+              <td className={cn("px-2 py-1.5", card.checklistTotal > 0 && card.checklistDone === card.checklistTotal ? "font-medium text-success" : "text-fg-muted")}>
+                {card.checklistTotal > 0 ? `${card.checklistDone}/${card.checklistTotal}` : "—"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** Every card with a due date, laid out on a month grid; cards with none are listed below it. */
+function CalendarView({ columns, onOpenCard }: { columns: BoardColumn[]; onOpenCard: (cardId: string) => void }) {
+  const [month, setMonth] = useState(() => { const now = new Date(); return { year: now.getFullYear(), month: now.getMonth() }; });
+  const cards = columns.flatMap((column) => column.cards);
+  const byDate = new Map<string, BoardCard[]>();
+  const undated: BoardCard[] = [];
+  for (const card of cards) {
+    if (!card.dueDate) { undated.push(card); continue; }
+    byDate.set(card.dueDate, [...(byDate.get(card.dueDate) ?? []), card]);
+  }
+  const { year, month: m } = month;
+  const startOffset = new Date(year, m, 1).getDay();
+  const daysInMonth = new Date(year, m + 1, 0).getDate();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const cells: (string | null)[] = [
+    ...Array.from<null>({ length: startOffset }).fill(null),
+    ...Array.from({ length: daysInMonth }, (_, i) => `${year}-${pad(m + 1)}-${pad(i + 1)}`),
+  ];
+  while (cells.length % 7 !== 0) cells.push(null);
+  const todayStr = today();
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+      <div className="flex items-center justify-between">
+        <Button type="button" variant="ghost" size="sm" onClick={() => setMonth(m === 0 ? { year: year - 1, month: 11 } : { year, month: m - 1 })}>← Prev</Button>
+        <h3 className="text-sm font-semibold">{new Date(year, m, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h3>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setMonth(m === 11 ? { year: year + 1, month: 0 } : { year, month: m + 1 })}>Next →</Button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-2xs font-semibold uppercase text-fg-subtle">
+        {WEEKDAYS.map((day) => <div key={day} className="px-1">{day}</div>)}
+      </div>
+      <div className="grid flex-1 grid-cols-7 gap-1">
+        {cells.map((date, i) => (
+          <div key={i} className={cn("flex min-h-20 flex-col gap-1 rounded-md border p-1", date === todayStr ? "border-accent" : "border-border", !date && "border-transparent")}>
+            {date && <span className="text-2xs text-fg-subtle">{Number(date.slice(-2))}</span>}
+            {date && (byDate.get(date) ?? []).map((card) => (
+              <button key={card.id} type="button" onClick={() => onOpenCard(card.id)} className="truncate rounded bg-surface-sunken px-1 py-0.5 text-left text-2xs hover:bg-surface-hover">
+                {card.title}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+      {undated.length > 0 && (
+        <div className="border-t border-border pt-2">
+          <h4 className="mb-1.5 text-2xs font-semibold uppercase text-fg-subtle">No due date</h4>
+          <div className="flex flex-wrap gap-1.5">
+            {undated.map((card) => (
+              <button key={card.id} type="button" onClick={() => onOpenCard(card.id)} className="rounded-md bg-surface-sunken px-2 py-1 text-xs hover:bg-surface-hover">{card.title}</button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -351,6 +473,10 @@ function Playbooks({ channelId, readOnly, change, onRan }: { channelId: string; 
   const [name, setName] = useState("");
   const [steps, setSteps] = useState("");
   const lines = steps.split("\n").map((line) => line.trim()).filter(Boolean);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editSteps, setEditSteps] = useState("");
+  const editLines = editSteps.split("\n").map((line) => line.trim()).filter(Boolean);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["playbooks"] });
   const attempt = async (action: () => Promise<unknown>, failure: string) => {
     try {
@@ -367,18 +493,40 @@ function Playbooks({ channelId, readOnly, change, onRan }: { channelId: string; 
       <p className="px-1 text-2xs text-fg-subtle">Running one adds a card for each step to the first column.</p>
       <div className="flex min-h-0 flex-col gap-1.5 overflow-y-auto">
         {(playbooks ?? []).length === 0 && <p className="px-1 text-xs text-fg-subtle">No playbooks yet.</p>}
-        {(playbooks ?? []).map((playbook: Playbook) => (
-          <div key={playbook.id} className="rounded-md border border-border p-1.5">
-            <div className="flex items-center gap-1">
-              <span className="flex-1 truncate text-sm font-medium">{playbook.name}</span>
-              {!readOnly && <Button type="button" size="sm" variant="secondary" aria-label={`Run ${playbook.name}`}
-                onClick={() => void change(() => playbookService.run(channelId, playbook.id), "Could not run the playbook").then(onRan)}>Run</Button>}
-              {playbook.createdBy === me?.id && <Button type="button" size="icon-sm" variant="ghost" aria-label={`Delete ${playbook.name}`}
-                onClick={() => void attempt(() => playbookService.remove(playbook.id), "Could not delete the playbook").then(refresh)}><Trash2 /></Button>}
+        {(playbooks ?? []).map((playbook: Playbook) =>
+          editingId === playbook.id ? (
+            <form key={playbook.id} className="flex flex-col gap-1.5 rounded-md border border-accent bg-surface p-1.5" onSubmit={(event) => {
+              event.preventDefault();
+              if (!editName.trim() || editLines.length === 0) return;
+              void attempt(() => playbookService.update(playbook.id, { name: editName.trim(), steps: editLines }), "Could not save the playbook")
+                .then((saved) => { if (saved) setEditingId(null); void refresh(); });
+            }}>
+              <Input aria-label="Playbook name" className="h-8 text-xs" maxLength={80} value={editName} onChange={(event) => setEditName(event.target.value)} />
+              <textarea aria-label="Playbook steps" rows={4} className="w-full rounded-md border border-border bg-surface p-2 text-xs" placeholder="One step per line" value={editSteps} onChange={(event) => setEditSteps(event.target.value)} />
+              <div className="flex gap-1">
+                <Button type="submit" size="sm" disabled={!editName.trim() || editLines.length === 0}>Save</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setEditingId(null)}>Cancel</Button>
+              </div>
+            </form>
+          ) : (
+            <div key={playbook.id} className="rounded-md border border-border p-1.5">
+              <div className="flex items-center gap-1">
+                <span className="flex-1 truncate text-sm font-medium">{playbook.name}</span>
+                {!readOnly && <Button type="button" size="sm" variant="secondary" aria-label={`Run ${playbook.name}`}
+                  onClick={() => void change(() => playbookService.run(channelId, playbook.id), "Could not run the playbook").then(onRan)}>Run</Button>}
+                {playbook.createdBy === me?.id && (
+                  <>
+                    <Button type="button" size="icon-sm" variant="ghost" aria-label={`Edit ${playbook.name}`}
+                      onClick={() => { setEditingId(playbook.id); setEditName(playbook.name); setEditSteps(playbook.steps.join("\n")); }}><Pencil /></Button>
+                    <Button type="button" size="icon-sm" variant="ghost" aria-label={`Delete ${playbook.name}`}
+                      onClick={() => void attempt(() => playbookService.remove(playbook.id), "Could not delete the playbook").then(refresh)}><Trash2 /></Button>
+                  </>
+                )}
+              </div>
+              <p className="text-2xs text-fg-subtle">{playbook.steps.length} {playbook.steps.length === 1 ? "step" : "steps"}</p>
             </div>
-            <p className="text-2xs text-fg-subtle">{playbook.steps.length} {playbook.steps.length === 1 ? "step" : "steps"}</p>
-          </div>
-        ))}
+          ),
+        )}
       </div>
       <form className="flex flex-col gap-1.5 border-t border-border pt-2" onSubmit={(event) => {
         event.preventDefault();

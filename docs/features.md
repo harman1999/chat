@@ -90,6 +90,15 @@ visible without opening the card. Both reuse the task board's existing
 `board.updated` realtime event and permission checks — nothing new to
 announce or to lock down.
 
+A board also opens in **Table** or **Calendar** view, not just Kanban
+columns — a view switcher sits above the columns. Table lists every card
+from every column as one sortable-by-eye list (column, assignee, due date,
+labels, checklist progress); Calendar lays cards out on a month grid by due
+date, with undated cards listed below it. Both are read from the same board
+data the Kanban view already fetches, so there's no new endpoint; clicking a
+card in either view switches back to Board view with that card already
+expanded for editing.
+
 ### Integrations
 
 **Admin → Integrations** covers bot accounts, incoming webhooks, outgoing

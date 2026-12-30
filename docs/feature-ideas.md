@@ -25,7 +25,15 @@ webhooks, teams, shared channels and guest accounts are all already in
 
 - [x] Labels and per-card checklists on task board cards — built 2026-12-30.
   See [docs/features.md](features.md#board-labels-and-checklists).
-- [ ] A playbook *edit* screen (today it's API-only).
+- [x] A playbook *edit* screen — built 2026-12-30: an edit button next to
+  each playbook in the board's Playbooks panel (name + steps, same inline
+  form style as a card). The API already supported it
+  (`PATCH /playbooks/{id}`); this was frontend-only.
+- [x] Table and calendar views for a board, alongside the existing Kanban
+  columns (Mattermost/Focalboard-style view switching) — built 2026-12-30.
+  Frontend-only: both views are built from the same board data the Kanban
+  view already fetches. See
+  [docs/features.md](features.md#board-labels-and-checklists).
 
 ## Search & discovery
 
