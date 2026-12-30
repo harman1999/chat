@@ -14,9 +14,9 @@ webhooks, teams, shared channels and guest accounts are all already in
 - [ ] **Read receipts / "seen by"** — per-message or per-channel. Probably off
   by default in large channels, on in DMs/small groups, to avoid a privacy and
   performance surprise at scale.
-- [ ] **Voice messages** — record-and-send audio clips in the composer, reusing
-  the existing file-upload/scan/storage pipeline (no new storage work, just a
-  recorder UI and a waveform player).
+- [x] **Voice messages** — built 2026-12-30: a mic button records and attaches
+  like any file; the file-serving route now plays a real audio file inline
+  instead of forcing a download. See [docs/features.md](features.md#voice-messages).
 - [ ] **Inline message translation** — translate one incoming message in place.
   Useful for shared channels between workspaces, which already exist.
 

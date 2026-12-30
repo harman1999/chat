@@ -33,6 +33,23 @@ everyone looking at the channel live over the socket (`poll.voted`), without
 ever telling them which option anyone else picked — only the counts travel;
 each person's own choice is kept in their own copy of the message.
 
+### Voice messages
+
+The mic button next to Attach a file (`src/components/chat/composer/voice-recorder-button.tsx`)
+records with the browser's own `MediaRecorder` and attaches the result the same
+way any picked file is attached — same ticket-then-PUT upload, same malware
+scan, same size limit and storage; nothing on the server knows a file was
+recorded rather than picked. What changed to let it play back: the file
+content route (`src/app/api/v1/files/[id]/content/route.ts`) used to serve
+anything that was not a genuine raster image as a bare download, even a real
+audio file. It now also recognises a real audio container by its bytes
+(`server/lib/audio.ts`: WebM/Opus, Ogg, WAV, MP4/AAC, MP3) and serves it
+inline — but only when the upload was *also* declared as `audio/*` at upload
+time, so a video file (also a "ftyp" container) is never relabelled as
+playable audio; it stays exactly the download it always was. `AudioCard`
+(`src/components/messages/attachment-list.tsx`) is the inline `<audio>`
+player shown for an audio attachment.
+
 ### Integrations
 
 **Admin → Integrations** covers bot accounts, incoming webhooks, outgoing

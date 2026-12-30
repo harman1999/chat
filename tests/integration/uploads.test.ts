@@ -44,6 +44,35 @@ describe("uploaded files cannot run as the app", () => {
     expect(gif.headers.get("content-disposition")).toMatch(/^inline/);
   });
 
+  it("plays a genuine audio file inline when it is declared as audio and really is one — never by either alone", async () => {
+    const user = await (await createUser("member")).signIn();
+    const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]); // the EBML header MediaRecorder's WebM output starts with
+    const mp4Audio = Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from("ftypM4A ")]); // Safari's MediaRecorder output
+
+    const playable = await download(user, await upload(user, "voice-message.webm", "audio/webm", webm));
+    expect(playable.headers.get("content-type")).toBe("audio/webm");
+    expect(playable.headers.get("content-disposition")).toMatch(/^inline/);
+
+    const playableM4a = await download(user, await upload(user, "voice-message.m4a", "audio/mp4", mp4Audio));
+    expect(playableM4a.headers.get("content-type")).toBe("audio/mp4");
+    expect(playableM4a.headers.get("content-disposition")).toMatch(/^inline/);
+
+    // Real audio bytes, but not declared as audio: stays a download (the declared type still has to agree).
+    const notDeclaredAudio = await download(user, await upload(user, "mystery.bin", "application/octet-stream", webm));
+    expect(notDeclaredAudio.headers.get("content-type")).toBe("application/octet-stream");
+    expect(notDeclaredAudio.headers.get("content-disposition")).toMatch(/^attachment/);
+
+    // The same "ftyp" container claimed as a video: never relabelled as playable audio.
+    const video = await download(user, await upload(user, "clip.mp4", "video/mp4", mp4Audio));
+    expect(video.headers.get("content-type")).toBe("application/octet-stream");
+    expect(video.headers.get("content-disposition")).toMatch(/^attachment/);
+
+    // Audio declared, but the bytes are not really a recognised container: still just a download.
+    const fakeAudio = await download(user, await upload(user, "fake.webm", "audio/webm", Buffer.from("not actually audio")));
+    expect(fakeAudio.headers.get("content-type")).toBe("application/octet-stream");
+    expect(fakeAudio.headers.get("content-disposition")).toMatch(/^attachment/);
+  });
+
   it("neutralises hostile file names in the download header", async () => {
     const user = await (await createUser("member")).signIn();
     const id = await upload(user, 'a"b\\c/../d\r\nSet-Cookie: x=1.txt', "text/plain", Buffer.from("hi"));

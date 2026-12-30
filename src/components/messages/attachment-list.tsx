@@ -91,6 +91,23 @@ function ImageCard({ attachment }: { attachment: Attachment }) {
   );
 }
 
+function AudioCard({ attachment }: { attachment: Attachment }) {
+  return (
+    <div className="max-w-md space-y-1 rounded-md border border-border bg-surface-subtle p-2">
+      {/* The server only serves a real audio container inline (never by the declared type alone); anything
+          else it sent as a download, so this still degrades to a working link if a browser cannot play it. */}
+      <audio controls preload="metadata" src={attachment.url} className="h-9 w-full max-w-xs">
+        <a href={attachment.url} download={attachment.name}>
+          {attachment.name}
+        </a>
+      </audio>
+      <p className="truncate text-2xs text-fg-subtle">
+        {attachment.name} · {formatBytes(attachment.sizeBytes)}
+      </p>
+    </div>
+  );
+}
+
 export function AttachmentList({
   attachments,
   className,
@@ -105,6 +122,8 @@ export function AttachmentList({
       {attachments.map((attachment) =>
         attachment.kind === "image" ? (
           <ImageCard key={attachment.id} attachment={attachment} />
+        ) : attachment.kind === "audio" ? (
+          <AudioCard key={attachment.id} attachment={attachment} />
         ) : (
           <FileCard key={attachment.id} attachment={attachment} />
         ),

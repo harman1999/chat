@@ -33,6 +33,7 @@ import { AttachmentChips } from "./attachment-chips";
 import { CommandMenu } from "./command-menu";
 import { MentionMenu } from "./mention-menu";
 import { ScheduleMenu } from "./schedule-menu";
+import { VoiceRecorderButton } from "./voice-recorder-button";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from "@/lib/upload-limit";
 
 const MAX_HEIGHT = 200;
@@ -246,7 +247,7 @@ export function MessageComposer({ conversation, threadRootId, autoFocus }: Messa
     [draftKey, resize, setDraft],
   );
 
-  const attachFiles = useCallback(async (files: FileList | null) => {
+  const attachFiles = useCallback(async (files: FileList | File[] | null) => {
     if (!files?.length) return;
     const accepted: Attachment[] = [];
 
@@ -658,6 +659,8 @@ export function MessageComposer({ conversation, threadRootId, autoFocus }: Messa
               <Paperclip />
             </Button>
           </Hint>
+
+          <VoiceRecorderButton onRecorded={(file) => void attachFiles([file])} disabled={isSending} />
 
           <EmojiPicker
             side="top"

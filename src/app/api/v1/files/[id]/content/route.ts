@@ -1,3 +1,4 @@
+import { sniffAudio } from "@server/lib/audio";
 import { sniffImage } from "@server/lib/images";
 import { audit } from "@server/lib/audit";
 import { readBytes, handler, noContent, problem } from "@server/lib/http";
@@ -112,6 +113,17 @@ function sniffServableImage(data: Buffer): string | null {
   return head === "GIF87a" || head === "GIF89a" ? "image/gif" : null;
 }
 
+/**
+ * A real audio container (voice messages, or any audio file), by its bytes — gated on the attachment's
+ * own declared type too, so a video file (also a "ftyp" container) is never relabelled as playable
+ * audio; it stays an opaque download exactly as before. Still never on the declared type alone: a
+ * script or page named and claimed as "audio/*" still has to actually be one of these formats.
+ */
+function sniffServableAudio(data: Buffer, declaredMimeType: string): string | null {
+  if (!declaredMimeType.startsWith("audio/")) return null;
+  return sniffAudio(data);
+}
+
 export const GET = handler(async (_request: Request, ctx: { params: Promise<{ id: string }> }) => {
   const { user } = await requireSession();
   const { id } = await ctx.params;
@@ -146,14 +158,14 @@ export const GET = handler(async (_request: Request, ctx: { params: Promise<{ id
   // The type the uploader *declared* is not trusted: an HTML or SVG file served
   // as such from this origin runs as the app, with the viewer's session — one
   // click on a shared file would be an account takeover. Only a file whose bytes
-  // really are a raster image is shown in the page; everything else is sent as
-  // an opaque download.
-  const image = sniffServableImage(data);
+  // really are a raster image, or really are audio, is shown or played in the
+  // page; everything else is sent as an opaque download.
+  const servable = sniffServableImage(data) ?? sniffServableAudio(data, attachment.mime_type);
   const name = attachment.name.replace(/[\u0000-\u001f\u007f"\\/]/g, "_").slice(0, 200) || "file";
   return new Response(new Uint8Array(data), {
     headers: {
-      "Content-Type": image ?? "application/octet-stream",
-      "Content-Disposition": `${image ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "Content-Type": servable ?? "application/octet-stream",
+      "Content-Disposition": `${servable ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name)}`,
       "X-Content-Type-Options": "nosniff",
       // Belt and braces: even if something rendered it, nothing in it may run,
       // load, or reach the network.
