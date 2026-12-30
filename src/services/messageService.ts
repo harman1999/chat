@@ -213,6 +213,15 @@ export const messageService = {
     return request<void>(`/messages/${id}/vote`, { method: "DELETE" });
   },
 
+  /** Translates one message for the caller only — nothing is stored or shown to anyone else. */
+  async translate(id: ID, targetLang: string): Promise<{ text: string; sourceLang: string; targetLang: string }> {
+    if (USE_MOCK_TRANSPORT) return mockResolve({ text: "(mock translation)", sourceLang: "en", targetLang }, 200);
+    return request<{ text: string; sourceLang: string; targetLang: string }>(`/messages/${id}/translate`, {
+      method: "POST",
+      body: { targetLang },
+    });
+  },
+
   async setPinned(id: ID, isPinned: boolean): Promise<void> {
     if (USE_MOCK_TRANSPORT) return mockResolve(undefined, 120);
     return request<void>(`/messages/${id}/pin`, { method: "PUT", body: { isPinned } });

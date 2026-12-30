@@ -11,14 +11,15 @@ webhooks, teams, shared channels and guest accounts are all already in
 - [x] **Polls** — built 2026-12-30: `/poll` in the composer, single-select
   voting with live counts over the socket, closes by time or vote count. See
   [docs/features.md](features.md#polls).
-- [ ] **Read receipts / "seen by"** — per-message or per-channel. Probably off
-  by default in large channels, on in DMs/small groups, to avoid a privacy and
-  performance surprise at scale.
+- [x] **Read receipts / "seen by"** — built 2026-12-30: reuses the existing
+  unread-count read cursor, shown only in a DM/group DM or a channel small
+  enough to stay meaningful. See [docs/features.md](features.md#read-receipts).
 - [x] **Voice messages** — built 2026-12-30: a mic button records and attaches
   like any file; the file-serving route now plays a real audio file inline
   instead of forcing a download. See [docs/features.md](features.md#voice-messages).
-- [ ] **Inline message translation** — translate one incoming message in place.
-  Useful for shared channels between workspaces, which already exist.
+- [x] **Inline message translation** — built 2026-12-30: "Translate to…" on any
+  message, via DeepL (needs `DEEPL_API_KEY`). See
+  [docs/features.md](features.md#inline-translation).
 
 ## Boards (flagged earlier as not done)
 

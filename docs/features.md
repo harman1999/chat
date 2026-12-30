@@ -50,6 +50,33 @@ playable audio; it stays exactly the download it always was. `AudioCard`
 (`src/components/messages/attachment-list.tsx`) is the inline `<audio>`
 player shown for an audio attachment.
 
+### Read receipts
+
+"Seen by …" under your own latest message in a conversation — a DM, group DM,
+or a channel with few enough members that it stays meaningful
+(`server/repo/channels.ts`: `MAX_RECEIPTS_MEMBERS`, 12; everywhere else
+`GET /api/v1/channels/{id}/receipts` comes back empty rather than erroring, so
+nothing special is needed on the large-channel side). No new table: it reads
+the same per-person `channel_members.last_read_at` cursor the unread badge
+already uses, and a message counts as seen once a member's cursor has passed
+its time. Marking a channel read now also announces `channel.read` over the
+socket (`{ channelId, userId, lastReadAt }`) where receipts are shown at all,
+so an open conversation updates live rather than only on next load — unlike a
+poll's vote, a read cursor is not private, so nothing here is hidden from
+anyone who can already see who is in the channel.
+
+### Inline translation
+
+"Translate to …" on any message (a language submenu in its hover menu) calls
+`POST /api/v1/messages/{id}/translate` and shows the result under the message,
+with a button back to the original — nothing is stored or sent to anyone
+else, so there is no "whose translation is this" to keep straight. Goes
+through DeepL (`server/lib/translate.ts`); set `DEEPL_API_KEY` (and optionally
+`DEEPL_API_URL`, for a self-hosted gateway) or the action answers "not set up"
+rather than failing oddly. A provider outage answers "try again", never a
+crash — the same convention outgoing mail already uses for an unreachable
+SMTP server.
+
 ### Integrations
 
 **Admin → Integrations** covers bot accounts, incoming webhooks, outgoing

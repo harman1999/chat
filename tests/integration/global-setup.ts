@@ -62,11 +62,24 @@ export default async function setup() {
     await redis.quit();
   }
 
+  const teardowns: (() => Promise<void>)[] = [];
+
   // The app under test scans uploads with a scanner at CLAMAV_HOST:CLAMAV_PORT; here that is a
   // stand-in that speaks clamd's protocol (see fake-clamd.ts), alive for the whole run.
   if (process.env.CLAMAV_HOST) {
     const { startFakeClamd } = await import("./fake-clamd");
     const scanner = await startFakeClamd(Number(process.env.CLAMAV_PORT), process.env.CLAMAV_HOST);
-    return () => new Promise<void>((resolve) => scanner.close(() => resolve()));
+    teardowns.push(() => new Promise<void>((resolve) => scanner.close(() => resolve())));
   }
+
+  // Inline translation calls DEEPL_API_URL; here that is a stand-in with the same request and
+  // response shape (see fake-deepl.ts), so the feature is tested without a real provider.
+  if (process.env.DEEPL_API_URL) {
+    const { startFakeDeepl } = await import("./fake-deepl");
+    const url = new URL(process.env.DEEPL_API_URL);
+    const translator = await startFakeDeepl(Number(url.port), url.hostname);
+    teardowns.push(() => new Promise<void>((resolve) => translator.close(() => resolve())));
+  }
+
+  if (teardowns.length) return () => Promise.all(teardowns.map((teardown) => teardown())).then(() => undefined);
 }

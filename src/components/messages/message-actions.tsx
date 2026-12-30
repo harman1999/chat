@@ -6,6 +6,7 @@ import {
   Bookmark,
   BookmarkCheck,
   Copy,
+  Languages,
   Link2,
   MessageSquareReply,
   MoreVertical,
@@ -16,6 +17,7 @@ import {
   Trash2,
   MailOpen,
 } from "lucide-react";
+import { TRANSLATE_LANGUAGES } from "@/lib/translate-languages";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -107,6 +109,7 @@ export interface MessageActionHandlers {
   onDelete: () => void;
   onTogglePin: () => void;
   onMarkUnread: () => void;
+  onTranslate: (targetLang: string) => void;
 }
 
 /**
@@ -275,6 +278,19 @@ export function MessageActions({
               >
                 Pick a date and time…
               </DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Languages />
+              Translate to
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="max-h-72 w-44 overflow-y-auto">
+              {TRANSLATE_LANGUAGES.map((lang) => (
+                <DropdownMenuItem key={lang.code} onSelect={() => handlers.onTranslate(lang.code)}>
+                  {lang.label}
+                </DropdownMenuItem>
+              ))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
           <DropdownMenuItem onSelect={handlers.onMarkUnread}>

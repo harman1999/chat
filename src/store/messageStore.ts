@@ -20,6 +20,8 @@ interface MessageState {
   draftByChannel: Record<ID, string>;
   /** Transient per-channel typing presence, keyed by user id. */
   typingByChannel: Record<ID, ID[]>;
+  /** Other members' read cursors, per channel, keyed by user id — "seen by" is derived from this plus a message's own timestamp. */
+  readReceiptsByChannel: Record<ID, Record<ID, string>>;
 
   /** Reply ids per thread root, ascending. Roots stay in `idsByChannel`. */
   idsByThread: Record<ID, ID[]>;
@@ -35,6 +37,10 @@ interface MessageState {
   toggleReaction: (id: ID, emoji: string, name: string, userId: ID) => void;
   setDraft: (channelId: ID, value: string) => void;
   setTyping: (channelId: ID, userId: ID, isTyping: boolean) => void;
+  /** Replaces a channel's read receipts wholesale — used to seed it when the channel is opened. */
+  setReadReceipts: (channelId: ID, items: { userId: ID; lastReadAt: string }[]) => void;
+  /** Moves one person's read cursor forward, from a live `channel.read` event. */
+  markChannelRead: (channelId: ID, userId: ID, lastReadAt: string) => void;
 
   ingestThread: (rootId: ID, replies: Message[]) => void;
   addReply: (rootId: ID, reply: Message) => void;
@@ -65,6 +71,7 @@ export const useMessageStore = create<MessageState>()((set) => ({
   hasMoreByChannel: {},
   draftByChannel: {},
   typingByChannel: {},
+  readReceiptsByChannel: {},
   idsByThread: {},
   threadMetaByRootId: {},
 
@@ -291,6 +298,22 @@ export const useMessageStore = create<MessageState>()((set) => ({
       if (next === current) return state;
       return { typingByChannel: { ...state.typingByChannel, [channelId]: next } };
     }),
+
+  setReadReceipts: (channelId, items) =>
+    set((state) => ({
+      readReceiptsByChannel: {
+        ...state.readReceiptsByChannel,
+        [channelId]: Object.fromEntries(items.map((item) => [item.userId, item.lastReadAt])),
+      },
+    })),
+
+  markChannelRead: (channelId, userId, lastReadAt) =>
+    set((state) => ({
+      readReceiptsByChannel: {
+        ...state.readReceiptsByChannel,
+        [channelId]: { ...state.readReceiptsByChannel[channelId], [userId]: lastReadAt },
+      },
+    })),
 }));
 
 /** Builds a client-side message for optimistic rendering before the server replies. */

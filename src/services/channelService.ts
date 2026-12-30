@@ -88,6 +88,13 @@ export const channelService = {
     return request<void>(`/channels/${id}/read`, { method: "POST" });
   },
 
+  /** Everyone else's read cursor, for "seen by" — empty where receipts are not shown (a large channel). */
+  async readReceipts(id: ID): Promise<{ userId: ID; lastReadAt: string }[]> {
+    if (USE_MOCK_TRANSPORT) return mockResolve([], 40);
+    const { items } = await request<{ items: { userId: ID; lastReadAt: string }[] }>(`/channels/${id}/receipts`);
+    return items;
+  },
+
   /** Convenience for search / jump-to dialogs. */
   async searchConversations(query: string): Promise<Channel[]> {
     const needle = query.trim().toLowerCase();

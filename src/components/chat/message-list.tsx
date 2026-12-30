@@ -5,7 +5,7 @@ import { ArrowDown, Loader2, MessagesSquare } from "lucide-react";
 import { EmptyState, ErrorState } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { MessageItem } from "@/components/messages/message-item";
-import { useMessages } from "@/hooks";
+import { useCurrentUserId, useMessages } from "@/hooks";
 import { useUIStore } from "@/store";
 import { cn } from "@/lib/utils";
 import type { Channel } from "@/types";
@@ -23,6 +23,8 @@ export function MessageList({ conversation }: { conversation: Channel }) {
   const channelId = conversation.id;
   const { rows, messages, isPending, isError, refetch, hasMore, isLoadingOlder, loadOlder } =
     useMessages(channelId);
+  const currentUserId = useCurrentUserId();
+  const lastOwnMessageId = [...messages].reverse().find((message) => message.authorId === currentUserId)?.id;
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const topSentinelRef = useRef<HTMLDivElement>(null);
@@ -197,6 +199,7 @@ export function MessageList({ conversation }: { conversation: Channel }) {
                 message={row.message}
                 isGroupStart={row.isGroupStart}
                 isGroupEnd={row.isGroupEnd}
+                isLastOwnMessage={row.message.id === lastOwnMessageId}
               />
             );
           })

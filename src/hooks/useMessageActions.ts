@@ -149,6 +149,12 @@ export function useMessageActions(message: Message) {
     });
   }, [addReply, message, remove, removeReply, upsert]);
 
+  /** Left for the caller to await directly — the result is shown inline, not announced by a toast. */
+  const translate = useCallback(
+    (targetLang: string) => messageService.translate(message.id, targetLang),
+    [message.id],
+  );
+
   const onMarkUnread = useCallback(() => {
     toast.success("Marked unread", { description: "This conversation will show as unread." });
   }, []);
@@ -175,7 +181,8 @@ export function useMessageActions(message: Message) {
       onDelete,
       onMarkUnread,
       saveEdit,
+      translate,
     }),
-    [onCopyLink, onCopyText, onDelete, onMarkUnread, onReact, onReply, onToggleSave, onTogglePin, onVote, saveEdit],
+    [onCopyLink, onCopyText, onDelete, onMarkUnread, onReact, onReply, onToggleSave, onTogglePin, onVote, saveEdit, translate],
   );
 }

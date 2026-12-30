@@ -103,6 +103,9 @@ function mapChannel(row: ChannelRow, workspaceId: string): Channel {
   };
 }
 
+/** Read receipts are shown only where "seen by everyone" stays meaningful: a DM/group DM, or a channel small enough to read at a glance. */
+export const MAX_RECEIPTS_MEMBERS = 12;
+
 export const channelsRepo = {
   async listChannels(workspaceId: string, userId: string): Promise<Channel[]> {
     const rows = await query<ChannelRow>(
@@ -360,15 +363,34 @@ export const channelsRepo = {
    * the channel and as an entry in the bell — and reading the channel and
    * still being told about it would be the same unread message counted twice.
    */
-  async markRead(channelId: string, userId: string): Promise<void> {
-    await query(
-      `UPDATE channel_members SET last_read_at = now() WHERE channel_id = $1 AND user_id = $2`,
+  async markRead(channelId: string, userId: string): Promise<{ lastReadAt: string } | null> {
+    const rows = await query<{ last_read_at: Date }>(
+      `UPDATE channel_members SET last_read_at = now() WHERE channel_id = $1 AND user_id = $2 RETURNING last_read_at`,
       [channelId, userId],
     );
     await query(
       `UPDATE notifications SET is_read = true WHERE channel_id = $1 AND user_id = $2 AND NOT is_read`,
       [channelId, userId],
     );
+    return rows[0] ? { lastReadAt: rows[0].last_read_at.toISOString() } : null;
+  },
+
+  async qualifiesForReceipts(channelId: string): Promise<boolean> {
+    const row = await queryOne<{ kind: ChannelKind; member_count: number }>(
+      `SELECT kind, member_count FROM channels WHERE id = $1`,
+      [channelId],
+    );
+    if (!row) return false;
+    return row.kind === "dm" || row.kind === "group_dm" || row.member_count <= MAX_RECEIPTS_MEMBERS;
+  },
+
+  /** Everyone else's read cursor in the channel, for "seen by" — the caller's own is not interesting to themself. Names are resolved client-side from the member list already loaded there. */
+  async readReceipts(channelId: string, excludeUserId: string): Promise<{ userId: string; lastReadAt: string }[]> {
+    const rows = await query<{ user_id: string; last_read_at: Date }>(
+      `SELECT user_id, last_read_at FROM channel_members WHERE channel_id = $1 AND user_id <> $2`,
+      [channelId, excludeUserId],
+    );
+    return rows.map((row) => ({ userId: row.user_id, lastReadAt: row.last_read_at.toISOString() }));
   },
 
   async setFavorite(channelId: string, userId: string, isFavorite: boolean): Promise<void> {

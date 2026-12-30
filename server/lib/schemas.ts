@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from "../../src/lib/upload-limit";
+import { TRANSLATE_LANGUAGES } from "./translate";
 
 /**
  * Request schemas for every endpoint that takes a body.
@@ -121,6 +122,10 @@ export const messageBodySchema = z.object({
 
 export const pollVoteSchema = z.object({
   optionId: id,
+});
+
+export const translateSchema = z.object({
+  targetLang: z.enum(TRANSLATE_LANGUAGES),
 });
 
 export const messageEditSchema = z.object({

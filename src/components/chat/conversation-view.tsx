@@ -5,7 +5,7 @@ import { MessagesSquare } from "lucide-react";
 import { EmptyState } from "@/components/common";
 import { channelService } from "@/services";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useActiveConversation, useMarkConversationRead } from "@/hooks";
+import { useActiveConversation, useMarkConversationRead, useReadReceipts } from "@/hooks";
 import { useMessageStore, useSettingsStore, useWorkspaceStore } from "@/store";
 import { ChannelHeader } from "./channel-header";
 import { MessageComposer } from "./composer/message-composer";
@@ -24,6 +24,7 @@ export function ConversationView() {
   );
   const showTypingIndicators = useSettingsStore((state) => state.messages.showTypingIndicators);
   useMarkConversationRead(conversation?.id);
+  useReadReceipts(conversation?.id);
 
   // Someone in no channel and no direct message has nothing to open. A query with no id to ask about stays
   // "pending" forever, which showed a loading skeleton for good; once both lists are in and empty, say so.

@@ -53,6 +53,8 @@ export NEXT_PUBLIC_USE_MOCK=false NEXT_PUBLIC_API_URL=/api/v1 NEXT_PUBLIC_WS_URL
 export POW_MIN_BITS=10
 # Uploads are scanned: by a stand-in for clamd that the test run starts (tests/integration/fake-clamd.ts).
 export CLAMAV_HOST=127.0.0.1 CLAMAV_PORT=13310
+# Inline translation talks to a stand-in for DeepL that the test run starts (tests/integration/fake-deepl.ts).
+export DEEPL_API_KEY=test-deepl-key-not-real DEEPL_API_URL=http://127.0.0.1:13311/v2/translate
 export LDAP_SYNC=off  # the directory check is run by hand in its test
 export SCHEDULED_MESSAGES_SECONDS=1  # so a scheduled message is sent within a second of its time
 export WORKFLOW_JOINS_SECONDS=1  # and a "someone joins" workflow runs within a second of the join

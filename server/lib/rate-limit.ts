@@ -372,6 +372,14 @@ export const LINK_PREVIEW_RULE: RateLimitRule = {
   name: "link-previews",
 };
 
+/** Each call is a paid request to an outside translator. */
+export const TRANSLATE_RULE: RateLimitRule = {
+  limit: 60,
+  windowSeconds: 60,
+  scope: "identity",
+  name: "translate",
+};
+
 /** Search runs four queries per call. */
 export const SEARCH_RULE: RateLimitRule = {
   limit: 60,

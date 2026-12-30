@@ -25,6 +25,12 @@ interface TypingPayload {
   userId: ID;
 }
 
+interface ChannelReadPayload {
+  channelId: ID;
+  userId: ID;
+  lastReadAt: string;
+}
+
 /**
  * Applies inbound socket events to the message store.
  *
@@ -133,6 +139,10 @@ export function useRealtimeBridge() {
 
       realtimeClient.on<TypingPayload>("typing.stopped", ({ payload }) => {
         store().setTyping(payload.channelId, payload.userId, false);
+      }),
+
+      realtimeClient.on<ChannelReadPayload>("channel.read", ({ payload }) => {
+        store().markChannelRead(payload.channelId, payload.userId, payload.lastReadAt);
       }),
 
       // Joining, leaving or archiving changes which conversations exist for

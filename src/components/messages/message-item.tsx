@@ -2,11 +2,13 @@
 
 import { memo, useCallback, useRef, useState } from "react";
 import { AlertCircle, Bot, Pin, UserPlus } from "lucide-react";
+import { toast } from "sonner";
 import { UserAvatar } from "@/components/common";
 import { useCurrentUserId, useUser } from "@/hooks";
 import { useTimeFormatter } from "@/hooks";
 import { cn } from "@/lib/utils";
 import { useMessageActions } from "@/hooks/useMessageActions";
+import { isApiError } from "@/services/http";
 import type { Message } from "@/types";
 import { AttachmentList } from "./attachment-list";
 import { MessageActions } from "./message-actions";
@@ -15,7 +17,9 @@ import { MessageBody } from "./message-body";
 import { MessageEditor } from "./message-editor";
 import { PollCard } from "./poll-card";
 import { ReactionBar } from "./reaction-bar";
+import { ReadReceiptLine } from "./read-receipt-line";
 import { ThreadSummary } from "./thread-summary";
+import { TranslationResult } from "./translation-result";
 
 /** Join/leave/topic notices — one quiet line, never a full message block. */
 function SystemMessage({ message }: { message: Message }) {
@@ -41,12 +45,27 @@ interface MessageItemProps {
   isGroupEnd: boolean;
   /** Renders without hover actions or thread affordance — used inside threads. */
   variant?: "channel" | "thread";
+  /** The most recent message the viewer sent in this channel — "seen by" is only worth showing there. */
+  isLastOwnMessage?: boolean;
 }
 
-function MessageItemImpl({ message, isGroupStart, isGroupEnd, variant = "channel" }: MessageItemProps) {
+function MessageItemImpl({ message, isGroupStart, isGroupEnd, variant = "channel", isLastOwnMessage }: MessageItemProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [translation, setTranslation] = useState<{ text: string; sourceLang: string } | null>(null);
   const actions = useMessageActions(message);
+
+  const onTranslate = useCallback(
+    async (targetLang: string) => {
+      try {
+        const result = await actions.translate(targetLang);
+        setTranslation(result);
+      } catch (error) {
+        toast.error(isApiError(error) ? error.message : "Translation failed");
+      }
+    },
+    [actions],
+  );
   const formatTime = useTimeFormatter();
   const currentUserId = useCurrentUserId();
   const author = useUser(message.authorId);
@@ -171,7 +190,17 @@ function MessageItemImpl({ message, isGroupStart, isGroupEnd, variant = "channel
               />
             )}
             {variant === "channel" && <ThreadSummary message={message} onOpen={actions.onReply} />}
+            {translation && (
+              <TranslationResult
+                text={translation.text}
+                sourceLang={translation.sourceLang}
+                onDismiss={() => setTranslation(null)}
+              />
+            )}
           </>
+        )}
+        {isMine && isLastOwnMessage && !isEditing && (
+          <ReadReceiptLine channelId={message.channelId} createdAt={message.createdAt} />
         )}
 
         {isFailed && (
@@ -199,7 +228,7 @@ function MessageItemImpl({ message, isGroupStart, isGroupEnd, variant = "channel
             canReply={!message.threadRootId}
             isMenuOpen={isMenuOpen}
             onMenuOpenChange={setIsMenuOpen}
-            handlers={{ ...actions, onEdit: () => setIsEditing(true) }}
+            handlers={{ ...actions, onEdit: () => setIsEditing(true), onTranslate }}
           />
         </div>
       )}

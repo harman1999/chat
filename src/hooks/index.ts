@@ -15,6 +15,7 @@ export { useElementWidth } from "./useElementWidth";
 export { useHotkeys } from "./useHotkeys";
 export { useJumpToMessage } from "./useJumpToMessage";
 export { useMarkConversationRead } from "./useMarkConversationRead";
+export { useReadReceipts } from "./useReadReceipts";
 export { useMentions } from "./useMentions";
 export { useNotifications } from "./useNotifications";
 export { usePreferences, useTimeFormatter } from "./usePreferences";

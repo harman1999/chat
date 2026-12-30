@@ -341,6 +341,8 @@ export type RealtimeEventName =
   | "channel.membership"
   /** A channel's task board changed; anyone with it open should re-read it. */
   | "board.updated"
+  /** Someone read up to a point in the channel: `{ channelId, userId, lastReadAt }`. Only sent where "seen by" is shown at all. */
+  | "channel.read"
   /** Who is in a channel's call changed: `{ channelId, participants: userId[] }`. */
   /** Sent by a client: join or leave the call in a channel. */
   | "call.join"
