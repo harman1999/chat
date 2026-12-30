@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { useCurrentUser } from "@/hooks";
 import { boardService, channelService, playbookService } from "@/services";
 import type { Playbook } from "@/services";
-import type { BoardCard, BoardColumn } from "@/services";
+import type { BoardCard, BoardColumn, BoardLabel } from "@/services";
 import { cn } from "@/lib/utils";
 import type { Channel } from "@/types";
 
@@ -19,6 +19,12 @@ const today = () => new Date().toISOString().slice(0, 10);
 const DRAG_TYPE = "application/x-helix-card";
 const select = "h-8 w-full rounded-md border border-border bg-surface px-2 text-xs text-fg";
 
+const LABEL_COLORS = ["red", "orange", "yellow", "green", "blue", "purple", "gray"] as const;
+const LABEL_COLOR_CLASSES: Record<string, string> = {
+  red: "bg-red-500", orange: "bg-orange-500", yellow: "bg-yellow-500", green: "bg-green-500",
+  blue: "bg-blue-500", purple: "bg-purple-500", gray: "bg-gray-500",
+};
+
 /** The channel's task board: columns of cards. Cards are moved with a menu, not by dragging. */
 export function BoardDialog({ conversation, open, onOpenChange }: { conversation: Channel; open: boolean; onOpenChange: (open: boolean) => void }) {
   const queryClient = useQueryClient();
@@ -26,6 +32,7 @@ export function BoardDialog({ conversation, open, onOpenChange }: { conversation
   const readOnly = conversation.isArchived;
   const { data: columns, isLoading, isError } = useQuery({ queryKey: key, queryFn: () => boardService.get(conversation.id), enabled: open });
   const { data: members } = useQuery({ queryKey: ["channel-members", conversation.id], queryFn: () => channelService.members(conversation.id), enabled: open });
+  const { data: labels } = useQuery({ queryKey: [...key, "labels"], queryFn: () => boardService.labels(conversation.id), enabled: open });
   const [editing, setEditing] = useState<string | null>(null);
   const [newColumn, setNewColumn] = useState("");
   const [showPlaybooks, setShowPlaybooks] = useState(false);
@@ -57,7 +64,7 @@ export function BoardDialog({ conversation, open, onOpenChange }: { conversation
           <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4">
             {columns.map((column) => (
               <Column key={column.id} column={column} columns={columns} readOnly={readOnly} editing={editing} setEditing={setEditing}
-                members={members ?? []} channelId={conversation.id} change={change} />
+                members={members ?? []} labels={labels ?? []} channelId={conversation.id} change={change} />
             ))}
             {showPlaybooks && <Playbooks channelId={conversation.id} readOnly={readOnly} change={change} onRan={() => setShowPlaybooks(false)} />}
             {!readOnly && (
@@ -79,9 +86,9 @@ export function BoardDialog({ conversation, open, onOpenChange }: { conversation
 
 type Change = (action: () => Promise<unknown>, failure: string) => Promise<void>;
 
-function Column({ column, columns, readOnly, editing, setEditing, members, channelId, change }: {
+function Column({ column, columns, readOnly, editing, setEditing, members, labels, channelId, change }: {
   column: BoardColumn; columns: BoardColumn[]; readOnly: boolean; editing: string | null; setEditing: (id: string | null) => void;
-  members: { id: string; displayName?: string; name?: string }[]; channelId: string; change: Change;
+  members: { id: string; displayName?: string; name?: string }[]; labels: BoardLabel[]; channelId: string; change: Change;
 }) {
   const [title, setTitle] = useState("");
   const [name, setName] = useState<string | null>(null);
@@ -118,7 +125,7 @@ function Column({ column, columns, readOnly, editing, setEditing, members, chann
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
         {column.cards.map((card) => (
           <Card key={card.id} card={card} columnId={column.id} columns={columns} readOnly={readOnly} open={editing === card.id}
-            setOpen={(on) => setEditing(on ? card.id : null)} members={members} channelId={channelId} change={change} />
+            setOpen={(on) => setEditing(on ? card.id : null)} members={members} labels={labels} channelId={channelId} change={change} />
         ))}
       </div>
       {!readOnly && (
@@ -135,9 +142,9 @@ function Column({ column, columns, readOnly, editing, setEditing, members, chann
   );
 }
 
-function Card({ card, columnId, columns, readOnly, open, setOpen, members, channelId, change }: {
+function Card({ card, columnId, columns, readOnly, open, setOpen, members, labels, channelId, change }: {
   card: BoardCard; columnId: string; columns: BoardColumn[]; readOnly: boolean; open: boolean; setOpen: (open: boolean) => void;
-  members: { id: string; displayName?: string; name?: string }[]; channelId: string; change: Change;
+  members: { id: string; displayName?: string; name?: string }[]; labels: BoardLabel[]; channelId: string; change: Change;
 }) {
   const [draft, setDraft] = useState({ title: card.title, description: card.description, assigneeId: card.assigneeId ?? "", dueDate: card.dueDate ?? "" });
   const overdue = card.dueDate !== null && card.dueDate < today();
@@ -147,11 +154,21 @@ function Card({ card, columnId, columns, readOnly, open, setOpen, members, chann
         onDragStart={(event) => { event.dataTransfer.setData(DRAG_TYPE, card.id); event.dataTransfer.effectAllowed = "move"; }}
         onClick={() => { setDraft({ title: card.title, description: card.description, assigneeId: card.assigneeId ?? "", dueDate: card.dueDate ?? "" }); setOpen(true); }}
         className="rounded-md border border-border bg-surface p-2 text-left text-sm shadow-sm hover:bg-surface-hover">
+        {card.labels.length > 0 && (
+          <div className="mb-1 flex flex-wrap gap-1">
+            {card.labels.map((label) => (
+              <span key={label.id} className={cn("rounded-full px-1.5 py-0.5 text-[0.5625rem] font-medium text-white", LABEL_COLOR_CLASSES[label.color])}>{label.name}</span>
+            ))}
+          </div>
+        )}
         <div className="break-words">{card.title}</div>
-        {(card.assigneeName || card.dueDate || card.commentCount > 0) && (
+        {(card.assigneeName || card.dueDate || card.commentCount > 0 || card.checklistTotal > 0) && (
           <div className="mt-1 flex justify-between gap-2 text-2xs text-fg-subtle">
             <span className="truncate">{card.assigneeName ?? ""}</span>
-            {card.commentCount > 0 && <span>{card.commentCount} {card.commentCount === 1 ? "comment" : "comments"}</span>}
+            <span className="flex shrink-0 gap-2">
+              {card.checklistTotal > 0 && <span className={cn(card.checklistDone === card.checklistTotal && "text-success")}>{card.checklistDone}/{card.checklistTotal}</span>}
+              {card.commentCount > 0 && <span>{card.commentCount} {card.commentCount === 1 ? "comment" : "comments"}</span>}
+            </span>
             {card.dueDate && <span className={cn(overdue && "font-semibold text-danger")}>{overdue ? "Overdue · " : "Due "}{card.dueDate}</span>}
           </div>
         )}
@@ -179,6 +196,8 @@ function Card({ card, columnId, columns, readOnly, open, setOpen, members, chann
           {columns.map((column) => <option key={column.id} value={column.id}>Move to: {column.name}</option>)}
         </select>
       )}
+      <LabelPicker channelId={channelId} cardId={card.id} labels={labels} selected={card.labels} readOnly={readOnly} change={change} />
+      <Checklist channelId={channelId} cardId={card.id} readOnly={readOnly} />
       <Comments channelId={channelId} cardId={card.id} readOnly={readOnly} />
       <div className="flex gap-1">
         {!readOnly && <Button type="submit" size="sm" className="flex-1">Save</Button>}
@@ -186,6 +205,97 @@ function Card({ card, columnId, columns, readOnly, open, setOpen, members, chann
         {!readOnly && <Button type="button" size="icon-sm" variant="ghost" aria-label="Delete card" onClick={() => void change(() => boardService.removeCard(channelId, card.id), "Could not delete the card")}><Trash2 /></Button>}
       </div>
     </form>
+  );
+}
+
+/** This board's labels, toggled on or off this card; "+" defines a new one (shared by the whole board, up to 20). */
+function LabelPicker({ channelId, cardId, labels, selected, readOnly, change }: {
+  channelId: string; cardId: string; labels: BoardLabel[]; selected: Pick<BoardLabel, "id" | "name" | "color">[]; readOnly: boolean; change: Change;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [color, setColor] = useState<(typeof LABEL_COLORS)[number]>("blue");
+  const selectedIds = new Set(selected.map((label) => label.id));
+  if (readOnly && labels.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1 border-t border-border pt-1.5" aria-label="Labels">
+      <div className="flex flex-wrap items-center gap-1">
+        {labels.map((label) => {
+          const on = selectedIds.has(label.id);
+          return (
+            <button key={label.id} type="button" disabled={readOnly}
+              aria-pressed={on}
+              onClick={() => void change(() => boardService.setCardLabel(channelId, cardId, label.id, !on), "Could not update the label")}
+              className={cn("rounded-full px-1.5 py-0.5 text-[0.5625rem] font-medium text-white transition-opacity", LABEL_COLOR_CLASSES[label.color], !on && "opacity-30")}>
+              {label.name}
+            </button>
+          );
+        })}
+        {!readOnly && (
+          <button type="button" aria-label="New label" className="rounded-full border border-dashed border-border px-1.5 py-0.5 text-[0.5625rem] text-fg-subtle hover:text-fg" onClick={() => setAdding((on) => !on)}>
+            +
+          </button>
+        )}
+      </div>
+      {adding && (
+        <form className="flex items-center gap-1" onSubmit={(event) => {
+          event.preventDefault();
+          const trimmed = name.trim();
+          if (!trimmed) return;
+          void change(() => boardService.addLabel(channelId, trimmed, color), "Could not add the label").then(() => { setAdding(false); setName(""); });
+        }}>
+          <Input aria-label="Label name" className="h-7 flex-1 text-xs" maxLength={40} value={name} onChange={(event) => setName(event.target.value)} />
+          <select aria-label="Label color" className={select} value={color} onChange={(event) => setColor(event.target.value as (typeof LABEL_COLORS)[number])}>
+            {LABEL_COLORS.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+          <Button type="submit" size="sm" disabled={!name.trim()}>Add</Button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** A card's checklist: plain items, checked off as they are done. Refreshes when the board does. */
+function Checklist({ channelId, cardId, readOnly }: { channelId: string; cardId: string; readOnly: boolean }) {
+  const queryClient = useQueryClient();
+  const key = ["board", channelId, "checklist", cardId];
+  const { data: items } = useQuery({ queryKey: key, queryFn: () => boardService.checklist(channelId, cardId) });
+  const [text, setText] = useState("");
+  const run = async (action: () => Promise<unknown>, failure: string) => {
+    try {
+      await action();
+    } catch (error) {
+      toast.error(failure, { description: (error as { message?: string })?.message });
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: ["board", channelId] });
+    }
+  };
+  if (readOnly && (items ?? []).length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1 border-t border-border pt-1.5" aria-label="Checklist">
+      {(items ?? []).map((item) => (
+        <label key={item.id} className="flex items-center gap-1.5 text-xs">
+          <input type="checkbox" checked={item.isDone} disabled={readOnly}
+            onChange={(event) => void run(() => boardService.setChecklistItemDone(channelId, cardId, item.id, event.target.checked), "Could not update the item")} />
+          <span className={cn("flex-1 break-words", item.isDone && "text-fg-subtle line-through")}>{item.text}</span>
+          {!readOnly && (
+            <button type="button" aria-label={`Delete ${item.text}`} className="text-fg-subtle hover:text-danger"
+              onClick={() => void run(() => boardService.removeChecklistItem(channelId, cardId, item.id), "Could not delete the item")}>
+              <Trash2 className="size-3" />
+            </button>
+          )}
+        </label>
+      ))}
+      {!readOnly && (
+        <Input aria-label="Add a checklist item" className="h-8 text-xs" placeholder="Add an item" maxLength={200} value={text} onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            const value = text.trim();
+            if (value) void run(() => boardService.addChecklistItem(channelId, cardId, value), "Could not add the item").then(() => setText(""));
+          }} />
+      )}
+    </div>
   );
 }
 

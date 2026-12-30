@@ -666,3 +666,10 @@ export const boardCardPatchSchema = z.object({
   columnId: z.string().min(1).max(100).optional(),
   position: z.number().int().min(0).max(1000).optional(),
 }).refine((value) => value.position === undefined || value.columnId !== undefined, { message: "position needs columnId", path: ["position"] });
+export const BOARD_LABEL_COLORS = ["red", "orange", "yellow", "green", "blue", "purple", "gray"] as const;
+export const boardLabelSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  color: z.enum(BOARD_LABEL_COLORS),
+});
+export const boardChecklistItemSchema = z.object({ text: z.string().trim().min(1).max(200) });
+export const boardChecklistItemPatchSchema = z.object({ isDone: z.boolean() });

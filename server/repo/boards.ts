@@ -4,7 +4,23 @@ import { query, queryOne, transaction } from "../db/client";
 export const MAX_COLUMNS = 20;
 export const MAX_CARDS = 500;
 export const MAX_COMMENTS_PER_CARD = 200;
+export const MAX_LABELS_PER_CHANNEL = 20;
+export const MAX_CHECKLIST_ITEMS_PER_CARD = 100;
 const DEFAULT_COLUMNS = ["To do", "In progress", "Done"];
+
+export interface BoardLabel {
+  id: string;
+  name: string;
+  color: string;
+  position: number;
+}
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  isDone: boolean;
+  position: number;
+}
 
 export interface BoardCard {
   id: string;
@@ -15,6 +31,9 @@ export interface BoardCard {
   dueDate: string | null;
   position: number;
   commentCount: number;
+  labels: Pick<BoardLabel, "id" | "name" | "color">[];
+  checklistDone: number;
+  checklistTotal: number;
 }
 
 export interface CardComment {
@@ -31,13 +50,14 @@ export interface BoardColumn {
   cards: BoardCard[];
 }
 
-export type BoardResult<T = void> = { ok: true; value: T } | { ok: false; reason: "not_found" | "forbidden" | "column_not_empty" | "limit" | "bad_assignee" | "bad_column" };
+export type BoardResult<T = void> = { ok: true; value: T } | { ok: false; reason: "not_found" | "forbidden" | "column_not_empty" | "limit" | "bad_assignee" | "bad_column" | "bad_label" };
 const ok = <T>(value: T): BoardResult<T> => ({ ok: true, value });
 const fail = (reason: Extract<BoardResult, { ok: false }>["reason"]): BoardResult<never> => ({ ok: false, reason });
 
 interface CardRow {
   id: string; column_id: string; title: string; description: string; assignee_id: string | null;
   assignee_name: string | null; due_date: string | null; position: number; comments: number;
+  labels: Pick<BoardLabel, "id" | "name" | "color">[] | null; checklist_done: number; checklist_total: number;
 }
 
 export interface CardFields {
@@ -64,7 +84,11 @@ export const boardsRepo = {
     const columns = await query<{ id: string; name: string; position: number }>(`SELECT id, name, position FROM board_columns WHERE channel_id = $1 ORDER BY position, id`, [channelId]);
     const cards = await query<CardRow>(
       `SELECT k.id, k.column_id, k.title, k.description, k.assignee_id, u.display_name AS assignee_name, to_char(k.due_date, 'YYYY-MM-DD') AS due_date, k.position,
-              (SELECT count(*)::int FROM board_card_comments c WHERE c.card_id = k.id) AS comments
+              (SELECT count(*)::int FROM board_card_comments c WHERE c.card_id = k.id) AS comments,
+              (SELECT coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name, 'color', l.color) ORDER BY l.position, l.id), '[]')
+                 FROM board_card_labels cl JOIN board_labels l ON l.id = cl.label_id WHERE cl.card_id = k.id) AS labels,
+              (SELECT count(*)::int FROM board_checklist_items ci WHERE ci.card_id = k.id AND ci.is_done) AS checklist_done,
+              (SELECT count(*)::int FROM board_checklist_items ci WHERE ci.card_id = k.id) AS checklist_total
          FROM board_cards k LEFT JOIN users u ON u.id = k.assignee_id
         WHERE k.channel_id = $1 ORDER BY k.position, k.created_at, k.id`,
       [channelId],
@@ -74,6 +98,7 @@ export const boardsRepo = {
       cards: cards.filter((card) => card.column_id === column.id).map((card) => ({
         id: card.id, title: card.title, description: card.description, assigneeId: card.assignee_id,
         assigneeName: card.assignee_name, dueDate: card.due_date, position: card.position, commentCount: card.comments,
+        labels: card.labels ?? [], checklistDone: card.checklist_done, checklistTotal: card.checklist_total,
       })),
     }));
   },
@@ -184,5 +209,84 @@ export const boardsRepo = {
     if (row.author_id !== userId) return fail("forbidden");
     await query(`DELETE FROM board_card_comments WHERE id = $1`, [commentId]);
     return ok(undefined);
+  },
+
+  /** The labels defined for a board — shared across its cards, not per-card. */
+  async labels(channelId: string): Promise<BoardLabel[]> {
+    const rows = await query<{ id: string; name: string; color: string; position: number }>(
+      `SELECT id, name, color, position FROM board_labels WHERE channel_id = $1 ORDER BY position, id`,
+      [channelId],
+    );
+    return rows;
+  },
+
+  async addLabel(channelId: string, name: string, color: string): Promise<BoardResult<string>> {
+    const count = await queryOne<{ n: number }>(`SELECT count(*)::int AS n FROM board_labels WHERE channel_id = $1`, [channelId]);
+    if ((count?.n ?? 0) >= MAX_LABELS_PER_CHANNEL) return fail("limit");
+    const id = `bl_${randomUUID()}`;
+    await query(
+      `INSERT INTO board_labels (id, channel_id, name, color, position) SELECT $1, $2, $3, $4, COALESCE(max(position) + 1, 0) FROM board_labels WHERE channel_id = $2`,
+      [id, channelId, name, color],
+    );
+    return ok(id);
+  },
+
+  /** Removing a label takes it off every card that had it (the join table cascades). */
+  async removeLabel(channelId: string, labelId: string): Promise<BoardResult> {
+    const rows = await query(`DELETE FROM board_labels WHERE id = $2 AND channel_id = $1 RETURNING id`, [channelId, labelId]);
+    return rows.length ? ok(undefined) : fail("not_found");
+  },
+
+  /** Attaches or removes one label on one card; attaching twice is a no-op, not an error. */
+  async setCardLabel(channelId: string, cardId: string, labelId: string, attached: boolean): Promise<BoardResult> {
+    return transaction(async (client) => {
+      const card = await client.query(`SELECT 1 FROM board_cards WHERE id = $2 AND channel_id = $1`, [channelId, cardId]);
+      if (!card.rowCount) return fail("not_found");
+      const label = await client.query(`SELECT 1 FROM board_labels WHERE id = $2 AND channel_id = $1`, [channelId, labelId]);
+      if (!label.rowCount) return fail("bad_label");
+      if (attached) {
+        await client.query(`INSERT INTO board_card_labels (card_id, label_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [cardId, labelId]);
+      } else {
+        await client.query(`DELETE FROM board_card_labels WHERE card_id = $1 AND label_id = $2`, [cardId, labelId]);
+      }
+      return ok(undefined);
+    });
+  },
+
+  async checklist(channelId: string, cardId: string): Promise<BoardResult<ChecklistItem[]>> {
+    if (!(await queryOne(`SELECT 1 FROM board_cards WHERE id = $2 AND channel_id = $1`, [channelId, cardId]))) return fail("not_found");
+    const rows = await query<{ id: string; text: string; is_done: boolean; position: number }>(
+      `SELECT id, text, is_done, position FROM board_checklist_items WHERE card_id = $1 ORDER BY position, created_at, id`,
+      [cardId],
+    );
+    return ok(rows.map((row) => ({ id: row.id, text: row.text, isDone: row.is_done, position: row.position })));
+  },
+
+  async addChecklistItem(channelId: string, cardId: string, text: string): Promise<BoardResult<string>> {
+    return transaction(async (client) => {
+      const card = await client.query(`SELECT 1 FROM board_cards WHERE id = $2 AND channel_id = $1 FOR UPDATE`, [channelId, cardId]);
+      if (!card.rowCount) return fail("not_found");
+      const count = await client.query(`SELECT count(*)::int AS n FROM board_checklist_items WHERE card_id = $1`, [cardId]);
+      if (count.rows[0].n >= MAX_CHECKLIST_ITEMS_PER_CARD) return fail("limit");
+      const id = `bi_${randomUUID()}`;
+      await client.query(
+        `INSERT INTO board_checklist_items (id, card_id, channel_id, text, position) SELECT $1, $2, $3, $4, COALESCE(max(position) + 1, 0) FROM board_checklist_items WHERE card_id = $2`,
+        [id, cardId, channelId, text],
+      );
+      return ok(id);
+    });
+  },
+
+  async setChecklistItemDone(channelId: string, cardId: string, itemId: string, isDone: boolean): Promise<BoardResult> {
+    const rows = await query(
+      `UPDATE board_checklist_items SET is_done = $4 WHERE id = $3 AND card_id = $2 AND channel_id = $1 RETURNING id`,
+      [channelId, cardId, itemId, isDone],
+    );
+    return rows.length ? ok(undefined) : fail("not_found");
+  },
+
+  async removeChecklistItem(channelId: string, cardId: string, itemId: string): Promise<BoardResult> {
+    const rows = await query(`DELETE FROM board_checklist_items WHERE id = $3 AND card_id = $2 AND channel_id = $1 RETURNING id`, [channelId, cardId, itemId]);
+    return rows.length ? ok(undefined) : fail("not_found");
   },
 };

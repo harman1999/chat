@@ -21,6 +21,7 @@ export function boardProblem(result: Extract<BoardResult, { ok: false }>): Respo
     case "limit": return problem(409, "limit", "The board is full.");
     case "bad_column": return problem(400, "bad_column", "That column is not on this board.");
     case "bad_assignee": return problem(400, "bad_assignee", "Cards can only be given to people in the channel.");
+    case "bad_label": return problem(400, "bad_label", "That label is not on this board.");
   }
 }
 

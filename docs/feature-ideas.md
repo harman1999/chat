@@ -23,7 +23,8 @@ webhooks, teams, shared channels and guest accounts are all already in
 
 ## Boards (flagged earlier as not done)
 
-- [ ] Labels and per-card checklists on task board cards.
+- [x] Labels and per-card checklists on task board cards — built 2026-12-30.
+  See [docs/features.md](features.md#board-labels-and-checklists).
 - [ ] A playbook *edit* screen (today it's API-only).
 
 ## Search & discovery

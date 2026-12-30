@@ -4,7 +4,10 @@ import { createUser, db, owner, unique, type Client, type TestUser } from "./hel
 
 /** Task boards: one per channel, for its members. */
 
-interface Card { id: string; title: string; assigneeId: string | null; assigneeName: string | null; dueDate: string | null; position: number }
+interface Card {
+  id: string; title: string; assigneeId: string | null; assigneeName: string | null; dueDate: string | null; position: number;
+  labels: { id: string; name: string; color: string }[]; checklistDone: number; checklistTotal: number;
+}
 interface Column { id: string; name: string; cards: Card[] }
 
 describe("task boards", () => {
@@ -227,5 +230,91 @@ describe("task boards", () => {
     await db().query(`DELETE FROM channels WHERE id = $1`, [gone.data.id]);
     expect((await db().query(`SELECT count(*)::int AS n FROM board_cards WHERE channel_id = $1`, [gone.data.id])).rows[0].n).toBe(0);
     expect((await db().query(`SELECT count(*)::int AS n FROM board_columns WHERE channel_id = $1`, [gone.data.id])).rows[0].n).toBe(0);
+  });
+
+  it("labels cards, shared across the board, and taking one away clears it everywhere at once", async () => {
+    const [todo] = await board();
+    const cardA = await addCard(todo.id, "Labelled A");
+    const cardB = await addCard(todo.id, "Labelled B");
+
+    const made = await boss.post(`/channels/${channel}/board/labels`, { name: "Bug", color: "red" });
+    expect(made.status, JSON.stringify(made.data)).toBe(201);
+    const labelId = made.data.id as string;
+    expect((await boss.get(`/channels/${channel}/board/labels`)).data.items).toMatchObject([{ name: "Bug", color: "red" }]);
+
+    expect((await boss.put(`/channels/${channel}/board/cards/${cardA}/labels/${labelId}`)).status).toBe(204);
+    expect((await boss.put(`/channels/${channel}/board/cards/${cardB}/labels/${labelId}`)).status).toBe(204);
+    // Attaching twice is not an error.
+    expect((await boss.put(`/channels/${channel}/board/cards/${cardA}/labels/${labelId}`)).status).toBe(204);
+
+    let cards = (await board())[0].cards;
+    expect(cards.find((c: Card) => c.id === cardA)).toMatchObject({ labels: [{ id: labelId, name: "Bug", color: "red" }] });
+    expect(cards.find((c: Card) => c.id === cardB)).toMatchObject({ labels: [{ id: labelId, name: "Bug", color: "red" }] });
+
+    expect((await boss.delete(`/channels/${channel}/board/cards/${cardA}/labels/${labelId}`)).status).toBe(204);
+    cards = (await board())[0].cards;
+    expect(cards.find((c: Card) => c.id === cardA)).toMatchObject({ labels: [] });
+    expect(cards.find((c: Card) => c.id === cardB)).toMatchObject({ labels: [{ id: labelId }] });
+
+    // Removing the label altogether takes it off every card that had it, not just one.
+    expect((await boss.delete(`/channels/${channel}/board/labels/${labelId}`)).status).toBe(204);
+    cards = (await board())[0].cards;
+    expect(cards.find((c: Card) => c.id === cardB)).toMatchObject({ labels: [] });
+    expect((await db().query(`SELECT count(*)::int AS n FROM board_card_labels WHERE label_id = $1`, [labelId])).rows[0].n).toBe(0);
+  });
+
+  it("refuses a label from a different board, and someone outside the channel", async () => {
+    const [todo] = await board();
+    const card = await addCard(todo.id, "Scoped");
+    const other = await boss.post("/channels", { name: unique("board-other"), kind: "public" });
+    const otherLabel = (await boss.post(`/channels/${other.data.id}/board/labels`, { name: "Elsewhere", color: "blue" })).data.id as string;
+
+    expect((await boss.put(`/channels/${channel}/board/cards/${card}/labels/${otherLabel}`)).data.code).toBe("bad_label");
+    expect((await outsiderClient.get(`/channels/${channel}/board/labels`)).status).toBe(404);
+    expect((await outsiderClient.post(`/channels/${channel}/board/labels`, { name: "nope", color: "gray" })).status).toBe(404);
+
+    await boss.delete(`/channels/${other.data.id}`);
+  });
+
+  it("limits labels per board", async () => {
+    const full = await boss.post("/channels", { name: unique("board-labels"), kind: "public" });
+    const id = full.data.id as string;
+    let last = 0;
+    for (let i = 0; i < 20; i += 1) last = (await boss.post(`/channels/${id}/board/labels`, { name: `l${i}`, color: "gray" })).status;
+    expect(last).toBe(201);
+    expect((await boss.post(`/channels/${id}/board/labels`, { name: "one too many", color: "gray" })).data.code).toBe("limit");
+    await boss.delete(`/channels/${id}`);
+  });
+
+  it("keeps a per-card checklist, counted on the card and toggled item by item", async () => {
+    const [todo] = await board();
+    const card = await addCard(todo.id, "With a checklist");
+    const url = `/channels/${channel}/board/cards/${card}/checklist`;
+
+    const first = await boss.post(url, { text: "Write the tests" });
+    expect(first.status, JSON.stringify(first.data)).toBe(201);
+    const second = await boss.post(url, { text: "Ship it" });
+    expect((await board())[0].cards.find((c: Card) => c.id === card)).toMatchObject({ checklistDone: 0, checklistTotal: 2 });
+
+    expect((await boss.patch(`${url}/${first.data.id}`, { isDone: true })).status).toBe(204);
+    const listed = (await memberClient.get(url)).data.items as { id: string; text: string; isDone: boolean }[];
+    expect(listed).toMatchObject([{ id: first.data.id, text: "Write the tests", isDone: true }, { id: second.data.id, text: "Ship it", isDone: false }]);
+    expect((await board())[0].cards.find((c: Card) => c.id === card)).toMatchObject({ checklistDone: 1, checklistTotal: 2 });
+
+    expect((await boss.delete(`${url}/${second.data.id}`)).status).toBe(204);
+    expect((await board())[0].cards.find((c: Card) => c.id === card)).toMatchObject({ checklistDone: 1, checklistTotal: 1 });
+
+    expect((await boss.post(url, { text: "   " })).status).toBe(400);
+    expect((await outsiderClient.get(url)).status).toBe(404);
+    expect((await outsiderClient.post(url, { text: "sneaky" })).status).toBe(404);
+    expect((await boss.delete(`/channels/${channel}/board/cards/${card}`)).status).toBe(204);
+    expect((await db().query(`SELECT count(*)::int AS n FROM board_checklist_items WHERE card_id = $1`, [card])).rows[0].n).toBe(0);
+  });
+
+  it("limits checklist items per card", async () => {
+    const [todo] = await board();
+    const card = await addCard(todo.id, "Overloaded");
+    await db().query(`INSERT INTO board_checklist_items (id, card_id, channel_id, text, position) SELECT 'bi_t' || g, $1, $2, 'x', g FROM generate_series(1, 100) g`, [card, channel]);
+    expect((await boss.post(`/channels/${channel}/board/cards/${card}/checklist`, { text: "one more" })).data.code).toBe("limit");
   });
 });

@@ -77,6 +77,19 @@ rather than failing oddly. A provider outage answers "try again", never a
 crash — the same convention outgoing mail already uses for an unreachable
 SMTP server.
 
+### Board labels and checklists
+
+A board's labels (`server/db/migrations/0055_board_labels_checklists.sql`:
+`board_labels`, from a small fixed colour palette) are shared by the whole
+board, not per-card — made once, then toggled on and off any of its cards
+(`board_card_labels`), and removing one clears it everywhere at once rather
+than leaving it dangling on cards no one is looking at. Each card also gets
+its own flat checklist (`board_checklist_items`); its done/total count shows
+on the card itself in the board view, same as a comment count, so progress is
+visible without opening the card. Both reuse the task board's existing
+`board.updated` realtime event and permission checks — nothing new to
+announce or to lock down.
+
 ### Integrations
 
 **Admin → Integrations** covers bot accounts, incoming webhooks, outgoing
