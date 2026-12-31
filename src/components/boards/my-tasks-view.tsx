@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Hash, KanbanSquare, Lock, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -10,8 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useConversationMap, useCurrentUserId, useMyCards, useOpenBoardCard } from "@/hooks";
-import { boardService } from "@/services";
+import { useConversationMap, useCurrentUserId, useMyCards, useOpenBoardCard, useUsers } from "@/hooks";
+import { boardService, channelService } from "@/services";
 import { cn } from "@/lib/utils";
 import type { MyCard } from "@/services";
 
@@ -23,24 +23,37 @@ function today() {
 function NewTaskForm({ onDone }: { onDone: () => void }) {
   const queryClient = useQueryClient();
   const conversations = useConversationMap();
+  const me = useCurrentUserId();
+  const { data: users } = useUsers();
   const channels = Object.values(conversations)
     .filter((c) => (c.kind === "public" || c.kind === "private") && !c.isArchived)
     .sort((a, b) => a.name.localeCompare(b.name));
+  const people = (users ?? []).filter((u) => !u.isBot).sort((a, b) => a.displayName.localeCompare(b.displayName));
   const [channelId, setChannelId] = useState(channels[0]?.id ?? "");
   const [title, setTitle] = useState("");
-  const [assignToMe, setAssignToMe] = useState(true);
+  const [assigneeId, setAssigneeId] = useState(me ?? "");
   const [busy, setBusy] = useState(false);
-  const me = useCurrentUserId();
+  // Who can be assigned isn't limited to the channel's current members — picking someone else
+  // just means they get added to that channel too, so they can actually open what they're assigned.
+  const { data: members } = useQuery({
+    queryKey: ["channel-members", channelId],
+    queryFn: () => channelService.members(channelId),
+    enabled: Boolean(channelId),
+  });
+  const assigneeAlreadyIn = !assigneeId || (members ?? []).some((member) => member.id === assigneeId);
+  const channel = conversations[channelId];
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!channelId || !title.trim()) return;
     setBusy(true);
     try {
+      if (assigneeId && !assigneeAlreadyIn) await channelService.addMembers(channelId, [assigneeId]);
       const columns = await boardService.get(channelId);
       const { id } = await boardService.addCard(channelId, columns[0].id, title.trim());
-      if (assignToMe && me) await boardService.updateCard(channelId, id, { assigneeId: me });
+      if (assigneeId) await boardService.updateCard(channelId, id, { assigneeId });
       await queryClient.invalidateQueries({ queryKey: ["my-cards"] });
+      await queryClient.invalidateQueries({ queryKey: ["channel-members", channelId] });
       onDone();
     } catch (error) {
       toast.error("Could not add the task", { description: (error as { message?: string })?.message });
@@ -53,21 +66,27 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
     <form onSubmit={submit} className="mx-auto flex max-w-2xl flex-col gap-2 rounded-lg border border-border bg-surface p-3">
       <div className="flex flex-col gap-2 sm:flex-row">
         <select aria-label="Board" value={channelId} onChange={(event) => setChannelId(event.target.value)}
-          className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-48">
+          className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-36">
           {channels.length === 0 && <option value="">No channels available</option>}
           {channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
         </select>
         <Input aria-label="Task title" placeholder="New task" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className="h-8 flex-1 text-xs" autoFocus />
+        <select aria-label="Assigned to" value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)}
+          className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-36">
+          <option value="">Nobody</option>
+          {people.map((person) => (
+            <option key={person.id} value={person.id}>{person.id === me ? "Me" : person.displayName}</option>
+          ))}
+        </select>
       </div>
-      <div className="flex items-center justify-between">
-        <label className="flex items-center gap-1.5 text-xs text-fg-subtle">
-          <input type="checkbox" checked={assignToMe} onChange={(event) => setAssignToMe(event.target.checked)} />
-          Assign to me
-        </label>
-        <div className="flex gap-1">
-          <Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
-          <Button type="submit" size="sm" disabled={!channelId || !title.trim() || busy}>Add task</Button>
-        </div>
+      {assigneeId && !assigneeAlreadyIn && channel && (
+        <p className="text-2xs text-fg-subtle">
+          {people.find((p) => p.id === assigneeId)?.displayName} isn&apos;t in {channel.name} yet — adding this task will add them to the channel too.
+        </p>
+      )}
+      <div className="flex justify-end gap-1">
+        <Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
+        <Button type="submit" size="sm" disabled={!channelId || !title.trim() || busy}>Add task</Button>
       </div>
     </form>
   );
