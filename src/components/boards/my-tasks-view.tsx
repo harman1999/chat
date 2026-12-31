@@ -1,16 +1,76 @@
 "use client";
 
-import { Hash, KanbanSquare, Lock } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Hash, KanbanSquare, Lock, Plus } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
 import { LABEL_COLOR_CLASSES } from "@/components/chat/board-dialog";
 import { EmptyState, ErrorState } from "@/components/common";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useConversationMap, useCurrentUserId, useMyCards, useOpenBoardCard } from "@/hooks";
+import { boardService } from "@/services";
 import { cn } from "@/lib/utils";
 import type { MyCard } from "@/services";
 
 function today() {
   return new Date().toISOString().slice(0, 10);
+}
+
+/** Picks a channel's board and drops a card on its first column — the quickest way in without opening that channel. */
+function NewTaskForm({ onDone }: { onDone: () => void }) {
+  const queryClient = useQueryClient();
+  const conversations = useConversationMap();
+  const channels = Object.values(conversations)
+    .filter((c) => (c.kind === "public" || c.kind === "private") && !c.isArchived)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const [channelId, setChannelId] = useState(channels[0]?.id ?? "");
+  const [title, setTitle] = useState("");
+  const [assignToMe, setAssignToMe] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const me = useCurrentUserId();
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!channelId || !title.trim()) return;
+    setBusy(true);
+    try {
+      const columns = await boardService.get(channelId);
+      const { id } = await boardService.addCard(channelId, columns[0].id, title.trim());
+      if (assignToMe && me) await boardService.updateCard(channelId, id, { assigneeId: me });
+      await queryClient.invalidateQueries({ queryKey: ["my-cards"] });
+      onDone();
+    } catch (error) {
+      toast.error("Could not add the task", { description: (error as { message?: string })?.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="mx-auto flex max-w-2xl flex-col gap-2 rounded-lg border border-border bg-surface p-3">
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <select aria-label="Board" value={channelId} onChange={(event) => setChannelId(event.target.value)}
+          className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-48">
+          {channels.length === 0 && <option value="">No channels available</option>}
+          {channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
+        </select>
+        <Input aria-label="Task title" placeholder="New task" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className="h-8 flex-1 text-xs" autoFocus />
+      </div>
+      <div className="flex items-center justify-between">
+        <label className="flex items-center gap-1.5 text-xs text-fg-subtle">
+          <input type="checkbox" checked={assignToMe} onChange={(event) => setAssignToMe(event.target.checked)} />
+          Assign to me
+        </label>
+        <div className="flex gap-1">
+          <Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
+          <Button type="submit" size="sm" disabled={!channelId || !title.trim() || busy}>Add task</Button>
+        </div>
+      </div>
+    </form>
+  );
 }
 
 function TaskRow({ card, onOpen }: { card: MyCard; onOpen: () => void }) {
@@ -72,6 +132,7 @@ export function MyTasksView() {
   const { data, isPending, isError, refetch } = useMyCards();
   const me = useCurrentUserId();
   const openBoardCard = useOpenBoardCard();
+  const [adding, setAdding] = useState(false);
 
   const assignedToMe = (data ?? []).filter((card) => card.assigneeId === me);
   const assignedByMe = (data ?? []).filter((card) => card.createdBy === me && card.assigneeId !== me);
@@ -84,32 +145,45 @@ export function MyTasksView() {
           <h1 className="text-md font-semibold tracking-tight text-fg">Boards</h1>
           <p className="truncate text-2xs text-fg-subtle">Tasks assigned to you, and tasks you&apos;ve assigned to others</p>
         </div>
+        <Button type="button" size="sm" variant="secondary" aria-expanded={adding} onClick={() => setAdding((on) => !on)}>
+          <Plus /> New task
+        </Button>
       </header>
 
       <ScrollArea className="min-h-0 flex-1">
-        {isPending ? (
-          <div className="mx-auto max-w-2xl space-y-2 p-3 sm:p-4" aria-hidden>
-            {[0, 1, 2].map((row) => (
-              <div key={row} className="space-y-2 rounded-lg border border-border bg-surface p-3">
-                <Skeleton className="h-2.5 w-32 rounded-full" />
-                <Skeleton className="h-3 w-2/3 rounded-full" />
-              </div>
-            ))}
-          </div>
-        ) : isError ? (
-          <ErrorState title="Tasks could not be loaded" description="Your tasks are temporarily unavailable." onRetry={() => refetch()} />
-        ) : assignedToMe.length === 0 && assignedByMe.length === 0 ? (
-          <EmptyState
-            icon={KanbanSquare}
-            title="No tasks yet"
-            description="Cards assigned to you, on any channel&apos;s board, show up here — along with ones you&apos;ve assigned to someone else."
-          />
-        ) : (
-          <div className="mx-auto max-w-2xl space-y-5 p-3 sm:p-4">
-            <Section title="Assigned to me" cards={assignedToMe} onOpen={onOpen} />
-            <Section title="Assigned by me" cards={assignedByMe} onOpen={onOpen} />
-          </div>
-        )}
+        <div className="mx-auto max-w-2xl p-3 sm:p-4">
+          {adding && (
+            <div className="mb-4">
+              <NewTaskForm onDone={() => setAdding(false)} />
+            </div>
+          )}
+          {isPending ? (
+            <div className="space-y-2" aria-hidden>
+              {[0, 1, 2].map((row) => (
+                <div key={row} className="space-y-2 rounded-lg border border-border bg-surface p-3">
+                  <Skeleton className="h-2.5 w-32 rounded-full" />
+                  <Skeleton className="h-3 w-2/3 rounded-full" />
+                </div>
+              ))}
+            </div>
+          ) : isError ? (
+            <ErrorState title="Tasks could not be loaded" description="Your tasks are temporarily unavailable." onRetry={() => refetch()} />
+          ) : assignedToMe.length === 0 && assignedByMe.length === 0 ? (
+            !adding && (
+              <EmptyState
+                icon={KanbanSquare}
+                title="No tasks yet"
+                description="Cards assigned to you, on any channel's board, show up here — along with ones you've assigned to someone else."
+                action={<Button type="button" size="sm" onClick={() => setAdding(true)}><Plus /> New task</Button>}
+              />
+            )
+          ) : (
+            <div className="space-y-5">
+              <Section title="Assigned to me" cards={assignedToMe} onOpen={onOpen} />
+              <Section title="Assigned by me" cards={assignedByMe} onOpen={onOpen} />
+            </div>
+          )}
+        </div>
       </ScrollArea>
     </div>
   );
