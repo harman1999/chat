@@ -34,14 +34,13 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
   const channels = Object.values(conversations)
     .filter((c) => (c.kind === "public" || c.kind === "private") && !c.isArchived)
     .sort((a, b) => a.name.localeCompare(b.name));
-  const people = (users ?? []).filter((u) => !u.isBot && u.id !== me).sort((a, b) => a.displayName.localeCompare(b.displayName));
+  const people = (users ?? []).filter((u) => !u.isBot).sort((a, b) => a.displayName.localeCompare(b.displayName));
   const [mode, setMode] = useState<NewTaskMode>("channel");
   const [channelId, setChannelId] = useState(channels[0]?.id ?? "");
   const [personId, setPersonId] = useState(people[0]?.id ?? "");
   const [title, setTitle] = useState("");
   const [assigneeId, setAssigneeId] = useState(me ?? "");
   const [busy, setBusy] = useState(false);
-  const allPeople = (users ?? []).filter((u) => !u.isBot).sort((a, b) => a.displayName.localeCompare(b.displayName));
   // Who can be assigned isn't limited to the channel's current members — picking someone else
   // just means they get added to that channel too, so they can actually open what they're assigned.
   const { data: members } = useQuery({
@@ -99,7 +98,7 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
           <select aria-label="Assigned to" value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)}
             className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-36">
             <option value="">Nobody</option>
-            {allPeople.map((person) => (
+            {people.map((person) => (
               <option key={person.id} value={person.id}>{person.id === me ? "Me" : person.displayName}</option>
             ))}
           </select>
@@ -108,8 +107,8 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
         <div className="flex flex-col gap-2 sm:flex-row">
           <select aria-label="Person" value={personId} onChange={(event) => setPersonId(event.target.value)}
             className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-36">
-            {people.length === 0 && <option value="">No one else here yet</option>}
-            {people.map((person) => <option key={person.id} value={person.id}>{person.displayName}</option>)}
+            {people.length === 0 && <option value="">No one available</option>}
+            {people.map((person) => <option key={person.id} value={person.id}>{person.id === me ? "Me" : person.displayName}</option>)}
           </select>
           <Input aria-label="Task title" placeholder="New task" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className="h-8 flex-1 text-xs" autoFocus />
         </div>
@@ -117,11 +116,15 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
 
       {mode === "channel" && assigneeId && !assigneeAlreadyIn && channel && (
         <p className="text-2xs text-fg-subtle">
-          {allPeople.find((p) => p.id === assigneeId)?.displayName} isn&apos;t in {channel.name} yet — adding this task will add them to the channel too.
+          {people.find((p) => p.id === assigneeId)?.displayName} isn&apos;t in {channel.name} yet — adding this task will add them to the channel too.
         </p>
       )}
       {mode === "person" && (
-        <p className="text-2xs text-fg-subtle">Goes on your direct message with them, assigned to them.</p>
+        <p className="text-2xs text-fg-subtle">
+          {personId === me
+            ? "Goes on your personal notes space, assigned to you."
+            : "Goes on your direct message with them, assigned to them."}
+        </p>
       )}
 
       <div className="flex justify-end gap-1">
