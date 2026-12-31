@@ -37,7 +37,7 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
   const people = (users ?? []).filter((u) => !u.isBot).sort((a, b) => a.displayName.localeCompare(b.displayName));
   const [mode, setMode] = useState<NewTaskMode>("channel");
   const [channelId, setChannelId] = useState(channels[0]?.id ?? "");
-  const [personId, setPersonId] = useState(people[0]?.id ?? "");
+  const [personIds, setPersonIds] = useState<string[]>(me ? [me] : []);
   const [title, setTitle] = useState("");
   const [assigneeIds, setAssigneeIds] = useState<string[]>(me ? [me] : []);
   const [busy, setBusy] = useState(false);
@@ -50,28 +50,33 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
   });
   const notYetInChannel = assigneeIds.filter((id) => !(members ?? []).some((member) => member.id === id));
   const channel = conversations[channelId];
-  const ready = mode === "channel" ? Boolean(channelId) : Boolean(personId);
+  const ready = mode === "channel" ? Boolean(channelId) : personIds.length > 0;
+
+  /** Puts a card on one target channel, assigned to the given people. */
+  const place = async (targetChannelId: string, targetAssigneeIds: string[]) => {
+    const columns = await boardService.get(targetChannelId);
+    const { id } = await boardService.addCard(targetChannelId, columns[0].id, title.trim());
+    if (targetAssigneeIds.length) await boardService.updateCard(targetChannelId, id, { assigneeIds: targetAssigneeIds });
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!ready || !title.trim()) return;
     setBusy(true);
     try {
-      let targetChannelId: string;
-      let targetAssigneeIds: string[];
       if (mode === "channel") {
-        targetChannelId = channelId;
-        targetAssigneeIds = assigneeIds;
-        if (notYetInChannel.length) await channelService.addMembers(targetChannelId, notYetInChannel);
+        if (notYetInChannel.length) await channelService.addMembers(channelId, notYetInChannel);
+        await place(channelId, assigneeIds);
+        await queryClient.invalidateQueries({ queryKey: ["channel-members", channelId] });
       } else {
-        targetChannelId = (await channelService.openDirectMessage(personId)).id;
-        targetAssigneeIds = [personId]; // the whole point of this mode: it's a task for them
+        // A DM is only ever between two people, so picking several makes one copy of the task per
+        // person, each on your DM with them — not one card several people couldn't all see.
+        for (const personId of personIds) {
+          const dm = await channelService.openDirectMessage(personId);
+          await place(dm.id, [personId]); // the whole point of this mode: it's a task for them
+        }
       }
-      const columns = await boardService.get(targetChannelId);
-      const { id } = await boardService.addCard(targetChannelId, columns[0].id, title.trim());
-      if (targetAssigneeIds.length) await boardService.updateCard(targetChannelId, id, { assigneeIds: targetAssigneeIds });
       await queryClient.invalidateQueries({ queryKey: ["my-cards"] });
-      await queryClient.invalidateQueries({ queryKey: ["channel-members", targetChannelId] });
       onDone();
     } catch (error) {
       toast.error("Could not add the task", { description: (error as { message?: string })?.message });
@@ -101,13 +106,10 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
             selectedIds={assigneeIds} onChange={setAssigneeIds} />
         </div>
       ) : (
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <select aria-label="Person" value={personId} onChange={(event) => setPersonId(event.target.value)}
-            className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-36">
-            {people.length === 0 && <option value="">No one available</option>}
-            {people.map((person) => <option key={person.id} value={person.id}>{person.id === me ? "Me" : person.displayName}</option>)}
-          </select>
-          <Input aria-label="Task title" placeholder="New task" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className="h-8 flex-1 text-xs" autoFocus />
+        <div className="flex flex-col gap-2">
+          <Input aria-label="Task title" placeholder="New task" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className="h-8 text-xs" autoFocus />
+          <AssigneePicker people={people.map((person) => ({ id: person.id, label: person.id === me ? "Me" : person.displayName }))}
+            selectedIds={personIds} onChange={setPersonIds} />
         </div>
       )}
 
@@ -117,11 +119,13 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
           {notYetInChannel.length === 1 ? " isn't" : " aren't"} in {channel.name} yet — adding this task will add {notYetInChannel.length === 1 ? "them" : "them all"} to the channel too.
         </p>
       )}
-      {mode === "person" && (
+      {mode === "person" && personIds.length > 0 && (
         <p className="text-2xs text-fg-subtle">
-          {personId === me
+          {personIds.length === 1 && personIds[0] === me
             ? "Goes on your personal notes space, assigned to you."
-            : "Goes on your direct message with them, assigned to them."}
+            : personIds.length === 1
+              ? "Goes on your direct message with them, assigned to them."
+              : `Makes ${personIds.length} copies of this task, one on your direct message with each person, assigned to them.`}
         </p>
       )}
 
