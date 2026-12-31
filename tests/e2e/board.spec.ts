@@ -9,12 +9,12 @@ test.describe("task board", () => {
     const { page, watch } = await newPerson(browser);
     await signInUi(page, person.email, person.password);
     await page.getByRole("button", { name: "Task board" }).click();
-    const board = page.getByRole("dialog");
+    const board = page.getByRole("region", { name: "Task board" });
     await expect(board.getByRole("region", { name: "To do" })).toBeVisible();
 
     const title = unique("card");
-    await board.getByLabel("New card in To do").fill(title);
-    await board.getByRole("button", { name: "Add card" }).first().click();
+    await board.getByLabel("New task in To do").fill(title);
+    await board.getByRole("button", { name: "Add task" }).first().click();
     await expect(board.getByRole("region", { name: "To do" }).getByText(title)).toBeVisible();
 
     await board.getByText(title).click();
@@ -25,7 +25,7 @@ test.describe("task board", () => {
 
     await page.reload();
     await page.getByRole("button", { name: "Task board" }).click();
-    await expect(page.getByRole("dialog").getByRole("region", { name: "Done" }).getByText(title)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Task board" }).getByRole("region", { name: "Done" }).getByText(title)).toBeVisible();
     watch.expectNone();
   });
 
@@ -34,14 +34,14 @@ test.describe("task board", () => {
     const { page } = await newPerson(browser);
     await signInUi(page, person.email, person.password);
     await page.getByRole("button", { name: "Task board" }).click();
-    const board = page.getByRole("dialog");
+    const board = page.getByRole("region", { name: "Task board" });
     const name = unique("col");
     await board.getByLabel("New column name").fill(name);
     await board.getByRole("button", { name: "Add column" }).click();
     const column = board.getByRole("region", { name });
     await expect(column).toBeVisible();
-    await column.getByLabel(`New card in ${name}`).fill("x");
-    await column.getByRole("button", { name: "Add card" }).click();
+    await column.getByLabel(`New task in ${name}`).fill("x");
+    await column.getByRole("button", { name: "Add task" }).click();
     await expect(column.getByText("x", { exact: true })).toBeVisible();
     await expect(column.getByRole("button", { name: `Remove column ${name}` })).toHaveCount(0);
   });
@@ -51,11 +51,11 @@ test.describe("task board", () => {
     const { page } = await newPerson(browser);
     await signInUi(page, person.email, person.password);
     await page.getByRole("button", { name: "Task board" }).click();
-    const board = page.getByRole("dialog");
+    const board = page.getByRole("region", { name: "Task board" });
     const [first, second] = [unique("first"), unique("second")];
     for (const title of [first, second]) {
-      await board.getByLabel("New card in To do").fill(title);
-      await board.getByLabel("New card in To do").press("Enter");
+      await board.getByLabel("New task in To do").fill(title);
+      await board.getByLabel("New task in To do").press("Enter");
       await expect(board.getByRole("region", { name: "To do" }).getByText(title)).toBeVisible();
     }
     const done = board.getByRole("region", { name: "Done" });
@@ -67,7 +67,7 @@ test.describe("task board", () => {
     await expect.poll(() => mine(done)).toEqual([second, first]);
     await page.reload();
     await page.getByRole("button", { name: "Task board" }).click();
-    await expect.poll(() => mine(page.getByRole("dialog").getByRole("region", { name: "Done" }))).toEqual([second, first]);
+    await expect.poll(() => mine(page.getByRole("region", { name: "Task board" }).getByRole("region", { name: "Done" }))).toEqual([second, first]);
   });
 
   test("comment on a card: it shows in the card, the count shows on the closed card, and the author can delete it", async ({ browser }) => {
@@ -75,10 +75,10 @@ test.describe("task board", () => {
     const { page } = await newPerson(browser);
     await signInUi(page, person.email, person.password);
     await page.getByRole("button", { name: "Task board" }).click();
-    const board = page.getByRole("dialog");
+    const board = page.getByRole("region", { name: "Task board" });
     const title = unique("talk");
-    await board.getByLabel("New card in To do").fill(title);
-    await board.getByLabel("New card in To do").press("Enter");
+    await board.getByLabel("New task in To do").fill(title);
+    await board.getByLabel("New task in To do").press("Enter");
     await board.getByText(title, { exact: true }).click();
     const comment = unique("note");
     await board.getByLabel("Write a comment").fill(comment);
@@ -96,7 +96,7 @@ test.describe("task board", () => {
     const { page } = await newPerson(browser);
     await signInUi(page, person.email, person.password);
     await page.getByRole("button", { name: "Task board" }).click();
-    const board = page.getByRole("dialog");
+    const board = page.getByRole("region", { name: "Task board" });
     await board.getByRole("button", { name: "Playbooks" }).click();
     const name = unique("Welcome");
     const [one, two] = [unique("step-a"), unique("step-b")];

@@ -71,7 +71,7 @@ export function BoardView({ conversation, initialCardId, onBack }: { conversatio
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-surface">
+    <div className="flex h-full min-h-0 flex-col bg-surface" role="region" aria-label="Task board">
       <header className="flex flex-col gap-2 border-b border-border px-3 py-2.5 sm:px-4">
         <div className="flex items-center gap-2">
           <Button type="button" variant="ghost" size="icon-sm" aria-label="Back to chat" onClick={onBack}><ArrowLeft /></Button>
@@ -170,8 +170,8 @@ function Column({ column, columns, readOnly, editing, setEditing, members, label
           const text = title.trim();
           if (text) void change(() => boardService.addCard(channelId, column.id, text), "Could not add the card").then(() => setTitle(""));
         }}>
-          <Input aria-label={`New card in ${column.name}`} className="h-8 text-xs" placeholder="Add a card" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} />
-          <Button type="submit" size="icon-sm" variant="secondary" aria-label="Add card" disabled={!title.trim()}><Plus /></Button>
+          <Input aria-label={`New task in ${column.name}`} className="h-8 text-xs" placeholder="Add task" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} />
+          <Button type="submit" size="icon-sm" variant="secondary" aria-label="Add task" disabled={!title.trim()}><Plus /></Button>
         </form>
       )}
     </section>
