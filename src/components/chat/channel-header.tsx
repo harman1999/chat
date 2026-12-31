@@ -19,7 +19,7 @@ import {
   Video,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/common";
 import { BoardDialog } from "./board-dialog";
@@ -54,6 +54,19 @@ export function ChannelHeader({ conversation }: { conversation: Channel }) {
   const [isFavorite, setIsFavorite] = useState(conversation.isFavorite);
   const [isMuted, setIsMuted] = useState(conversation.isMuted);
   const [isBoardOpen, setBoardOpen] = useState(false);
+  const [boardCardId, setBoardCardId] = useState<string | null>(null);
+  const pendingBoardCard = useUIStore((state) => state.pendingBoardCard);
+  const setPendingBoardCard = useUIStore((state) => state.setPendingBoardCard);
+  /** Arriving from "My tasks" for this channel: open its board on that card, then clear the signal. */
+  useEffect(() => {
+    if (pendingBoardCard?.channelId !== conversation.id) return;
+    const cardId = pendingBoardCard.cardId;
+    queueMicrotask(() => {
+      setBoardCardId(cardId);
+      setBoardOpen(true);
+      setPendingBoardCard(null);
+    });
+  }, [pendingBoardCard, conversation.id, setPendingBoardCard]);
   const { data: me } = useCurrentUser();
   const callStatus = useCallStore((state) => state.status);
   const callChannel = useCallStore((state) => state.channelId);
@@ -283,7 +296,8 @@ export function ChannelHeader({ conversation }: { conversation: Channel }) {
           </Button>
         </Hint>
       </div>
-      <BoardDialog conversation={conversation} open={isBoardOpen} onOpenChange={setBoardOpen} />
+      <BoardDialog conversation={conversation} open={isBoardOpen}
+        onOpenChange={(next) => { setBoardOpen(next); if (!next) setBoardCardId(null); }} initialCardId={boardCardId} />
     </header>
   );
 }

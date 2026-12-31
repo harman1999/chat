@@ -36,6 +36,22 @@ export interface BoardCard {
   checklistTotal: number;
 }
 
+export interface MyCard {
+  id: string;
+  channelId: string;
+  channelName: string;
+  columnName: string;
+  title: string;
+  dueDate: string | null;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  createdBy: string | null;
+  createdByName: string | null;
+  labels: Pick<BoardLabel, "id" | "name" | "color">[];
+  checklistDone: number;
+  checklistTotal: number;
+}
+
 export interface CardComment {
   id: string;
   authorId: string | null;
@@ -100,6 +116,45 @@ export const boardsRepo = {
         assigneeName: card.assignee_name, dueDate: card.due_date, position: card.position, commentCount: card.comments,
         labels: card.labels ?? [], checklistDone: card.checklist_done, checklistTotal: card.checklist_total,
       })),
+    }));
+  },
+
+  /**
+   * Every card, across every board, where this person is the assignee or the one who added it —
+   * so a task doesn't disappear into whichever channel's board it happens to live on. Scoped to
+   * channels they actually belong to via the same membership join every other cross-channel list
+   * (mentions, saved) uses, so there is nothing extra to check here.
+   */
+  async myCards(userId: string, limit = 200): Promise<MyCard[]> {
+    const rows = await query<{
+      id: string; channel_id: string; channel_name: string; column_name: string; title: string;
+      due_date: string | null; assignee_id: string | null; assignee_name: string | null;
+      created_by: string | null; created_by_name: string | null;
+      labels: Pick<BoardLabel, "id" | "name" | "color">[] | null; checklist_done: number; checklist_total: number;
+    }>(
+      `SELECT k.id, k.channel_id, c.name AS channel_name, col.name AS column_name, k.title,
+              to_char(k.due_date, 'YYYY-MM-DD') AS due_date, k.assignee_id, au.display_name AS assignee_name,
+              k.created_by, cu.display_name AS created_by_name,
+              (SELECT coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name, 'color', l.color) ORDER BY l.position, l.id), '[]')
+                 FROM board_card_labels cl JOIN board_labels l ON l.id = cl.label_id WHERE cl.card_id = k.id) AS labels,
+              (SELECT count(*)::int FROM board_checklist_items ci WHERE ci.card_id = k.id AND ci.is_done) AS checklist_done,
+              (SELECT count(*)::int FROM board_checklist_items ci WHERE ci.card_id = k.id) AS checklist_total
+         FROM board_cards k
+         JOIN board_columns col ON col.id = k.column_id
+         JOIN channels c ON c.id = k.channel_id
+         JOIN channel_members cm ON cm.channel_id = k.channel_id AND cm.user_id = $1
+         LEFT JOIN users au ON au.id = k.assignee_id
+         LEFT JOIN users cu ON cu.id = k.created_by
+        WHERE k.assignee_id = $1 OR k.created_by = $1
+        ORDER BY k.due_date ASC NULLS LAST, k.created_at DESC
+        LIMIT $2`,
+      [userId, limit],
+    );
+    return rows.map((row) => ({
+      id: row.id, channelId: row.channel_id, channelName: row.channel_name, columnName: row.column_name, title: row.title,
+      dueDate: row.due_date, assigneeId: row.assignee_id, assigneeName: row.assignee_name,
+      createdBy: row.created_by, createdByName: row.created_by_name,
+      labels: row.labels ?? [], checklistDone: row.checklist_done, checklistTotal: row.checklist_total,
     }));
   },
 

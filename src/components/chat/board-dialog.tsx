@@ -20,7 +20,7 @@ const DRAG_TYPE = "application/x-helix-card";
 const select = "h-8 w-full rounded-md border border-border bg-surface px-2 text-xs text-fg";
 
 const LABEL_COLORS = ["red", "orange", "yellow", "green", "blue", "purple", "gray"] as const;
-const LABEL_COLOR_CLASSES: Record<string, string> = {
+export const LABEL_COLOR_CLASSES: Record<string, string> = {
   red: "bg-red-500", orange: "bg-orange-500", yellow: "bg-yellow-500", green: "bg-green-500",
   blue: "bg-blue-500", purple: "bg-purple-500", gray: "bg-gray-500",
 };
@@ -33,7 +33,7 @@ const VIEWS: { id: View; label: string; icon: typeof KanbanSquare }[] = [
 ];
 
 /** The channel's task board: columns of cards. Cards are moved with a menu, not by dragging. */
-export function BoardDialog({ conversation, open, onOpenChange }: { conversation: Channel; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function BoardDialog({ conversation, open, onOpenChange, initialCardId }: { conversation: Channel; open: boolean; onOpenChange: (open: boolean) => void; initialCardId?: string | null }) {
   const queryClient = useQueryClient();
   const key = ["board", conversation.id];
   const readOnly = conversation.isArchived;
@@ -46,6 +46,16 @@ export function BoardDialog({ conversation, open, onOpenChange }: { conversation
   const [view, setView] = useState<View>("board");
   /** Table and calendar open a card by switching back to the board view with it already expanded — the editing UI lives only there. */
   const openCard = (cardId: string) => { setView("board"); setEditing(cardId); };
+  /**
+   * Arriving from "My tasks": open straight onto that card instead of the column grid, once per
+   * open — adjusted during render (React's documented way to react to a prop change) rather than
+   * in an effect, so it takes effect before the first paint instead of causing a second render.
+   */
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open && initialCardId) openCard(initialCardId);
+  }
 
   /** Runs a change, then shows the board as the server now has it. */
   const change = async (action: () => Promise<unknown>, failure: string) => {

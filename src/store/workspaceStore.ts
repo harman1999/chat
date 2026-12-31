@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type NavSection = "home" | "threads" | "mentions" | "saved" | "drafts";
+export type NavSection = "home" | "threads" | "mentions" | "saved" | "drafts" | "boards";
 
 interface WorkspaceState {
   /** Empty until the session resolves; hydrated by `WorkspaceBootstrap`. */

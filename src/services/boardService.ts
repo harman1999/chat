@@ -48,6 +48,21 @@ export interface CardChanges {
   columnId?: ID;
   position?: number;
 }
+export interface MyCard {
+  id: ID;
+  channelId: ID;
+  channelName: string;
+  columnName: string;
+  title: string;
+  dueDate: string | null;
+  assigneeId: ID | null;
+  assigneeName: string | null;
+  createdBy: ID | null;
+  createdByName: string | null;
+  labels: Pick<BoardLabel, "id" | "name" | "color">[];
+  checklistDone: number;
+  checklistTotal: number;
+}
 
 /** A channel's task board. */
 export const boardService = {
@@ -77,4 +92,6 @@ export const boardService = {
     request<void>(`/channels/${channelId}/board/cards/${cardId}/checklist/${itemId}`, { method: "PATCH", body: { isDone } }),
   removeChecklistItem: (channelId: ID, cardId: ID, itemId: ID) =>
     request<void>(`/channels/${channelId}/board/cards/${cardId}/checklist/${itemId}`, { method: "DELETE" }),
+
+  mine: async () => (await request<{ items: MyCard[] }>("/me/cards")).items,
 };

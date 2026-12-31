@@ -1,5 +1,6 @@
 "use client";
 
+import { MyTasksView } from "@/components/boards";
 import { ConversationView } from "@/components/chat";
 import { MentionsView } from "@/components/notifications";
 import { DraftsView, SavedView } from "@/components/saved";
@@ -12,6 +13,7 @@ export function WorkspaceContent() {
 
   if (section === "threads") return <ThreadsInbox />;
   if (section === "mentions") return <MentionsView />;
+  if (section === "boards") return <MyTasksView />;
   if (section === "saved") return <SavedView />;
   if (section === "drafts") return <DraftsView />;
 

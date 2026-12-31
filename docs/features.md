@@ -99,6 +99,19 @@ data the Kanban view already fetches, so there's no new endpoint; clicking a
 card in either view switches back to Board view with that card already
 expanded for editing.
 
+### Boards ("My tasks")
+
+A **Boards** entry sits in the main sidebar, next to Threads and Mentions,
+badged with how many cards are assigned to you. It opens a workspace-wide
+view — **Assigned to me** and **Assigned by me** — built from
+`boardsRepo.myCards()` (`server/repo/boards.ts`), which finds every card
+across every channel's board where you're the assignee or the one who added
+it (`board_cards.created_by`, already on the table), scoped to channels
+you're actually a member of via the same `channel_members` join the Mentions
+and Saved lists already use. No migration was needed. Clicking a card
+switches to its channel and opens the board with that card already expanded
+(`useOpenBoardCard`, mirroring how a mention's "Jump to message" works).
+
 ### Integrations
 
 **Admin → Integrations** covers bot accounts, incoming webhooks, outgoing

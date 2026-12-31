@@ -34,6 +34,11 @@ webhooks, teams, shared channels and guest accounts are all already in
   Frontend-only: both views are built from the same board data the Kanban
   view already fetches. See
   [docs/features.md](features.md#board-labels-and-checklists).
+- [x] A workspace-wide **Boards** section ("My tasks") — built 2026-12-31: a
+  sidebar entry, next to Threads/Mentions, that lists every card assigned to
+  you or that you assigned to someone else, across every channel's board at
+  once, instead of having to open each channel to find your tasks. See
+  [docs/features.md](features.md#boards-my-tasks).
 
 ## Search & discovery
 

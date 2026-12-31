@@ -18,7 +18,7 @@ export { userService, type PasskeySummary } from "./userService";
 export { workspaceService } from "./workspaceService";
 export { realtimeClient } from "./realtimeClient";
 export { boardService } from "./boardService";
-export type { BoardCard, BoardColumn, BoardLabel, CardComment, ChecklistItem } from "./boardService";
+export type { BoardCard, BoardColumn, BoardLabel, CardComment, ChecklistItem, MyCard } from "./boardService";
 export { playbookService } from "./playbookService";
 export type { Playbook } from "./playbookService";
 export { sharedChannelService } from "./sharedChannelService";

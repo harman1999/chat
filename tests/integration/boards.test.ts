@@ -317,4 +317,23 @@ describe("task boards", () => {
     await db().query(`INSERT INTO board_checklist_items (id, card_id, channel_id, text, position) SELECT 'bi_t' || g, $1, $2, 'x', g FROM generate_series(1, 100) g`, [card, channel]);
     expect((await boss.post(`/channels/${channel}/board/cards/${card}/checklist`, { text: "one more" })).data.code).toBe("limit");
   });
+
+  it("collects a person's cards across every board at once: theirs to do, and theirs to hand out", async () => {
+    const [todo] = await board();
+    const assigned = await addCard(todo.id, unique("assigned to member"), { assigneeId: member.id });
+    const mine = await addCard(todo.id, unique("boss made this for themselves"), { assigneeId: boss.userId });
+
+    const memberMine = (await memberClient.get("/me/cards")).data.items as { id: string; assigneeId: string | null; createdBy: string | null }[];
+    expect(memberMine.map((c) => c.id)).toContain(assigned);
+    expect(memberMine.find((c) => c.id === assigned)).toMatchObject({ assigneeId: member.id, createdBy: boss.userId });
+
+    const bossMine = (await boss.get("/me/cards")).data.items as { id: string; channelName: string; columnName: string }[];
+    expect(bossMine.map((c) => c.id)).toContain(assigned); // boss made it, even though someone else holds it
+    expect(bossMine.map((c) => c.id)).toContain(mine);
+    expect(bossMine.find((c) => c.id === assigned)).toMatchObject({ columnName: "To do" });
+
+    // Someone outside the channel never sees its cards, no matter who they're assigned to.
+    const outsiderMine = (await outsiderClient.get("/me/cards")).data.items as { id: string }[];
+    expect(outsiderMine.map((c) => c.id)).not.toContain(assigned);
+  });
 });

@@ -24,6 +24,8 @@ interface UIState {
   activeThreadRootId: string | null;
   /** Message to scroll to and flash after a jump. Cleared once shown. */
   highlightedMessageId: string | null;
+  /** A board card to open right after switching to its channel, from My tasks. Cleared once shown. */
+  pendingBoardCard: { channelId: string; cardId: string } | null;
 
   toggleSidebar: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
@@ -42,6 +44,7 @@ interface UIState {
   openThread: (rootId: string) => void;
   closeThread: () => void;
   setHighlightedMessage: (messageId: string | null) => void;
+  setPendingBoardCard: (value: { channelId: string; cardId: string } | null) => void;
 }
 
 export const useUIStore = create<UIState>()(
@@ -60,6 +63,7 @@ export const useUIStore = create<UIState>()(
       isAddPeopleOpen: false,
       activeThreadRootId: null,
       highlightedMessageId: null,
+      pendingBoardCard: null,
 
       toggleSidebar: () => set((state) => ({ isSidebarCollapsed: !state.isSidebarCollapsed })),
       setSidebarCollapsed: (isSidebarCollapsed) => set({ isSidebarCollapsed }),
@@ -87,6 +91,7 @@ export const useUIStore = create<UIState>()(
         }),
       closeThread: () => set({ activeThreadRootId: null, rightPanelView: "details" }),
       setHighlightedMessage: (highlightedMessageId) => set({ highlightedMessageId }),
+      setPendingBoardCard: (pendingBoardCard) => set({ pendingBoardCard }),
     }),
     {
       name: "helix.ui",

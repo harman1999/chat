@@ -4,6 +4,7 @@ import {
   Bell,
   Bookmark,
   Home,
+  KanbanSquare,
   MessagesSquare,
   MoreHorizontal,
   PencilLine,
@@ -20,7 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { UnreadBadge } from "@/components/common";
-import { useThreadUnreadTotal, useUnreadMentionTotal } from "@/hooks";
+import { useMyCardCount, useThreadUnreadTotal, useUnreadMentionTotal } from "@/hooks";
 import { useUIStore, useWorkspaceStore, type NavSection } from "@/store";
 import { SidebarItem } from "./sidebar-item";
 
@@ -29,6 +30,7 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: typeof Home; badge?: num
   { id: "home", label: "Home", icon: Home },
   { id: "threads", label: "Threads", icon: MessagesSquare },
   { id: "mentions", label: "Mentions", icon: Bell },
+  { id: "boards", label: "Boards", icon: KanbanSquare },
   { id: "saved", label: "Saved", icon: Bookmark },
   { id: "drafts", label: "Drafts", icon: PencilLine },
 ];
@@ -40,6 +42,7 @@ export function SidebarNav({ isCollapsed = false }: { isCollapsed?: boolean }) {
   const setSearchOpen = useUIStore((state) => state.setSearchOpen);
   const unreadThreads = useThreadUnreadTotal();
   const unreadMentions = useUnreadMentionTotal();
+  const myCardCount = useMyCardCount();
 
   return (
     <nav aria-label="Workspace navigation" className="space-y-px">
@@ -50,7 +53,9 @@ export function SidebarNav({ isCollapsed = false }: { isCollapsed?: boolean }) {
             ? unreadThreads
             : item.id === "mentions"
               ? unreadMentions
-              : item.badge;
+              : item.id === "boards"
+                ? myCardCount
+                : item.badge;
         return (
           <SidebarItem
             key={item.id}

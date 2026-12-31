@@ -17,6 +17,8 @@ export { useJumpToMessage } from "./useJumpToMessage";
 export { useMarkConversationRead } from "./useMarkConversationRead";
 export { useReadReceipts } from "./useReadReceipts";
 export { useMentions } from "./useMentions";
+export { useMyCards, useMyCardCount } from "./useMyCards";
+export { useOpenBoardCard } from "./useOpenBoardCard";
 export { useNotifications } from "./useNotifications";
 export { usePreferences, useTimeFormatter } from "./usePreferences";
 export { useDrafts } from "./useDrafts";
