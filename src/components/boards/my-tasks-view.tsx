@@ -19,7 +19,13 @@ function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
-/** Picks a channel's board and drops a card on its first column — the quickest way in without opening that channel. */
+type NewTaskMode = "channel" | "person";
+
+/**
+ * Two ways in: pick a channel's board directly, or pick a person and let the task land on your
+ * direct message with them — the natural "board" for something that's just between the two of you,
+ * with no channel to choose and no one to add, since a DM is already just you and them.
+ */
 function NewTaskForm({ onDone }: { onDone: () => void }) {
   const queryClient = useQueryClient();
   const conversations = useConversationMap();
@@ -28,32 +34,45 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
   const channels = Object.values(conversations)
     .filter((c) => (c.kind === "public" || c.kind === "private") && !c.isArchived)
     .sort((a, b) => a.name.localeCompare(b.name));
-  const people = (users ?? []).filter((u) => !u.isBot).sort((a, b) => a.displayName.localeCompare(b.displayName));
+  const people = (users ?? []).filter((u) => !u.isBot && u.id !== me).sort((a, b) => a.displayName.localeCompare(b.displayName));
+  const [mode, setMode] = useState<NewTaskMode>("channel");
   const [channelId, setChannelId] = useState(channels[0]?.id ?? "");
+  const [personId, setPersonId] = useState(people[0]?.id ?? "");
   const [title, setTitle] = useState("");
   const [assigneeId, setAssigneeId] = useState(me ?? "");
   const [busy, setBusy] = useState(false);
+  const allPeople = (users ?? []).filter((u) => !u.isBot).sort((a, b) => a.displayName.localeCompare(b.displayName));
   // Who can be assigned isn't limited to the channel's current members — picking someone else
   // just means they get added to that channel too, so they can actually open what they're assigned.
   const { data: members } = useQuery({
     queryKey: ["channel-members", channelId],
     queryFn: () => channelService.members(channelId),
-    enabled: Boolean(channelId),
+    enabled: mode === "channel" && Boolean(channelId),
   });
   const assigneeAlreadyIn = !assigneeId || (members ?? []).some((member) => member.id === assigneeId);
   const channel = conversations[channelId];
+  const ready = mode === "channel" ? Boolean(channelId) : Boolean(personId);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!channelId || !title.trim()) return;
+    if (!ready || !title.trim()) return;
     setBusy(true);
     try {
-      if (assigneeId && !assigneeAlreadyIn) await channelService.addMembers(channelId, [assigneeId]);
-      const columns = await boardService.get(channelId);
-      const { id } = await boardService.addCard(channelId, columns[0].id, title.trim());
-      if (assigneeId) await boardService.updateCard(channelId, id, { assigneeId });
+      let targetChannelId: string;
+      let targetAssigneeId: string | null;
+      if (mode === "channel") {
+        targetChannelId = channelId;
+        targetAssigneeId = assigneeId || null;
+        if (targetAssigneeId && !assigneeAlreadyIn) await channelService.addMembers(targetChannelId, [targetAssigneeId]);
+      } else {
+        targetChannelId = (await channelService.openDirectMessage(personId)).id;
+        targetAssigneeId = personId; // the whole point of this mode: it's a task for them
+      }
+      const columns = await boardService.get(targetChannelId);
+      const { id } = await boardService.addCard(targetChannelId, columns[0].id, title.trim());
+      if (targetAssigneeId) await boardService.updateCard(targetChannelId, id, { assigneeId: targetAssigneeId });
       await queryClient.invalidateQueries({ queryKey: ["my-cards"] });
-      await queryClient.invalidateQueries({ queryKey: ["channel-members", channelId] });
+      await queryClient.invalidateQueries({ queryKey: ["channel-members", targetChannelId] });
       onDone();
     } catch (error) {
       toast.error("Could not add the task", { description: (error as { message?: string })?.message });
@@ -64,29 +83,50 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
 
   return (
     <form onSubmit={submit} className="mx-auto flex max-w-2xl flex-col gap-2 rounded-lg border border-border bg-surface p-3">
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <select aria-label="Board" value={channelId} onChange={(event) => setChannelId(event.target.value)}
-          className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-36">
-          {channels.length === 0 && <option value="">No channels available</option>}
-          {channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
-        </select>
-        <Input aria-label="Task title" placeholder="New task" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className="h-8 flex-1 text-xs" autoFocus />
-        <select aria-label="Assigned to" value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)}
-          className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-36">
-          <option value="">Nobody</option>
-          {people.map((person) => (
-            <option key={person.id} value={person.id}>{person.id === me ? "Me" : person.displayName}</option>
-          ))}
-        </select>
+      <div className="flex gap-1" role="tablist" aria-label="Add a task by">
+        <Button type="button" role="tab" aria-selected={mode === "channel"} size="sm" variant={mode === "channel" ? "secondary" : "ghost"} onClick={() => setMode("channel")}>Channel</Button>
+        <Button type="button" role="tab" aria-selected={mode === "person"} size="sm" variant={mode === "person" ? "secondary" : "ghost"} onClick={() => setMode("person")}>Person</Button>
       </div>
-      {assigneeId && !assigneeAlreadyIn && channel && (
+
+      {mode === "channel" ? (
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <select aria-label="Board" value={channelId} onChange={(event) => setChannelId(event.target.value)}
+            className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-36">
+            {channels.length === 0 && <option value="">No channels available</option>}
+            {channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <Input aria-label="Task title" placeholder="New task" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className="h-8 flex-1 text-xs" autoFocus />
+          <select aria-label="Assigned to" value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)}
+            className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-36">
+            <option value="">Nobody</option>
+            {allPeople.map((person) => (
+              <option key={person.id} value={person.id}>{person.id === me ? "Me" : person.displayName}</option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <select aria-label="Person" value={personId} onChange={(event) => setPersonId(event.target.value)}
+            className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-36">
+            {people.length === 0 && <option value="">No one else here yet</option>}
+            {people.map((person) => <option key={person.id} value={person.id}>{person.displayName}</option>)}
+          </select>
+          <Input aria-label="Task title" placeholder="New task" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className="h-8 flex-1 text-xs" autoFocus />
+        </div>
+      )}
+
+      {mode === "channel" && assigneeId && !assigneeAlreadyIn && channel && (
         <p className="text-2xs text-fg-subtle">
-          {people.find((p) => p.id === assigneeId)?.displayName} isn&apos;t in {channel.name} yet — adding this task will add them to the channel too.
+          {allPeople.find((p) => p.id === assigneeId)?.displayName} isn&apos;t in {channel.name} yet — adding this task will add them to the channel too.
         </p>
       )}
+      {mode === "person" && (
+        <p className="text-2xs text-fg-subtle">Goes on your direct message with them, assigned to them.</p>
+      )}
+
       <div className="flex justify-end gap-1">
         <Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
-        <Button type="submit" size="sm" disabled={!channelId || !title.trim() || busy}>Add task</Button>
+        <Button type="submit" size="sm" disabled={!ready || !title.trim() || busy}>Add task</Button>
       </div>
     </form>
   );
