@@ -19,7 +19,11 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
   if (sensitive) return sensitive;
   const archived = await refuseIfArchived(id);
   if (archived) return archived;
-  if (body.assigneeId && !(await mayAssign(id, body.assigneeId))) return problem(400, "bad_assignee", "Cards can only be given to people in the channel.");
+  if (body.assigneeIds) {
+    for (const assigneeId of body.assigneeIds) {
+      if (!(await mayAssign(id, assigneeId))) return problem(400, "bad_assignee", "Cards can only be given to people in the channel.");
+    }
+  }
   const { columnId, position, ...fields } = body;
   const result = await boardsRepo.updateCard(id, cardId, fields, columnId ? { columnId, position } : undefined);
   if (!result.ok) return boardProblem(result);
@@ -27,8 +31,9 @@ export const PATCH = handler(async (request: Request, ctx: Ctx) => {
   if (columnId && columnId !== result.value.previousColumnId) {
     void runCardMovedWorkflows({ workspaceId, channelId: id, columnId, cardTitle: result.value.title, userName: user.displayName, userId: user.id });
   }
-  if (fields.assigneeId && fields.assigneeId !== result.value.previousAssigneeId) {
-    await notifyCardAssigned({ assigneeId: fields.assigneeId, actor: user, channelId: id, cardTitle: result.value.title });
+  if (fields.assigneeIds) {
+    const newlyAssigned = fields.assigneeIds.filter((assigneeId) => !result.value.previousAssigneeIds.includes(assigneeId));
+    if (newlyAssigned.length) await notifyCardAssigned({ assigneeIds: newlyAssigned, actor: user, channelId: id, cardTitle: result.value.title });
   }
   return noContent();
 });

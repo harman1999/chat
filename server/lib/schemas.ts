@@ -655,13 +655,13 @@ export const boardCardSchema = z.object({
   columnId: z.string().min(1).max(100),
   title: z.string().trim().min(1).max(200),
   description: z.string().max(4000).default(""),
-  assigneeId: z.string().min(1).max(100).nullable().default(null),
+  assigneeIds: z.array(z.string().min(1).max(100)).max(50).default([]),
   dueDate: dueDate.nullable().default(null),
 });
 export const boardCardPatchSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   description: z.string().max(4000).optional(),
-  assigneeId: z.string().min(1).max(100).nullable().optional(),
+  assigneeIds: z.array(z.string().min(1).max(100)).max(50).optional(),
   dueDate: dueDate.nullable().optional(),
   columnId: z.string().min(1).max(100).optional(),
   position: z.number().int().min(0).max(1000).optional(),

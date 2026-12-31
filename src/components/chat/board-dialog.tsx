@@ -31,6 +31,35 @@ const VIEWS: { id: View; label: string; icon: typeof KanbanSquare }[] = [
   { id: "calendar", label: "Calendar", icon: Calendar },
 ];
 
+/** A scrollable checkbox list of people a card (or task) can be given to, with a "select all" toggle. */
+export function AssigneePicker({ people, selectedIds, onChange, readOnly }: {
+  people: { id: string; label: string }[]; selectedIds: string[]; onChange: (ids: string[]) => void; readOnly?: boolean;
+}) {
+  const allSelected = people.length > 0 && people.every((person) => selectedIds.includes(person.id));
+  const toggle = (id: string) => onChange(selectedIds.includes(id) ? selectedIds.filter((x) => x !== id) : [...selectedIds, id]);
+  return (
+    <div className="flex flex-col gap-1 rounded-md border border-border p-1.5">
+      <div className="flex items-center justify-between px-0.5">
+        <span className="text-2xs font-medium text-fg-subtle">Assigned to</span>
+        {!readOnly && people.length > 0 && (
+          <button type="button" className="text-2xs text-accent hover:underline" onClick={() => onChange(allSelected ? [] : people.map((person) => person.id))}>
+            {allSelected ? "Clear all" : "Select all"}
+          </button>
+        )}
+      </div>
+      <div className="flex max-h-28 flex-col gap-0.5 overflow-y-auto">
+        {people.length === 0 && <span className="px-0.5 text-xs text-fg-subtle">Nobody available</span>}
+        {people.map((person) => (
+          <label key={person.id} className="flex items-center gap-1.5 rounded px-0.5 py-0.5 text-xs hover:bg-surface-hover">
+            <input type="checkbox" disabled={readOnly} checked={selectedIds.includes(person.id)} onChange={() => toggle(person.id)} />
+            {person.label}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /**
  * The channel's task board, filling the centre column in place of the message list — a page
  * within the conversation, not a popup over it. `onBack` returns to chat for this same channel.
@@ -182,13 +211,13 @@ function Card({ card, columnId, columns, readOnly, open, setOpen, members, label
   card: BoardCard; columnId: string; columns: BoardColumn[]; readOnly: boolean; open: boolean; setOpen: (open: boolean) => void;
   members: { id: string; displayName?: string; name?: string }[]; labels: BoardLabel[]; channelId: string; change: Change;
 }) {
-  const [draft, setDraft] = useState({ title: card.title, description: card.description, assigneeId: card.assigneeId ?? "", dueDate: card.dueDate ?? "" });
+  const [draft, setDraft] = useState({ title: card.title, description: card.description, assigneeIds: card.assignees.map((a) => a.id), dueDate: card.dueDate ?? "" });
   const overdue = card.dueDate !== null && card.dueDate < today();
   if (!open) {
     return (
       <button type="button" data-card-id={card.id} draggable={!readOnly}
         onDragStart={(event) => { event.dataTransfer.setData(DRAG_TYPE, card.id); event.dataTransfer.effectAllowed = "move"; }}
-        onClick={() => { setDraft({ title: card.title, description: card.description, assigneeId: card.assigneeId ?? "", dueDate: card.dueDate ?? "" }); setOpen(true); }}
+        onClick={() => { setDraft({ title: card.title, description: card.description, assigneeIds: card.assignees.map((a) => a.id), dueDate: card.dueDate ?? "" }); setOpen(true); }}
         className="rounded-md border border-border bg-surface p-2 text-left text-sm shadow-sm hover:bg-surface-hover">
         {card.labels.length > 0 && (
           <div className="mb-1 flex flex-wrap gap-1">
@@ -198,9 +227,9 @@ function Card({ card, columnId, columns, readOnly, open, setOpen, members, label
           </div>
         )}
         <div className="break-words">{card.title}</div>
-        {(card.assigneeName || card.dueDate || card.commentCount > 0 || card.checklistTotal > 0) && (
+        {(card.assignees.length > 0 || card.dueDate || card.commentCount > 0 || card.checklistTotal > 0) && (
           <div className="mt-1 flex justify-between gap-2 text-2xs text-fg-subtle">
-            <span className="truncate">{card.assigneeName ?? ""}</span>
+            <span className="truncate">{card.assignees.map((a) => a.displayName).join(", ")}</span>
             <span className="flex shrink-0 gap-2">
               {card.checklistTotal > 0 && <span className={cn(card.checklistDone === card.checklistTotal && "text-success")}>{card.checklistDone}/{card.checklistTotal}</span>}
               {card.commentCount > 0 && <span>{card.commentCount} {card.commentCount === 1 ? "comment" : "comments"}</span>}
@@ -216,16 +245,14 @@ function Card({ card, columnId, columns, readOnly, open, setOpen, members, label
       event.preventDefault();
       const title = draft.title.trim();
       if (!title) return;
-      void change(() => boardService.updateCard(channelId, card.id, { title, description: draft.description, assigneeId: draft.assigneeId || null, dueDate: draft.dueDate || null }), "Could not save the card");
+      void change(() => boardService.updateCard(channelId, card.id, { title, description: draft.description, assigneeIds: draft.assigneeIds, dueDate: draft.dueDate || null }), "Could not save the card");
       setOpen(false);
     }}>
       <Input aria-label="Title" className="h-8 text-sm" value={draft.title} maxLength={200} disabled={readOnly} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
       <textarea aria-label="Description" rows={3} maxLength={4000} disabled={readOnly} value={draft.description} placeholder="Description"
         className="w-full rounded-md border border-border bg-surface p-2 text-xs" onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
-      <select aria-label="Assigned to" className={select} disabled={readOnly} value={draft.assigneeId} onChange={(event) => setDraft({ ...draft, assigneeId: event.target.value })}>
-        <option value="">Nobody</option>
-        {members.map((member) => <option key={member.id} value={member.id}>{member.displayName ?? member.name ?? member.id}</option>)}
-      </select>
+      <AssigneePicker people={members.map((member) => ({ id: member.id, label: member.displayName ?? member.name ?? member.id }))}
+        selectedIds={draft.assigneeIds} onChange={(assigneeIds) => setDraft({ ...draft, assigneeIds })} readOnly={readOnly} />
       <Input aria-label="Due date" type="date" className="h-8 text-xs" disabled={readOnly} value={draft.dueDate} onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })} />
       {!readOnly && (
         <select aria-label="Move to" className={select} value={columnId} onChange={(event) => { setOpen(false); void change(() => boardService.updateCard(channelId, card.id, { columnId: event.target.value }), "Could not move the card"); }}>
@@ -267,7 +294,7 @@ function TableView({ columns, onOpenCard }: { columns: BoardColumn[]; onOpenCard
             <tr key={card.id} className="cursor-pointer border-b border-border hover:bg-surface-hover" onClick={() => onOpenCard(card.id)}>
               <td className="max-w-xs truncate px-2 py-1.5 font-medium">{card.title}</td>
               <td className="px-2 py-1.5 text-fg-muted">{card.columnName}</td>
-              <td className="px-2 py-1.5 text-fg-muted">{card.assigneeName ?? "—"}</td>
+              <td className="px-2 py-1.5 text-fg-muted">{card.assignees.length > 0 ? card.assignees.map((a) => a.displayName).join(", ") : "—"}</td>
               <td className={cn("px-2 py-1.5", card.dueDate && card.dueDate < todayStr ? "font-semibold text-danger" : "text-fg-muted")}>{card.dueDate ?? "—"}</td>
               <td className="px-2 py-1.5">
                 <div className="flex flex-wrap gap-1">

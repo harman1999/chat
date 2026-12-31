@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Hash, KanbanSquare, Lock, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { LABEL_COLOR_CLASSES } from "@/components/chat/board-dialog";
+import { AssigneePicker, LABEL_COLOR_CLASSES } from "@/components/chat/board-dialog";
 import { EmptyState, ErrorState } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,7 +39,7 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
   const [channelId, setChannelId] = useState(channels[0]?.id ?? "");
   const [personId, setPersonId] = useState(people[0]?.id ?? "");
   const [title, setTitle] = useState("");
-  const [assigneeId, setAssigneeId] = useState(me ?? "");
+  const [assigneeIds, setAssigneeIds] = useState<string[]>(me ? [me] : []);
   const [busy, setBusy] = useState(false);
   // Who can be assigned isn't limited to the channel's current members — picking someone else
   // just means they get added to that channel too, so they can actually open what they're assigned.
@@ -48,7 +48,7 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
     queryFn: () => channelService.members(channelId),
     enabled: mode === "channel" && Boolean(channelId),
   });
-  const assigneeAlreadyIn = !assigneeId || (members ?? []).some((member) => member.id === assigneeId);
+  const notYetInChannel = assigneeIds.filter((id) => !(members ?? []).some((member) => member.id === id));
   const channel = conversations[channelId];
   const ready = mode === "channel" ? Boolean(channelId) : Boolean(personId);
 
@@ -58,18 +58,18 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
     setBusy(true);
     try {
       let targetChannelId: string;
-      let targetAssigneeId: string | null;
+      let targetAssigneeIds: string[];
       if (mode === "channel") {
         targetChannelId = channelId;
-        targetAssigneeId = assigneeId || null;
-        if (targetAssigneeId && !assigneeAlreadyIn) await channelService.addMembers(targetChannelId, [targetAssigneeId]);
+        targetAssigneeIds = assigneeIds;
+        if (notYetInChannel.length) await channelService.addMembers(targetChannelId, notYetInChannel);
       } else {
         targetChannelId = (await channelService.openDirectMessage(personId)).id;
-        targetAssigneeId = personId; // the whole point of this mode: it's a task for them
+        targetAssigneeIds = [personId]; // the whole point of this mode: it's a task for them
       }
       const columns = await boardService.get(targetChannelId);
       const { id } = await boardService.addCard(targetChannelId, columns[0].id, title.trim());
-      if (targetAssigneeId) await boardService.updateCard(targetChannelId, id, { assigneeId: targetAssigneeId });
+      if (targetAssigneeIds.length) await boardService.updateCard(targetChannelId, id, { assigneeIds: targetAssigneeIds });
       await queryClient.invalidateQueries({ queryKey: ["my-cards"] });
       await queryClient.invalidateQueries({ queryKey: ["channel-members", targetChannelId] });
       onDone();
@@ -88,20 +88,17 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
       </div>
 
       {mode === "channel" ? (
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <select aria-label="Board" value={channelId} onChange={(event) => setChannelId(event.target.value)}
-            className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-36">
-            {channels.length === 0 && <option value="">No channels available</option>}
-            {channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <Input aria-label="Task title" placeholder="New task" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className="h-8 flex-1 text-xs" autoFocus />
-          <select aria-label="Assigned to" value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)}
-            className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-36">
-            <option value="">Nobody</option>
-            {people.map((person) => (
-              <option key={person.id} value={person.id}>{person.id === me ? "Me" : person.displayName}</option>
-            ))}
-          </select>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <select aria-label="Board" value={channelId} onChange={(event) => setChannelId(event.target.value)}
+              className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg sm:w-36">
+              {channels.length === 0 && <option value="">No channels available</option>}
+              {channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <Input aria-label="Task title" placeholder="New task" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className="h-8 flex-1 text-xs" autoFocus />
+          </div>
+          <AssigneePicker people={people.map((person) => ({ id: person.id, label: person.id === me ? "Me" : person.displayName }))}
+            selectedIds={assigneeIds} onChange={setAssigneeIds} />
         </div>
       ) : (
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -114,9 +111,10 @@ function NewTaskForm({ onDone }: { onDone: () => void }) {
         </div>
       )}
 
-      {mode === "channel" && assigneeId && !assigneeAlreadyIn && channel && (
+      {mode === "channel" && notYetInChannel.length > 0 && channel && (
         <p className="text-2xs text-fg-subtle">
-          {people.find((p) => p.id === assigneeId)?.displayName} isn&apos;t in {channel.name} yet — adding this task will add them to the channel too.
+          {notYetInChannel.map((id) => people.find((p) => p.id === id)?.displayName).filter(Boolean).join(", ")}
+          {notYetInChannel.length === 1 ? " isn't" : " aren't"} in {channel.name} yet — adding this task will add {notYetInChannel.length === 1 ? "them" : "them all"} to the channel too.
         </p>
       )}
       {mode === "person" && (
@@ -159,6 +157,9 @@ function TaskRow({ card, onOpen }: { card: MyCard; onOpen: () => void }) {
         )}
       </div>
       <p className="text-sm font-medium text-fg">{card.title}</p>
+      {card.assignees.length > 0 && (
+        <p className="truncate text-2xs text-fg-subtle">{card.assignees.map((a) => a.displayName).join(", ")}</p>
+      )}
       {(card.labels.length > 0 || card.checklistTotal > 0) && (
         <div className="flex flex-wrap items-center gap-1.5">
           {card.labels.map((label) => (
@@ -196,8 +197,8 @@ export function MyTasksView() {
   const openBoardCard = useOpenBoardCard();
   const [adding, setAdding] = useState(false);
 
-  const assignedToMe = (data ?? []).filter((card) => card.assigneeId === me);
-  const assignedByMe = (data ?? []).filter((card) => card.createdBy === me && card.assigneeId !== me);
+  const assignedToMe = (data ?? []).filter((card) => card.assignees.some((a) => a.id === me));
+  const assignedByMe = (data ?? []).filter((card) => card.createdBy === me && !card.assignees.some((a) => a.id === me));
   const onOpen = (card: MyCard) => openBoardCard(card.channelId, card.id);
 
   return (

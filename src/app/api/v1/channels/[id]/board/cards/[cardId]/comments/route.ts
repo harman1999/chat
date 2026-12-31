@@ -29,6 +29,6 @@ export const POST = handler(async (request: Request, ctx: Ctx) => {
   const result = await boardsRepo.addComment(id, cardId, user.id, body.body);
   if (!result.ok) return boardProblem(result);
   await announceBoardChange(id);
-  await notifyCardComment({ assigneeId: result.value.assigneeId, actor: user, channelId: id, cardTitle: result.value.cardTitle, comment: body.body });
+  await notifyCardComment({ assigneeIds: result.value.assigneeIds, actor: user, channelId: id, cardTitle: result.value.cardTitle, comment: body.body });
   return json({ id: result.value.id }, { status: 201 });
 });

@@ -15,10 +15,12 @@ export const POST = handler(async (request: Request, ctx: { params: Promise<{ id
   if (sensitive) return sensitive;
   const archived = await refuseIfArchived(id);
   if (archived) return archived;
-  if (body.assigneeId && !(await mayAssign(id, body.assigneeId))) return problem(400, "bad_assignee", "Cards can only be given to people in the channel.");
-  const result = await boardsRepo.addCard(id, body.columnId, user.id, { title: body.title, description: body.description, assigneeId: body.assigneeId, dueDate: body.dueDate });
+  for (const assigneeId of body.assigneeIds) {
+    if (!(await mayAssign(id, assigneeId))) return problem(400, "bad_assignee", "Cards can only be given to people in the channel.");
+  }
+  const result = await boardsRepo.addCard(id, body.columnId, user.id, { title: body.title, description: body.description, assigneeIds: body.assigneeIds, dueDate: body.dueDate });
   if (!result.ok) return boardProblem(result);
   await announceBoardChange(id);
-  await notifyCardAssigned({ assigneeId: body.assigneeId, actor: user, channelId: id, cardTitle: body.title });
+  await notifyCardAssigned({ assigneeIds: body.assigneeIds, actor: user, channelId: id, cardTitle: body.title });
   return json({ id: result.value }, { status: 201 });
 });

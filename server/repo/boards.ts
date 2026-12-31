@@ -22,12 +22,16 @@ export interface ChecklistItem {
   position: number;
 }
 
+export interface Assignee {
+  id: string;
+  displayName: string;
+}
+
 export interface BoardCard {
   id: string;
   title: string;
   description: string;
-  assigneeId: string | null;
-  assigneeName: string | null;
+  assignees: Assignee[];
   dueDate: string | null;
   position: number;
   commentCount: number;
@@ -43,8 +47,7 @@ export interface MyCard {
   columnName: string;
   title: string;
   dueDate: string | null;
-  assigneeId: string | null;
-  assigneeName: string | null;
+  assignees: Assignee[];
   createdBy: string | null;
   createdByName: string | null;
   labels: Pick<BoardLabel, "id" | "name" | "color">[];
@@ -71,16 +74,29 @@ const ok = <T>(value: T): BoardResult<T> => ({ ok: true, value });
 const fail = (reason: Extract<BoardResult, { ok: false }>["reason"]): BoardResult<never> => ({ ok: false, reason });
 
 interface CardRow {
-  id: string; column_id: string; title: string; description: string; assignee_id: string | null;
-  assignee_name: string | null; due_date: string | null; position: number; comments: number;
-  labels: Pick<BoardLabel, "id" | "name" | "color">[] | null; checklist_done: number; checklist_total: number;
+  id: string; column_id: string; title: string; description: string;
+  due_date: string | null; position: number; comments: number;
+  labels: Pick<BoardLabel, "id" | "name" | "color">[] | null; assignees: Assignee[] | null;
+  checklist_done: number; checklist_total: number;
 }
+
+const ASSIGNEES_SUBQUERY = `(SELECT coalesce(jsonb_agg(jsonb_build_object('id', a.user_id, 'displayName', au.display_name) ORDER BY au.display_name, au.id), '[]')
+                                FROM board_card_assignees a JOIN users au ON au.id = a.user_id WHERE a.card_id = k.id)`;
 
 export interface CardFields {
   title?: string;
   description?: string;
-  assigneeId?: string | null;
+  /** Replaces the whole set when given; leave out to not touch it. */
+  assigneeIds?: string[];
   dueDate?: string | null;
+}
+
+/** Replaces a card's full set of assignees within an existing transaction. */
+async function setAssignees(client: { query: (sql: string, params?: unknown[]) => Promise<unknown> }, cardId: string, assigneeIds: string[]): Promise<void> {
+  await client.query(`DELETE FROM board_card_assignees WHERE card_id = $1`, [cardId]);
+  for (const userId of assigneeIds) {
+    await client.query(`INSERT INTO board_card_assignees (card_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [cardId, userId]);
+  }
 }
 
 export const boardsRepo = {
@@ -99,21 +115,22 @@ export const boardsRepo = {
     }
     const columns = await query<{ id: string; name: string; position: number }>(`SELECT id, name, position FROM board_columns WHERE channel_id = $1 ORDER BY position, id`, [channelId]);
     const cards = await query<CardRow>(
-      `SELECT k.id, k.column_id, k.title, k.description, k.assignee_id, u.display_name AS assignee_name, to_char(k.due_date, 'YYYY-MM-DD') AS due_date, k.position,
+      `SELECT k.id, k.column_id, k.title, k.description, to_char(k.due_date, 'YYYY-MM-DD') AS due_date, k.position,
               (SELECT count(*)::int FROM board_card_comments c WHERE c.card_id = k.id) AS comments,
               (SELECT coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name, 'color', l.color) ORDER BY l.position, l.id), '[]')
                  FROM board_card_labels cl JOIN board_labels l ON l.id = cl.label_id WHERE cl.card_id = k.id) AS labels,
+              ${ASSIGNEES_SUBQUERY} AS assignees,
               (SELECT count(*)::int FROM board_checklist_items ci WHERE ci.card_id = k.id AND ci.is_done) AS checklist_done,
               (SELECT count(*)::int FROM board_checklist_items ci WHERE ci.card_id = k.id) AS checklist_total
-         FROM board_cards k LEFT JOIN users u ON u.id = k.assignee_id
+         FROM board_cards k
         WHERE k.channel_id = $1 ORDER BY k.position, k.created_at, k.id`,
       [channelId],
     );
     return columns.map((column) => ({
       ...column,
       cards: cards.filter((card) => card.column_id === column.id).map((card) => ({
-        id: card.id, title: card.title, description: card.description, assigneeId: card.assignee_id,
-        assigneeName: card.assignee_name, dueDate: card.due_date, position: card.position, commentCount: card.comments,
+        id: card.id, title: card.title, description: card.description, assignees: card.assignees ?? [],
+        dueDate: card.due_date, position: card.position, commentCount: card.comments,
         labels: card.labels ?? [], checklistDone: card.checklist_done, checklistTotal: card.checklist_total,
       })),
     }));
@@ -128,31 +145,31 @@ export const boardsRepo = {
   async myCards(userId: string, limit = 200): Promise<MyCard[]> {
     const rows = await query<{
       id: string; channel_id: string; channel_name: string; column_name: string; title: string;
-      due_date: string | null; assignee_id: string | null; assignee_name: string | null;
+      due_date: string | null; assignees: Assignee[] | null;
       created_by: string | null; created_by_name: string | null;
       labels: Pick<BoardLabel, "id" | "name" | "color">[] | null; checklist_done: number; checklist_total: number;
     }>(
       `SELECT k.id, k.channel_id, c.name AS channel_name, col.name AS column_name, k.title,
-              to_char(k.due_date, 'YYYY-MM-DD') AS due_date, k.assignee_id, au.display_name AS assignee_name,
+              to_char(k.due_date, 'YYYY-MM-DD') AS due_date,
               k.created_by, cu.display_name AS created_by_name,
               (SELECT coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name, 'color', l.color) ORDER BY l.position, l.id), '[]')
                  FROM board_card_labels cl JOIN board_labels l ON l.id = cl.label_id WHERE cl.card_id = k.id) AS labels,
+              ${ASSIGNEES_SUBQUERY} AS assignees,
               (SELECT count(*)::int FROM board_checklist_items ci WHERE ci.card_id = k.id AND ci.is_done) AS checklist_done,
               (SELECT count(*)::int FROM board_checklist_items ci WHERE ci.card_id = k.id) AS checklist_total
          FROM board_cards k
          JOIN board_columns col ON col.id = k.column_id
          JOIN channels c ON c.id = k.channel_id
          JOIN channel_members cm ON cm.channel_id = k.channel_id AND cm.user_id = $1
-         LEFT JOIN users au ON au.id = k.assignee_id
          LEFT JOIN users cu ON cu.id = k.created_by
-        WHERE k.assignee_id = $1 OR k.created_by = $1
+        WHERE EXISTS (SELECT 1 FROM board_card_assignees a WHERE a.card_id = k.id AND a.user_id = $1) OR k.created_by = $1
         ORDER BY k.due_date ASC NULLS LAST, k.created_at DESC
         LIMIT $2`,
       [userId, limit],
     );
     return rows.map((row) => ({
       id: row.id, channelId: row.channel_id, channelName: row.channel_name, columnName: row.column_name, title: row.title,
-      dueDate: row.due_date, assigneeId: row.assignee_id, assigneeName: row.assignee_name,
+      dueDate: row.due_date, assignees: row.assignees ?? [],
       createdBy: row.created_by, createdByName: row.created_by_name,
       labels: row.labels ?? [], checklistDone: row.checklist_done, checklistTotal: row.checklist_total,
     }));
@@ -193,29 +210,32 @@ export const boardsRepo = {
       if (total.rows[0].n >= MAX_CARDS) return fail("limit");
       const id = `bk_${randomUUID()}`;
       await client.query(
-        `INSERT INTO board_cards (id, column_id, channel_id, title, description, assignee_id, due_date, position, created_by)
-         SELECT $1,$2,$3,$4,$5,$6,$7, COALESCE(max(position) + 1, 0), $8 FROM board_cards WHERE column_id = $2`,
-        [id, columnId, channelId, fields.title, fields.description ?? "", fields.assigneeId ?? null, fields.dueDate ?? null, createdBy],
+        `INSERT INTO board_cards (id, column_id, channel_id, title, description, due_date, position, created_by)
+         SELECT $1,$2,$3,$4,$5,$6, COALESCE(max(position) + 1, 0), $7 FROM board_cards WHERE column_id = $2`,
+        [id, columnId, channelId, fields.title, fields.description ?? "", fields.dueDate ?? null, createdBy],
       );
+      if (fields.assigneeIds?.length) await setAssignees(client, id, fields.assigneeIds);
       return ok(id);
     });
   },
 
   /** Changes a card; with `columnId` (and optionally `position`) it is moved, and its neighbours are renumbered. */
-  async updateCard(channelId: string, cardId: string, fields: CardFields, move?: { columnId: string; position?: number }): Promise<BoardResult<{ previousAssigneeId: string | null; previousColumnId: string; title: string }>> {
+  async updateCard(channelId: string, cardId: string, fields: CardFields, move?: { columnId: string; position?: number }): Promise<BoardResult<{ previousAssigneeIds: string[]; previousColumnId: string; title: string }>> {
     return transaction(async (client) => {
       await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`board:${channelId}`]);
-      const card = await client.query<{ column_id: string; assignee_id: string | null; title: string }>(`SELECT column_id, assignee_id, title FROM board_cards WHERE id = $2 AND channel_id = $1 FOR UPDATE`, [channelId, cardId]);
+      const card = await client.query<{ column_id: string; title: string }>(`SELECT column_id, title FROM board_cards WHERE id = $2 AND channel_id = $1 FOR UPDATE`, [channelId, cardId]);
       if (!card.rowCount) return fail("not_found");
       if (move && !(await client.query(`SELECT 1 FROM board_columns WHERE id = $2 AND channel_id = $1`, [channelId, move.columnId])).rowCount) return fail("bad_column");
+      const previousAssignees = await client.query<{ user_id: string }>(`SELECT user_id FROM board_card_assignees WHERE card_id = $1`, [cardId]);
       const sets: string[] = [];
       const values: unknown[] = [cardId];
       const set = (column: string, value: unknown) => { values.push(value); sets.push(`${column} = $${values.length}`); };
       if (fields.title !== undefined) set("title", fields.title);
       if (fields.description !== undefined) set("description", fields.description);
-      if (fields.assigneeId !== undefined) set("assignee_id", fields.assigneeId);
       if (fields.dueDate !== undefined) set("due_date", fields.dueDate);
       if (sets.length) await client.query(`UPDATE board_cards SET ${sets.join(", ")}, updated_at = now() WHERE id = $1`, values);
+      else if (fields.assigneeIds !== undefined) await client.query(`UPDATE board_cards SET updated_at = now() WHERE id = $1`, [cardId]);
+      if (fields.assigneeIds !== undefined) await setAssignees(client, cardId, fields.assigneeIds);
 
       if (move) {
         const others = await client.query<{ id: string }>(`SELECT id FROM board_cards WHERE column_id = $1 AND id <> $2 ORDER BY position, created_at, id`, [move.columnId, cardId]);
@@ -224,7 +244,7 @@ export const boardsRepo = {
         await client.query(`UPDATE board_cards SET column_id = $2, updated_at = now() WHERE id = $1`, [cardId, move.columnId]);
         for (const [index, id] of ids.entries()) await client.query(`UPDATE board_cards SET position = $2 WHERE id = $1`, [id, index]);
       }
-      return ok({ previousAssigneeId: card.rows[0].assignee_id, previousColumnId: card.rows[0].column_id, title: fields.title ?? card.rows[0].title });
+      return ok({ previousAssigneeIds: previousAssignees.rows.map((row) => row.user_id), previousColumnId: card.rows[0].column_id, title: fields.title ?? card.rows[0].title });
     });
   },
 
@@ -244,16 +264,17 @@ export const boardsRepo = {
     return ok(rows.map((row) => ({ id: row.id, authorId: row.author_id, authorName: row.author_name, body: row.body, createdAt: row.created_at.toISOString() })));
   },
 
-  /** The card's title and assignee come back so the assignee can be told. */
-  async addComment(channelId: string, cardId: string, authorId: string, body: string): Promise<BoardResult<{ id: string; cardTitle: string; assigneeId: string | null }>> {
+  /** The card's title and assignees come back so they can be told. */
+  async addComment(channelId: string, cardId: string, authorId: string, body: string): Promise<BoardResult<{ id: string; cardTitle: string; assigneeIds: string[] }>> {
     return transaction(async (client) => {
-      const card = await client.query<{ title: string; assignee_id: string | null }>(`SELECT title, assignee_id FROM board_cards WHERE id = $2 AND channel_id = $1 FOR UPDATE`, [channelId, cardId]);
+      const card = await client.query<{ title: string }>(`SELECT title FROM board_cards WHERE id = $2 AND channel_id = $1 FOR UPDATE`, [channelId, cardId]);
       if (!card.rowCount) return fail("not_found");
       const count = await client.query(`SELECT count(*)::int AS n FROM board_card_comments WHERE card_id = $1`, [cardId]);
       if (count.rows[0].n >= MAX_COMMENTS_PER_CARD) return fail("limit");
       const id = `bm_${randomUUID()}`;
       await client.query(`INSERT INTO board_card_comments (id, card_id, channel_id, author_id, body) VALUES ($1,$2,$3,$4,$5)`, [id, cardId, channelId, authorId, body]);
-      return ok({ id, cardTitle: card.rows[0].title, assigneeId: card.rows[0].assignee_id });
+      const assignees = await client.query<{ user_id: string }>(`SELECT user_id FROM board_card_assignees WHERE card_id = $1`, [cardId]);
+      return ok({ id, cardTitle: card.rows[0].title, assigneeIds: assignees.rows.map((row) => row.user_id) });
     });
   },
 

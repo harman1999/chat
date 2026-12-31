@@ -13,12 +13,15 @@ export interface ChecklistItem {
   isDone: boolean;
   position: number;
 }
+export interface Assignee {
+  id: ID;
+  displayName: string;
+}
 export interface BoardCard {
   id: ID;
   title: string;
   description: string;
-  assigneeId: ID | null;
-  assigneeName: string | null;
+  assignees: Assignee[];
   /** YYYY-MM-DD */
   dueDate: string | null;
   position: number;
@@ -43,7 +46,8 @@ export interface BoardColumn {
 export interface CardChanges {
   title?: string;
   description?: string;
-  assigneeId?: ID | null;
+  /** Replaces the whole set when given. */
+  assigneeIds?: ID[];
   dueDate?: string | null;
   columnId?: ID;
   position?: number;
@@ -55,8 +59,7 @@ export interface MyCard {
   columnName: string;
   title: string;
   dueDate: string | null;
-  assigneeId: ID | null;
-  assigneeName: string | null;
+  assignees: Assignee[];
   createdBy: ID | null;
   createdByName: string | null;
   labels: Pick<BoardLabel, "id" | "name" | "color">[];

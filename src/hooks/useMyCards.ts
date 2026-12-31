@@ -17,5 +17,5 @@ export function useMyCards() {
 export function useMyCardCount(): number {
   const { data } = useMyCards();
   const me = useCurrentUserId();
-  return data?.filter((card) => card.assigneeId === me).length ?? 0;
+  return data?.filter((card) => card.assignees.some((assignee) => assignee.id === me)).length ?? 0;
 }

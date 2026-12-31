@@ -5,7 +5,7 @@ import { createUser, db, owner, unique, type Client, type TestUser } from "./hel
 /** Task boards: one per channel, for its members. */
 
 interface Card {
-  id: string; title: string; assigneeId: string | null; assigneeName: string | null; dueDate: string | null; position: number;
+  id: string; title: string; assignees: { id: string; displayName: string }[]; dueDate: string | null; position: number;
   labels: { id: string; name: string; color: string }[]; checklistDone: number; checklistTotal: number;
 }
 interface Column { id: string; name: string; cards: Card[] }
@@ -59,36 +59,51 @@ describe("task boards", () => {
 
   it("adds, edits and assigns cards, with a due date, to people in the channel only", async () => {
     const [todo] = await board();
-    const id = await addCard(todo.id, "Write it", { assigneeId: member.id, dueDate: "2027-03-01", description: "details" });
+    const id = await addCard(todo.id, "Write it", { assigneeIds: [member.id], dueDate: "2027-03-01", description: "details" });
     const card = (await board())[0].cards.find((c) => c.id === id) as Card;
-    expect(card).toMatchObject({ title: "Write it", assigneeId: member.id, assigneeName: member.name, dueDate: "2027-03-01" });
-    expect((await memberClient.patch(`/channels/${channel}/board/cards/${id}`, { title: "Written", dueDate: null, assigneeId: null })).status).toBe(204);
-    expect((await board())[0].cards.find((c) => c.id === id)).toMatchObject({ title: "Written", dueDate: null, assigneeId: null });
-    expect((await boss.post(`/channels/${channel}/board/cards`, { columnId: todo.id, title: "t", assigneeId: outsider.id })).data.code).toBe("bad_assignee");
-    expect((await boss.patch(`/channels/${channel}/board/cards/${id}`, { assigneeId: outsider.id })).status).toBe(400);
+    expect(card).toMatchObject({ title: "Write it", assignees: [{ id: member.id, displayName: member.name }], dueDate: "2027-03-01" });
+    expect((await memberClient.patch(`/channels/${channel}/board/cards/${id}`, { title: "Written", dueDate: null, assigneeIds: [] })).status).toBe(204);
+    expect((await board())[0].cards.find((c) => c.id === id)).toMatchObject({ title: "Written", dueDate: null, assignees: [] });
+    expect((await boss.post(`/channels/${channel}/board/cards`, { columnId: todo.id, title: "t", assigneeIds: [outsider.id] })).data.code).toBe("bad_assignee");
+    expect((await boss.patch(`/channels/${channel}/board/cards/${id}`, { assigneeIds: [outsider.id] })).status).toBe(400);
     expect((await boss.post(`/channels/${channel}/board/cards`, { columnId: todo.id, title: "t", dueDate: "2027-02-30" })).status).toBe(400);
     expect((await boss.post(`/channels/${channel}/board/cards`, { columnId: todo.id, title: "   " })).status).toBe(400);
+  });
+
+  it("gives a card to more than one person at once, each seeing it as their own", async () => {
+    const [todo] = await board();
+    const id = await addCard(todo.id, "Pair up", { assigneeIds: [member.id, boss.userId] });
+    const card = (await board())[0].cards.find((c) => c.id === id) as Card;
+    expect(card.assignees.map((a) => a.id).sort()).toEqual([boss.userId, member.id].sort());
+
+    // Dropping down to one still works, and the one left behind is unaffected.
+    expect((await boss.patch(`/channels/${channel}/board/cards/${id}`, { assigneeIds: [member.id] })).status).toBe(204);
+    expect((await board())[0].cards.find((c) => c.id === id)?.assignees).toEqual([{ id: member.id, displayName: member.name }]);
+
+    const memberMine = (await memberClient.get("/me/cards")).data.items as { id: string }[];
+    expect(memberMine.map((c) => c.id)).toContain(id);
+    expect((await boss.delete(`/channels/${channel}/board/cards/${id}`)).status).toBe(204);
   });
 
   it("tells the person a card is given to, once, and not for yourself, repeats, or people outside", async () => {
     const [todo] = await board();
     const mine = async () => ((await memberClient.get("/notifications")).data as { channelId: string | null; title: string; preview: string; actorId: string }[]).filter((n) => n.channelId === channel && n.title.includes("gave you a card"));
     const before = (await mine()).length;
-    const id = await addCard(todo.id, "Notify me", { assigneeId: member.id });
+    const id = await addCard(todo.id, "Notify me", { assigneeIds: [member.id] });
     let found = await mine();
     expect(found).toHaveLength(before + 1);
     expect(found[0]).toMatchObject({ preview: "Notify me", actorId: boss.userId });
 
-    await boss.patch(`/channels/${channel}/board/cards/${id}`, { title: "Notify me again", assigneeId: member.id }); // same person: nothing new
+    await boss.patch(`/channels/${channel}/board/cards/${id}`, { title: "Notify me again", assigneeIds: [member.id] }); // same person: nothing new
     expect(await mine()).toHaveLength(before + 1);
-    await memberClient.patch(`/channels/${channel}/board/cards/${id}`, { assigneeId: member.id }); // themselves
-    await memberClient.patch(`/channels/${channel}/board/cards/${id}`, { assigneeId: null });
+    await memberClient.patch(`/channels/${channel}/board/cards/${id}`, { assigneeIds: [member.id] }); // themselves
+    await memberClient.patch(`/channels/${channel}/board/cards/${id}`, { assigneeIds: [] });
     expect(await mine()).toHaveLength(before + 1);
-    await boss.patch(`/channels/${channel}/board/cards/${id}`, { assigneeId: member.id }); // given again after being cleared
+    await boss.patch(`/channels/${channel}/board/cards/${id}`, { assigneeIds: [member.id] }); // given again after being cleared
     found = await mine();
     expect(found).toHaveLength(before + 2);
     expect(found[0].preview).toBe("Notify me again");
-    const own = await boss.post(`/channels/${channel}/board/cards`, { columnId: todo.id, title: "Mine", assigneeId: boss.userId });
+    const own = await boss.post(`/channels/${channel}/board/cards`, { columnId: todo.id, title: "Mine", assigneeIds: [boss.userId] });
     expect(own.status).toBe(201);
     expect(((await boss.get("/notifications")).data as { title: string }[]).some((n) => n.title.includes("gave you a card"))).toBe(false);
     expect(((await outsiderClient.get("/notifications")).data as { title: string }[]).some((n) => n.title.includes("gave you a card"))).toBe(false);
@@ -138,7 +153,7 @@ describe("task boards", () => {
 
   it("lets members comment on a card, counts them, tells the assignee, and lets only the author delete", async () => {
     const [todo] = await board();
-    const card = await addCard(todo.id, "Discuss", { assigneeId: member.id });
+    const card = await addCard(todo.id, "Discuss", { assigneeIds: [member.id] });
     const url = `/channels/${channel}/board/cards/${card}/comments`;
     const noticesFor = async (client: Client) => ((await client.get("/notifications")).data as { title: string; preview: string }[]).filter((n) => n.title.includes("commented on a card"));
 
@@ -320,12 +335,12 @@ describe("task boards", () => {
 
   it("collects a person's cards across every board at once: theirs to do, and theirs to hand out", async () => {
     const [todo] = await board();
-    const assigned = await addCard(todo.id, unique("assigned to member"), { assigneeId: member.id });
-    const mine = await addCard(todo.id, unique("boss made this for themselves"), { assigneeId: boss.userId });
+    const assigned = await addCard(todo.id, unique("assigned to member"), { assigneeIds: [member.id] });
+    const mine = await addCard(todo.id, unique("boss made this for themselves"), { assigneeIds: [boss.userId] });
 
-    const memberMine = (await memberClient.get("/me/cards")).data.items as { id: string; assigneeId: string | null; createdBy: string | null }[];
+    const memberMine = (await memberClient.get("/me/cards")).data.items as { id: string; assignees: { id: string }[]; createdBy: string | null }[];
     expect(memberMine.map((c) => c.id)).toContain(assigned);
-    expect(memberMine.find((c) => c.id === assigned)).toMatchObject({ assigneeId: member.id, createdBy: boss.userId });
+    expect(memberMine.find((c) => c.id === assigned)).toMatchObject({ assignees: [{ id: member.id }], createdBy: boss.userId });
 
     const bossMine = (await boss.get("/me/cards")).data.items as { id: string; channelName: string; columnName: string }[];
     expect(bossMine.map((c) => c.id)).toContain(assigned); // boss made it, even though someone else holds it
