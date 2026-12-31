@@ -1,11 +1,10 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Calendar, KanbanSquare, ListChecks, Loader2, Pencil, Plus, Table2, Trash2 } from "lucide-react";
+import { ArrowLeft, Calendar, KanbanSquare, ListChecks, Loader2, Pencil, Plus, Table2, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useCurrentUser } from "@/hooks";
 import { boardService, channelService, playbookService } from "@/services";
@@ -32,14 +31,17 @@ const VIEWS: { id: View; label: string; icon: typeof KanbanSquare }[] = [
   { id: "calendar", label: "Calendar", icon: Calendar },
 ];
 
-/** The channel's task board: columns of cards. Cards are moved with a menu, not by dragging. */
-export function BoardDialog({ conversation, open, onOpenChange, initialCardId }: { conversation: Channel; open: boolean; onOpenChange: (open: boolean) => void; initialCardId?: string | null }) {
+/**
+ * The channel's task board, filling the centre column in place of the message list — a page
+ * within the conversation, not a popup over it. `onBack` returns to chat for this same channel.
+ */
+export function BoardView({ conversation, initialCardId, onBack }: { conversation: Channel; initialCardId?: string | null; onBack: () => void }) {
   const queryClient = useQueryClient();
   const key = ["board", conversation.id];
   const readOnly = conversation.isArchived;
-  const { data: columns, isLoading, isError } = useQuery({ queryKey: key, queryFn: () => boardService.get(conversation.id), enabled: open });
-  const { data: members } = useQuery({ queryKey: ["channel-members", conversation.id], queryFn: () => channelService.members(conversation.id), enabled: open });
-  const { data: labels } = useQuery({ queryKey: [...key, "labels"], queryFn: () => boardService.labels(conversation.id), enabled: open });
+  const { data: columns, isLoading, isError } = useQuery({ queryKey: key, queryFn: () => boardService.get(conversation.id) });
+  const { data: members } = useQuery({ queryKey: ["channel-members", conversation.id], queryFn: () => channelService.members(conversation.id) });
+  const { data: labels } = useQuery({ queryKey: [...key, "labels"], queryFn: () => boardService.labels(conversation.id) });
   const [editing, setEditing] = useState<string | null>(null);
   const [newColumn, setNewColumn] = useState("");
   const [showPlaybooks, setShowPlaybooks] = useState(false);
@@ -47,14 +49,14 @@ export function BoardDialog({ conversation, open, onOpenChange, initialCardId }:
   /** Table and calendar open a card by switching back to the board view with it already expanded — the editing UI lives only there. */
   const openCard = (cardId: string) => { setView("board"); setEditing(cardId); };
   /**
-   * Arriving from "My tasks": open straight onto that card instead of the column grid, once per
-   * open — adjusted during render (React's documented way to react to a prop change) rather than
-   * in an effect, so it takes effect before the first paint instead of causing a second render.
+   * Arriving from "My tasks" with a card to open straight away — applied once per distinct id,
+   * adjusted during render (React's documented way to react to a prop change) rather than in an
+   * effect, so it takes effect before the first paint instead of causing a second render.
    */
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open && initialCardId) openCard(initialCardId);
+  const [appliedCardId, setAppliedCardId] = useState<string | null>(null);
+  if (initialCardId && initialCardId !== appliedCardId) {
+    setAppliedCardId(initialCardId);
+    openCard(initialCardId);
   }
 
   /** Runs a change, then shows the board as the server now has it. */
@@ -69,49 +71,52 @@ export function BoardDialog({ conversation, open, onOpenChange, initialCardId }:
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[80vh] max-w-6xl flex-col">
-        <DialogHeader>
-          <DialogTitle>Board · {conversation.name}</DialogTitle>
+    <div className="flex h-full min-h-0 flex-col bg-surface">
+      <header className="flex flex-col gap-2 border-b border-border px-3 py-2.5 sm:px-4">
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Back to chat" onClick={onBack}><ArrowLeft /></Button>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-md font-semibold tracking-tight text-fg">Board · {conversation.name}</h1>
+            <p className="truncate text-2xs text-fg-subtle">{readOnly ? "This channel is archived, so its board is read-only." : "Everyone in the channel can add and move cards."}</p>
+          </div>
           {view === "board" && (
-            <Button type="button" variant="secondary" size="sm" className="absolute right-12 top-3" aria-expanded={showPlaybooks} onClick={() => setShowPlaybooks((on) => !on)}>
+            <Button type="button" variant="secondary" size="sm" aria-expanded={showPlaybooks} onClick={() => setShowPlaybooks((on) => !on)}>
               <ListChecks /> Playbooks
             </Button>
           )}
-          <DialogDescription>{readOnly ? "This channel is archived, so its board is read-only." : "Everyone in the channel can add and move cards."}</DialogDescription>
-          <div className="flex gap-1" role="tablist" aria-label="Board view">
-            {VIEWS.map(({ id, label, icon: Icon }) => (
-              <Button key={id} type="button" role="tab" aria-selected={view === id} variant={view === id ? "secondary" : "ghost"} size="sm" onClick={() => setView(id)}>
-                <Icon /> {label}
-              </Button>
-            ))}
-          </div>
-        </DialogHeader>
-        {isLoading && <div className="grid flex-1 place-items-center"><Loader2 className="size-5 animate-spin text-fg-subtle" /></div>}
-        {isError && <p className="p-5 text-sm text-danger">The board could not be loaded.</p>}
-        {columns && view === "board" && (
-          <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4">
-            {columns.map((column) => (
-              <Column key={column.id} column={column} columns={columns} readOnly={readOnly} editing={editing} setEditing={setEditing}
-                members={members ?? []} labels={labels ?? []} channelId={conversation.id} change={change} />
-            ))}
-            {showPlaybooks && <Playbooks channelId={conversation.id} readOnly={readOnly} change={change} onRan={() => setShowPlaybooks(false)} />}
-            {!readOnly && (
-              <form className="flex w-56 shrink-0 flex-col gap-2" onSubmit={(event) => {
-                event.preventDefault();
-                const name = newColumn.trim();
-                if (name) void change(() => boardService.addColumn(conversation.id, name), "Could not add the column").then(() => setNewColumn(""));
-              }}>
-                <Input aria-label="New column name" placeholder="New column" maxLength={60} value={newColumn} onChange={(event) => setNewColumn(event.target.value)} />
-                <Button type="submit" variant="secondary" size="sm" disabled={!newColumn.trim()}><Plus /> Add column</Button>
-              </form>
-            )}
-          </div>
-        )}
-        {columns && view === "table" && <TableView columns={columns} onOpenCard={openCard} />}
-        {columns && view === "calendar" && <CalendarView columns={columns} onOpenCard={openCard} />}
-      </DialogContent>
-    </Dialog>
+        </div>
+        <div className="flex gap-1" role="tablist" aria-label="Board view">
+          {VIEWS.map(({ id, label, icon: Icon }) => (
+            <Button key={id} type="button" role="tab" aria-selected={view === id} variant={view === id ? "secondary" : "ghost"} size="sm" onClick={() => setView(id)}>
+              <Icon /> {label}
+            </Button>
+          ))}
+        </div>
+      </header>
+      {isLoading && <div className="grid flex-1 place-items-center"><Loader2 className="size-5 animate-spin text-fg-subtle" /></div>}
+      {isError && <p className="p-5 text-sm text-danger">The board could not be loaded.</p>}
+      {columns && view === "board" && (
+        <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4">
+          {columns.map((column) => (
+            <Column key={column.id} column={column} columns={columns} readOnly={readOnly} editing={editing} setEditing={setEditing}
+              members={members ?? []} labels={labels ?? []} channelId={conversation.id} change={change} />
+          ))}
+          {showPlaybooks && <Playbooks channelId={conversation.id} readOnly={readOnly} change={change} onRan={() => setShowPlaybooks(false)} />}
+          {!readOnly && (
+            <form className="flex w-56 shrink-0 flex-col gap-2" onSubmit={(event) => {
+              event.preventDefault();
+              const name = newColumn.trim();
+              if (name) void change(() => boardService.addColumn(conversation.id, name), "Could not add the column").then(() => setNewColumn(""));
+            }}>
+              <Input aria-label="New column name" placeholder="New column" maxLength={60} value={newColumn} onChange={(event) => setNewColumn(event.target.value)} />
+              <Button type="submit" variant="secondary" size="sm" disabled={!newColumn.trim()}><Plus /> Add column</Button>
+            </form>
+          )}
+        </div>
+      )}
+      {columns && view === "table" && <TableView columns={columns} onOpenCard={openCard} />}
+      {columns && view === "calendar" && <CalendarView columns={columns} onOpenCard={openCard} />}
+    </div>
   );
 }
 

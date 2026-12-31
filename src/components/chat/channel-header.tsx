@@ -19,10 +19,9 @@ import {
   Video,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/common";
-import { BoardDialog } from "./board-dialog";
 import { CategoryMenu } from "./category-menu";
 import {
   DropdownMenu,
@@ -41,7 +40,7 @@ import { formatMembers } from "@/lib/format";
 import { useCallStore, useUIStore, useWorkspaceStore } from "@/store";
 import type { Channel } from "@/types";
 
-export function ChannelHeader({ conversation }: { conversation: Channel }) {
+export function ChannelHeader({ conversation, isBoardView, onToggleBoard }: { conversation: Channel; isBoardView: boolean; onToggleBoard: () => void }) {
   const openRightPanel = useUIStore((state) => state.openRightPanel);
   const toggleRightPanel = useUIStore((state) => state.toggleRightPanel);
   const setDetailsSheetOpen = useUIStore((state) => state.setDetailsSheetOpen);
@@ -53,20 +52,6 @@ export function ChannelHeader({ conversation }: { conversation: Channel }) {
 
   const [isFavorite, setIsFavorite] = useState(conversation.isFavorite);
   const [isMuted, setIsMuted] = useState(conversation.isMuted);
-  const [isBoardOpen, setBoardOpen] = useState(false);
-  const [boardCardId, setBoardCardId] = useState<string | null>(null);
-  const pendingBoardCard = useUIStore((state) => state.pendingBoardCard);
-  const setPendingBoardCard = useUIStore((state) => state.setPendingBoardCard);
-  /** Arriving from "My tasks" for this channel: open its board on that card, then clear the signal. */
-  useEffect(() => {
-    if (pendingBoardCard?.channelId !== conversation.id) return;
-    const cardId = pendingBoardCard.cardId;
-    queueMicrotask(() => {
-      setBoardCardId(cardId);
-      setBoardOpen(true);
-      setPendingBoardCard(null);
-    });
-  }, [pendingBoardCard, conversation.id, setPendingBoardCard]);
   const { data: me } = useCurrentUser();
   const callStatus = useCallStore((state) => state.status);
   const callChannel = useCallStore((state) => state.channelId);
@@ -204,7 +189,7 @@ export function ChannelHeader({ conversation }: { conversation: Channel }) {
           </span>
         </Hint>
         <Hint label="Task board">
-          <Button variant="ghost" size="icon-sm" aria-label="Task board" onClick={() => setBoardOpen(true)}>
+          <Button variant={isBoardView ? "secondary" : "ghost"} size="icon-sm" aria-label="Task board" aria-pressed={isBoardView} onClick={onToggleBoard}>
             <KanbanSquare />
           </Button>
         </Hint>
@@ -296,8 +281,6 @@ export function ChannelHeader({ conversation }: { conversation: Channel }) {
           </Button>
         </Hint>
       </div>
-      <BoardDialog conversation={conversation} open={isBoardOpen}
-        onOpenChange={(next) => { setBoardOpen(next); if (!next) setBoardCardId(null); }} initialCardId={boardCardId} />
     </header>
   );
 }

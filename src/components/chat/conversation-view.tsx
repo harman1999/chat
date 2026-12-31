@@ -2,11 +2,13 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { MessagesSquare } from "lucide-react";
+import { useEffect, useState } from "react";
 import { EmptyState } from "@/components/common";
 import { channelService } from "@/services";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveConversation, useMarkConversationRead, useReadReceipts } from "@/hooks";
-import { useMessageStore, useSettingsStore, useWorkspaceStore } from "@/store";
+import { useMessageStore, useSettingsStore, useUIStore, useWorkspaceStore } from "@/store";
+import { BoardView } from "./board-dialog";
 import { ChannelHeader } from "./channel-header";
 import { MessageComposer } from "./composer/message-composer";
 import { MessageList } from "./message-list";
@@ -16,7 +18,7 @@ import { TypingIndicator } from "./typing-indicator";
 /** Stable empty array so the typing selector never returns a fresh reference. */
 const EMPTY: string[] = [];
 
-/** The centre column: header, scrolling history, typing row and composer. */
+/** The centre column: header, scrolling history, typing row and composer — or, in board view, the channel's task board instead. */
 export function ConversationView() {
   const { data: conversation, isPending } = useActiveConversation();
   const typingUserIds = useMessageStore(
@@ -25,6 +27,29 @@ export function ConversationView() {
   const showTypingIndicators = useSettingsStore((state) => state.messages.showTypingIndicators);
   useMarkConversationRead(conversation?.id);
   useReadReceipts(conversation?.id);
+
+  const [isBoardView, setIsBoardView] = useState(false);
+  const [boardCardId, setBoardCardId] = useState<string | null>(null);
+  // Switching channels always lands back on chat — adjusted during render (React's documented way
+  // to react to a prop change) rather than in an effect, so it takes effect before the first paint.
+  const [shownFor, setShownFor] = useState(conversation?.id);
+  if (conversation?.id !== shownFor) {
+    setShownFor(conversation?.id);
+    setIsBoardView(false);
+    setBoardCardId(null);
+  }
+  const pendingBoardCard = useUIStore((state) => state.pendingBoardCard);
+  const setPendingBoardCard = useUIStore((state) => state.setPendingBoardCard);
+  /** Arriving from "My tasks" for this channel: open its board on that card, then clear the signal. */
+  useEffect(() => {
+    if (!conversation || pendingBoardCard?.channelId !== conversation.id) return;
+    const cardId = pendingBoardCard.cardId;
+    queueMicrotask(() => {
+      setBoardCardId(cardId);
+      setIsBoardView(true);
+      setPendingBoardCard(null);
+    });
+  }, [pendingBoardCard, conversation, setPendingBoardCard]);
 
   // Someone in no channel and no direct message has nothing to open. A query with no id to ask about stays
   // "pending" forever, which showed a loading skeleton for good; once both lists are in and empty, say so.
@@ -60,12 +85,18 @@ export function ConversationView() {
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-surface">
-      <ChannelHeader conversation={conversation} />
-      <MessageList conversation={conversation} />
-      <div className="px-3 sm:px-4">
-        <TypingIndicator userIds={showTypingIndicators ? typingUserIds : EMPTY} />
-      </div>
-      <MessageComposer conversation={conversation} />
+      <ChannelHeader conversation={conversation} isBoardView={isBoardView} onToggleBoard={() => setIsBoardView((on) => !on)} />
+      {isBoardView ? (
+        <BoardView key={conversation.id} conversation={conversation} initialCardId={boardCardId} onBack={() => setIsBoardView(false)} />
+      ) : (
+        <>
+          <MessageList conversation={conversation} />
+          <div className="px-3 sm:px-4">
+            <TypingIndicator userIds={showTypingIndicators ? typingUserIds : EMPTY} />
+          </div>
+          <MessageComposer conversation={conversation} />
+        </>
+      )}
     </div>
   );
 }
